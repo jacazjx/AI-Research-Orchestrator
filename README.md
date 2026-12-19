@@ -79,12 +79,22 @@ python -m scientist_two run bandits-orca
 
 Orca 适配器默认使用 `agent` 后端：
 
-- **隔离编码任务**：`orca worktree create --environment local --name sw-<task> --json` 建工作树 → 自动同步当前工作区（含未提交/未跟踪但未忽略的文件）→ `orca agent launch --agent <agent> --worktree <id> --prompt <短指令> --json`。短指令让代理读取完整任务规范 `prompts/<task>.md`，并把结构化结果写到绝对路径 `results/<task>.json`。
+- **隔离编码任务**：`orca worktree create --environment local --name sw-<task> --json` 建工作树 → 同步当前 Git 跟踪文件（包含这些文件的未提交修改）及交接清单指定的文件→ `orca agent launch --agent <agent> --worktree <id> --prompt <短指令> --json`。短指令让代理读取完整任务规范 `prompts/<task>.md`，并把结构化结果写到绝对路径 `results/<task>.json`。
 - **分析类任务**：`orca agent launch --worktree current` 在当前工作区启动指定 Orca 代理。
 - 每个角色的代理按优先级解析：项目内改派（`control ... reassign` / `--role-agent`）> Dashboard 全局分工（`~/.researchcopilot/global-agents.json`）> 问题包 `default_agent` / `role_agents`。
 - **Continue with another agent / 交接续跑**：当 worker 终端退出、或 chat 会话结束但尚未写结果文件时（例如额度耗尽停在中途），适配器不会立刻判失败，而是通过 Orca `search`（按启动时记录的 pane key / 唯一结果文件名）或 `agent list` 检测 Orca「让其他 Agent 继续」新创建的交接会话，持续跟随该会话并等待结果文件写入；一旦结果文件出现即正常完成任务。未检测到交接时默认等待 `180s`（`adapter_options.handoff_grace_seconds` 或环境变量 `SCIENTIST_TWO_HANDOFF_GRACE_SECONDS` 可调），随后才按无结果失败。
 - 可选 `--orca-backend orchestration` 使用 Orca 受管 worker（`orchestration run-create` / `worker-start --spec-file` / `worker-show` / `worker-read` / `worker-stop`）；若当前进程没有绑定的 Orca Run 导致 `run-create` 失败，会自动回退到 `agent` 后端并记录警告。
 - 运行过程可用 `python -m scientist_two status <run> --json` 或 Orca 面板查看；中途暂停后可用 `control <run> resume` 或面板/终端继续，所有状态都在磁盘上，进程重启不丢。
+
+### 工作区交接与历史
+
+默认 `agent` 后端为隔离任务创建工作树；源工作区及指定前序工作树只交接 Git 已跟踪的普通文件，以及根目录 `.scientist-two-handoff.json` 明确列出的新增源码。非 Git 目录要显式提供这份清单，例如：
+
+```json
+{"schema_version": 1, "files": ["src/method.py", "configs/run.json"]}
+```
+
+清单只列下一阶段确实需要的文件，不列目录、旧草稿、日志或缓存。运行记录仍写入 `.research/runs/<run_id>/`，中间产物写当前任务的 artifacts 目录。不删除历史工作树，不扫目录来猜当前版本；已跟踪但已过时的文件仍需项目维护者明确归档。新运行创建时保存问题包快照，继续运行使用原问题和协议。已有运行无快照时继续用原路径。默认后端的隔离任务校验失败后自动重试会使用新工作树和独立产物目录；人工续跑、非隔离分析及托管 `orchestration` 后端仍按原流程；分析角色的只读约束是任务指令，不是文件系统沙箱。
 
 > 真实运行会按角色启动多个 LLM 代理，耗时和费用取决于问题包与预算；建议先在自建问题包上设置较小预算和人工 gate 验证角色分工。
 > 本仓库的 Orca 适配器已用**假 Orca CLI** 做了命令构造、worktree 同步、结果轮询、超时/失败检测、orchestration 回退等单测；**本会话没有启动真实 LLM worker 跑完整发现流程**。

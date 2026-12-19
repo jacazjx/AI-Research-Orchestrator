@@ -32,6 +32,11 @@ def normalize_result(role: str, raw: Any) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise ResultValidationError(f"{role}: result must be a JSON object, got {type(raw).__name__}")
 
+    skills_used = raw.get("skills_used", [])
+    if not isinstance(skills_used, list) or any(not isinstance(item, str) or not item for item in skills_used):
+        raise ResultValidationError(f"{role}: skills_used must be an array of exact catalog IDs")
+    if len(skills_used) != len(set(skills_used)):
+        raise ResultValidationError(f"{role}: skills_used must not contain duplicates")
     status_raw = str(raw.get("status", "ok")).strip().lower()
     if status_raw in _FAIL_STATUS:
         error = raw.get("error") or raw.get("summary") or "worker reported failure"
@@ -41,6 +46,7 @@ def normalize_result(role: str, raw: Any) -> dict[str, Any]:
             "data": raw.get("data") if isinstance(raw.get("data"), dict) else {},
             "artifacts": _as_str_list(raw.get("artifacts")),
             "error": str(error),
+            "skills_used": skills_used,
         }
     if status_raw not in _OK_STATUS:
         raise ResultValidationError(f"{role}: unknown status {raw.get('status')!r}")
@@ -48,7 +54,7 @@ def normalize_result(role: str, raw: Any) -> dict[str, Any]:
     data = raw.get("data")
     if not isinstance(data, dict):
         # Tolerate flattened results: everything except envelope keys is data.
-        envelope = {"status", "summary", "artifacts", "error", "notes"}
+        envelope = {"status", "summary", "artifacts", "error", "notes", "skills_used"}
         data = {k: v for k, v in raw.items() if k not in envelope and not k.startswith("_")}
         if not data:
             raise ResultValidationError(f"{role}: missing 'data' object")
@@ -71,6 +77,7 @@ def normalize_result(role: str, raw: Any) -> dict[str, Any]:
         "data": data,
         "artifacts": _as_str_list(raw.get("artifacts")) + _artifact_paths_from_data(data),
         "notes": raw.get("notes"),
+        "skills_used": skills_used,
     }
 
 

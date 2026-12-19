@@ -13,7 +13,7 @@ export type RunSummary = {
   updated_at?: string | null
   adapter?: string | null
   active_tasks?: number
-  pending_gate?: { id: string; message?: string; phase?: string } | null
+  pending_gate?: { id: string; message?: string; phase?: string; created_at?: string } | null
   best_idea?: string | null
   limitations?: number
   ideas?: number
@@ -202,8 +202,26 @@ export type ProjectListResult = {
   updatedAt: string
 }
 
+export type SkillDefinition = {
+  id: string
+  title: string
+  description: string
+  version: string
+  source: string
+  license: string
+  body: string
+}
+
+export type SkillRow = SkillDefinition & { enabled: boolean; builtin: boolean; deleted: boolean }
+export type SkillListResult = { ok: true; skills: SkillRow[] } | { ok: false; message: string }
+
 declare module 'orca' {
   interface PluginRequests {
+    'skills.list': { input: Record<string, never>; output: SkillListResult }
+    'skills.save': { input: SkillDefinition & { editing: boolean }; output: SkillListResult }
+    'skills.setEnabled': { input: { id: string; enabled: boolean }; output: SkillListResult }
+    'skills.remove': { input: { id: string }; output: SkillListResult }
+    'skills.restore': { input: { id: string }; output: SkillListResult }
     /** List research runs and available problem packs in the focused workspace. */
     'runs.list': {
       input: Record<string, never>
@@ -220,7 +238,7 @@ declare module 'orca' {
     }
     /** Full detail for one run (phases, tasks, events, evidence, audit). */
     'run.detail': {
-      input: { runId: string }
+      input: { runId: string; projectPath: string; workspaceId: string }
       output: RunDetail
     }
     /** Apply a control action through the scientist-two CLI. */
@@ -228,6 +246,9 @@ declare module 'orca' {
       input: {
         runId: string
         action: ControlAction
+        projectPath: string
+        workspaceId: string
+        expectedGate?: { id: string; createdAt: string }
         role?: string
         roles?: string[]
         agent?: string

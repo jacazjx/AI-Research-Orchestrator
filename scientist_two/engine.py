@@ -9,6 +9,7 @@ advanced by the CLI, by a restarted process, or from the Orca panel.
 
 from __future__ import annotations
 
+import math
 import time
 from pathlib import Path
 from typing import Any
@@ -16,9 +17,10 @@ from typing import Any
 from . import prompts
 from .config import load_global_agent_overrides, resolve_agent_entry
 from .integrity import _check_passed as _integrity_check_passed
-from .integrity import compare_metric_dicts, evaluate_integrity_checks, write_integrity_report
+from .integrity import _comparable_metrics, compare_metric_dicts, evaluate_integrity_checks, write_integrity_report
 from .models import compact_json, metric_value, new_id, slugify, utcnow
 from .roles import ROLE_SPECS
+from .skills import verify_snapshot
 from .store import RunStore
 from .validation import ResultValidationError, normalize_result
 
@@ -39,6 +41,12 @@ class Engine:
         self.run_id = run_id
         self.poll_interval = poll_interval
         self.run = store.load_run(run_id)
+        self._verify_skill_snapshot()
+
+    def _verify_skill_snapshot(self) -> None:
+        descriptor = self.run.get("skill_pool")
+        if descriptor:
+            verify_snapshot(self.store.run_dir(self.run_id) / "skills", descriptor)
 
     # ================================================================== public
     def reload(self) -> dict[str, Any]:
@@ -240,6 +248,14 @@ class Engine:
         active = list(self.run.get("active_tasks") or [])
         for task_id in active:
             task = self.store.load_task(self.run_id, task_id)
+            if task.get("status") == "completed" and isinstance(task.get("result"), dict):
+                # Task completion is persisted before its effect on run.json.
+                # Membership in active_tasks means that effect was not committed.
+                self._apply_completed_task(task, task["result"])
+                self.reload()
+                if self.run["status"] in {"completed", "failed", "cancelled"}:
+                    return
+                continue
             if task.get("status") not in {"running", "starting"}:
                 continue
             try:
@@ -266,6 +282,9 @@ class Engine:
                 continue
             try:
                 normalized = normalize_result(task["role"], raw)
+                allowed = set((self.run.get("skill_pool") or {}).get("skills", []))
+                if any(skill not in allowed for skill in normalized["skills_used"]):
+                    raise ResultValidationError("skills_used contains an ID outside this run's skill catalog")
             except ResultValidationError as exc:
                 self._handle_invalid_result(task, str(exc))
                 continue
@@ -282,29 +301,34 @@ class Engine:
         task["status"] = "completed"
         task["finished_at"] = utcnow()
         task["result"] = normalized
+        task["skills_used"] = normalized.get("skills_used", [])
         task["error"] = None
         if normalized.get("artifacts"):
             task["artifacts"] = normalized["artifacts"]
         if not self.store.result_file(run_id, task["id"]).exists():
             self.store.write_result(run_id, task["id"], normalized)
         self.store.save_task(run_id, task)
-        if task["id"] in (self.run.get("active_tasks") or []):
-            self.run["active_tasks"].remove(task["id"])
+        self._apply_completed_task(task, normalized)
+
+    def _apply_completed_task(self, task: dict[str, Any], normalized: dict[str, Any]) -> None:
+        if task["id"] not in (self.run.get("active_tasks") or []):
+            return
+        self.run["active_tasks"].remove(task["id"])
+        handler = getattr(self, f"_on_{task['role']}", None)
+        if handler is not None:
+            handler(task, normalized["data"])
+        self.store.save_run(self.run)
         self.store.append_event(
-            run_id,
+            self.run_id,
             {
                 "event": "task.completed",
                 "phase": self.run.get("phase"),
                 "task_id": task["id"],
                 "role": task["role"],
                 "message": normalized.get("summary") or f"{task['role']} completed",
-                "data": {"agent": task.get("agent"), "title": task.get("title")},
+                "data": {"agent": task.get("agent"), "title": task.get("title"), "skills_used": normalized.get("skills_used", [])},
             },
         )
-        handler = getattr(self, f"_on_{task['role']}", None)
-        if handler is not None:
-            handler(task, normalized["data"])
-        self.store.save_run(self.run)
 
     def _handle_invalid_result(self, task: dict[str, Any], error: str) -> None:
         attempts = int(task.get("attempts", 1))
@@ -320,12 +344,27 @@ class Engine:
                     result_path.replace(archive)
                 except OSError:
                     pass
+            clean_retry = bool(
+                task.get("isolated") and self.run["config"].get("adapter") == "orca"
+                and (task.get("orca") or {}).get("backend") == "agent"
+            )
+            if clean_retry:
+                task["retry_clean_workspace"] = True
+                task.setdefault("previous_workspaces", []).append(task.get("workspace"))
+                task["workspace"] = {"kind": "worktree", "path": None}
+                new_artifacts = self.store.artifacts_dir(self.run_id) / "tasks" / task["id"] / f"attempt-{attempts + 1}"
+                new_artifacts.mkdir(parents=True, exist_ok=True)
+                task["artifacts_dir"] = str(new_artifacts)
+                task["context"]["artifacts_dir"] = str(new_artifacts)
             prompt_path = self.store.prompt_file(self.run_id, task["id"])
-            base_prompt = prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else ""
+            base_prompt = prompts.build_prompt(self.problem, self.run, task, str(result_path)) if clean_retry else (
+                prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else ""
+            )
             note = (
                 f"\n\n## Retry Note (attempt {task['attempts']})\n\n"
                 f"The previous result was rejected by the coordinator validator:\n\n`{error}`\n\n"
                 "Fix the JSON contract and write the full result file again.\n"
+                + ("This is a fresh worktree; previous-attempt files are not approved inputs.\n" if clean_retry else "")
             )
             self.store.write_prompt(self.run_id, task["id"], base_prompt.split("\n\n## Retry Note")[0] + note)
             self.store.append_event(
@@ -349,10 +388,10 @@ class Engine:
             task["orca"] = None
             prompt_text = prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else ""
             self.store.save_task(self.run_id, task)
-            # Re-dispatch the same task (reusing the isolated worktree when
-            # possible) so the worker actually sees the updated prompt and
-            # writes a corrected result instead of failing as "missing result".
+            # Re-dispatch with the updated contract; default Orca coding retries
+            # do not pick up files from the rejected attempt.
             try:
+                self._verify_skill_snapshot()
                 meta = self.adapter.retry(task, self.run, prompt_text)
                 task["orca"] = meta or {}
                 if isinstance(meta, dict) and meta.get("workspace"):
@@ -419,6 +458,7 @@ class Engine:
         return f"t{seq:04d}-{suffix}"
 
     def _dispatch_one(self, definition: dict[str, Any]) -> dict[str, Any]:
+        self._verify_skill_snapshot()
         role = definition["role"]
         spec = ROLE_SPECS[role]
         config = self.run["config"]
@@ -751,6 +791,10 @@ class Engine:
                 ]
             )
             return "running"
+        if self._seed_ideas() and all((idea.get("novelty") or {}).get("status") == "unverified" for idea in self._seed_ideas()):
+            self._finalize_run("failed", outcome="novelty_unverified",
+                               error="No seed idea has verified novelty evidence; review the sources before dispatching experiments.")
+            return "failed"
         if self._check_gate("after_ideas", f"已生成 {len(self._seed_ideas())} 个种子想法并按新颖性排序，批准后复现基线", {"ideas": [{"title": i.get("title"), "novelty_score": i.get("novelty_score")} for i in st.get("ideas", [])]}):
             return "waiting_approval"
         return self._set_phase("baseline", "seed ideas ranked; reproducing baseline")
@@ -816,25 +860,36 @@ class Engine:
     def _on_novelty_checker(self, task: dict[str, Any], data: dict[str, Any]) -> None:
         st = self.run["state"]
         scores = data.get("scores", [])
-        by_title = {str(s.get("title", "")).strip().lower(): s for s in scores if isinstance(s, dict)}
+        by_id: dict[str, list[dict[str, Any]]] = {}
+        for row in scores:
+            if isinstance(row, dict) and isinstance(row.get("idea_id"), str):
+                by_id.setdefault(row["idea_id"], []).append(row)
+        offline_fixture = self.run["config"].get("adapter") in {"mock", "demo"}
         for idea in st.get("ideas", []):
-            key = str(idea.get("title", "")).strip().lower()
-            row = by_title.get(key)
-            if row is None and scores:
-                # Fallback positional match.
-                idx = st["ideas"].index(idea)
-                if idx < len(scores):
-                    row = scores[idx]
-            if row:
-                idea["novelty_score"] = float(row.get("novelty_score", idea.get("novelty_score", 0.0)))
-                idea["novelty"] = {
-                    "score": idea["novelty_score"],
-                    "closest_works": row.get("closest_works", []),
-                    "rationale": row.get("novelty_rationale", ""),
-                }
-        st["ideas"].sort(key=lambda i: (-float(i.get("novelty_score") or 0.0), i.get("id", "")))
+            matches = by_id.get(idea.get("id"), [])
+            row = matches[0] if len(matches) == 1 else {}
+            score = row.get("novelty_score")
+            works = row.get("closest_works") or []
+            evidence = any(
+                isinstance(w, dict) and str(w.get("doi_or_url") or "").startswith(("https://", "http://", "10."))
+                and w.get("source_locator") and w.get("concrete_difference") for w in works
+            )
+            verified = (
+                isinstance(score, (int, float)) and not isinstance(score, bool)
+                and math.isfinite(score) and 0 <= score <= 10
+                and (offline_fixture or (row.get("status") == "verified" and evidence))
+            )
+            idea["novelty_score"] = float(score) if verified else None
+            idea.pop("seed_rank", None)
+            idea["novelty"] = {
+                "status": "fixture" if verified and offline_fixture else "verified" if verified else "unverified",
+                "score": idea["novelty_score"],
+                "closest_works": works,
+                "rationale": row.get("novelty_rationale", "") or ("" if verified else "missing, duplicated, or unsupported evidence"),
+            }
+        st["ideas"].sort(key=lambda i: (i.get("novelty_score") is None, -float(i.get("novelty_score") or 0), i.get("id", "")))
         for rank, idea in enumerate(st["ideas"], start=1):
-            if idea.get("source") == "seed":
+            if idea.get("source") == "seed" and idea.get("novelty_score") is not None:
                 idea["seed_rank"] = rank
         st["novelty_checked"] = True
         self.store.append_event(
@@ -1120,6 +1175,7 @@ class Engine:
             i
             for i in ideas
             if i.get("source") == "seed" and i.get("status") == "pool" and i["id"] not in evaluated
+            and (i.get("novelty") or {}).get("status") != "unverified"
         ]
         seeds.sort(key=lambda i: (int(i.get("seed_rank") or 999), -float(i.get("novelty_score") or 0.0)))
         evolved = [
@@ -2028,8 +2084,6 @@ class Engine:
         if stage == "meta_comparing":
             return "running"
         if stage in {"done", "done_previous"}:
-            if self._check_gate("before_finalize", f"论文与评审已完成（元评审：{(d.get('meta') or {}).get('decision')}），批准后执行完整性审计并定稿", {"manuscript": (d.get("draft") or {}).get("manuscript_path")}):
-                return "waiting_approval"
             st["integrity"] = {"checks": {}, "report": None, "repairs": 0, "pending_roles": [], "repair_plan": [], "stage": "need_checks", "repair_pending": []}
             return self._set_phase("integrity", "drafting loop finished; running CoE integrity audit")
         self._finalize_run("failed", outcome="unknown_drafting_stage", error=f"unknown drafting stage {stage}")
@@ -2281,9 +2335,9 @@ class Engine:
             ig["repair_plan"] = plan
             ig["repair_pending"] = [p["role"] for p in plan]
             ig["repairs"] = int(ig.get("repairs", 0)) + 1
-            for check_name, row in report.get("checks", {}).items():
-                if not row.get("passed"):
-                    checks.pop(row.get("role") or _CHECK_ROLE.get(check_name), None)
+            # A repair may replace code, numbers, or the draft. Do not reuse
+            # audit passes from the previous artifact set.
+            checks.clear()
             ig["stage"] = "need_repair"
             return "transition" if plan else "transition"
         if stage == "need_repair":
@@ -2341,6 +2395,13 @@ class Engine:
             return "running"
         if stage == "done":
             final_report = ig.get("report") or {}
+            if self._check_gate(
+                "before_finalize", "完整性审计已结束，请检查当前稿件和审计结果后定稿",
+                {"manuscript": ((st.get("drafting") or {}).get("draft") or {}).get("manuscript_path"),
+                 "integrity_passed": final_report.get("passed"),
+                 "audit_generated_at": final_report.get("generated_at")},
+            ):
+                return "waiting_approval"
             write_integrity_report(self.store, self.run_id, final_report)
             self._finalize_run("completed", outcome="completed" if final_report.get("passed") else "completed_with_audit_failures")
             return self.run["status"]
@@ -2392,8 +2453,15 @@ class Engine:
             label = title or key
             if row is None:
                 mismatches.append({"reference": label, "reason": "not found in verified_references"})
-            elif row.get("verified") is not True:
+            elif row.get("verified") is not True or row.get("status", "verified") != "verified":
                 mismatches.append({"reference": label, "reason": "marked unverified"})
+            elif (title and norm(row.get("title")) != title):
+                mismatches.append({"reference": label, "reason": "resolved title does not match"})
+            elif self.run.get("config", {}).get("adapter") != "mock" and not (
+                str(row.get("source_url") or row.get("doi_or_url") or row.get("source") or "").strip().startswith(("https://", "http://"))
+                or str(row.get("doi") or "").strip().startswith("10.")
+            ):
+                mismatches.append({"reference": label, "reason": "missing primary evidence URL or DOI"})
         data["engine_reference_mismatches"] = mismatches
         data["engine_references_checked"] = len(refs)
         self._store_check("reference_verifier", data)
@@ -2403,31 +2471,25 @@ class Engine:
 
     def _on_score_verifier(self, task: dict[str, Any], data: dict[str, Any]) -> None:
         ctx = task.get("context") or {}
-        tolerance = data.get("tolerance")
-        if not isinstance(tolerance, (int, float)) or isinstance(tolerance, bool):
-            tolerance = ctx.get("tolerance", 0.01)
-        try:
-            tolerance = float(tolerance)
-        except (TypeError, ValueError):
+        tolerance = ctx.get("tolerance", 0.01)
+        if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)) or not math.isfinite(tolerance) or tolerance < 0:
             tolerance = 0.01
+        tolerance = float(tolerance)
         data["tolerance"] = tolerance
         authoritative = ctx.get("reported_metrics")
         worker_reported = data.get("reported_metrics") if isinstance(data.get("reported_metrics"), dict) else {}
         worker_reproduced = data.get("reproduced_metrics") if isinstance(data.get("reproduced_metrics"), dict) else {}
         issues: list[dict[str, Any]] = []
-        if not worker_reported:
-            issues.append({"source": "reported_metrics", "metric": "*", "reason": "missing or empty"})
-        elif isinstance(authoritative, dict) and authoritative:
-            for row in compare_metric_dicts(worker_reported, authoritative, tolerance=tolerance):
-                issues.append({"source": "reported_metrics_vs_context", **row})
-        if not worker_reproduced:
-            issues.append({"source": "reproduced_metrics", "metric": "*", "reason": "missing or empty"})
-        elif worker_reported:
-            for row in compare_metric_dicts(worker_reported, worker_reproduced, tolerance=tolerance):
-                issues.append({"source": "reproduced_metrics_vs_reported", **row})
-            if isinstance(authoritative, dict) and authoritative:
-                for row in compare_metric_dicts(worker_reproduced, authoritative, tolerance=tolerance):
-                    issues.append({"source": "reproduced_metrics_vs_context", **row})
+        if not any(
+            isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+            for v in _comparable_metrics(authoritative).values()
+        ):
+            issues.append({"source": "coordinator", "metric": "*", "reason": "no authoritative numeric metrics"})
+        else:
+            for source, result in (("reported_metrics_vs_context", worker_reported),
+                                   ("reproduced_metrics_vs_context", worker_reproduced)):
+                for row in compare_metric_dicts(authoritative, result, tolerance=tolerance):
+                    issues.append({"source": source, **row})
         data["engine_mismatches"] = issues
         self._store_check("score_verifier", data)
 
@@ -2744,12 +2806,6 @@ class Engine:
         }
 
 
-_CHECK_ROLE = {
-    "score_verification": "score_verifier",
-    "specification_compliance": "validation_filter",
-    "reference_verification": "reference_verifier",
-    "method_code_alignment": "code_auditor",
-}
 
 
 def _check_passed(role: str, data: dict[str, Any]) -> bool:

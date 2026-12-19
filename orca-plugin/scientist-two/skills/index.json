@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "skills": [
+    {
+      "id": "literature-comparison",
+      "title": "Literature comparison",
+      "description": "Compare a proposed mechanism with its closest prior work and qualify novelty claims.",
+      "version": "1.0.0",
+      "path": "literature-comparison/SKILL.md",
+      "source": "ResearchCopilot starter skill (original)",
+      "license": "MIT"
+    },
+    {
+      "id": "low-budget-experiment",
+      "title": "Low-budget experiment planning",
+      "description": "Design the smallest matched test that can falsify a mechanism, with a cost estimate and stop rule.",
+      "version": "1.0.0",
+      "path": "low-budget-experiment/SKILL.md",
+      "source": "ResearchCopilot starter skill (original)",
+      "license": "MIT"
+    },
+    {
+      "id": "evidence-audit",
+      "title": "Evidence audit",
+      "description": "Check that a numerical result, citation or claim is supported by its specific source or artifact.",
+      "version": "1.0.0",
+      "path": "evidence-audit/SKILL.md",
+      "source": "ResearchCopilot starter skill (original)",
+      "license": "MIT"
+    }
+  ]
+}

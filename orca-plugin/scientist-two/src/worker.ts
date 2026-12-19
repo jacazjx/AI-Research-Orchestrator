@@ -24,6 +24,7 @@ import type {
   RunDetail,
   RunSummary,
   SubmissionRow,
+  SkillListResult,
   SubmissionStage,
   TaskRow
 } from './protocol'
@@ -859,6 +860,15 @@ function commandBinary(raw: string): string {
   return `'${text.replace(/'/g, `'\\''`)}'`
 }
 
+function pluginSkillPool(): string | undefined {
+  try {
+    const candidate = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills')
+    return fs.statSync(path.join(candidate, 'index.json')).isFile() ? candidate : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function cliEnv(projectPath: string, pkgRoot: string | null): NodeJS.ProcessEnv {
   // Prefer the bundled/development ScientistTwo package over a possibly older
   // copy that a user project may have copied into its own root. `python -m`
@@ -867,9 +877,12 @@ function cliEnv(projectPath: string, pkgRoot: string | null): NodeJS.ProcessEnv 
   if (pkgRoot) roots.push(pkgRoot)
   if (projectPath && projectPath !== pkgRoot) roots.push(projectPath)
   const existing = process.env.PYTHONPATH || ''
+  const skillPool = process.env.SCIENTIST_TWO_SKILL_POOL || pluginSkillPool()
   return {
     ...process.env,
+    ...(skillPool ? { SCIENTIST_TWO_SKILL_POOL: skillPool } : {}),
     SCIENTIST_TWO_RESEARCH_ROOT: path.join(projectPath, '.research'),
+    PYTHONIOENCODING: 'utf-8',
     PYTHONPATH: [...roots, existing].filter(Boolean).join(path.delimiter)
   }
 }
@@ -901,6 +914,37 @@ async function runCli(
       stdout: String(error?.stdout || ''),
       stderr: String(error?.stderr || error?.message || String(error))
     }
+  }
+}
+
+async function skillLibrary(
+  orca: OrcaWorkerApi, action: 'list' | 'save' | 'set-enabled' | 'remove' | 'restore', request?: unknown
+): Promise<SkillListResult> {
+  let temp: string | undefined
+  try {
+    const args = ['skill-library', action]
+    if (action !== 'list') {
+      const payload = JSON.stringify(request)
+      if (!payload || Buffer.byteLength(payload, 'utf-8') > 128 * 1024) {
+        return { ok: false, message: '技能内容过大或请求无效' }
+      }
+      temp = fs.mkdtempSync(path.join(os.tmpdir(), 'researchcopilot-skills-'))
+      const requestFile = path.join(temp, 'request.json')
+      fs.writeFileSync(requestFile, payload, { encoding: 'utf-8', mode: 0o600 })
+      args.push('--request', requestFile)
+    }
+    const root = detectPackageRoot() || (await requireProject(orca)).projectPath || os.homedir()
+    const result = await runCli(orca, root, args)
+    if (result.stdout.trim()) {
+      const data = JSON.parse(result.stdout)
+      if (data.ok === true && result.ok && Array.isArray(data.skills)) return data
+      if (data.ok === false && typeof data.message === 'string') return data
+    }
+    return { ok: false, message: result.stderr.trim().slice(0, 240) || '无法读取或保存技能库' }
+  } catch (error) {
+    return { ok: false, message: errorText(error) }
+  } finally {
+    if (temp) fs.rmSync(temp, { recursive: true, force: true })
   }
 }
 
@@ -1252,6 +1296,25 @@ function readDetailFromDisk(projectPath: string, runId: string): RunDetail | nul
 async function requireProject(orca: OrcaWorkerApi): Promise<{ projectPath: string | null; workspaceId: string | null }> {
   const ctx = await resolveFocusedContext(orca)
   return { projectPath: ctx.projectPath, workspaceId: ctx.workspaceId }
+}
+
+// Never use display-only workspace fallback for a bound run request.
+async function resolveRunWorkspace(
+  orca: OrcaWorkerApi, projectPath: unknown, workspaceId: unknown, requireFocused: boolean
+): Promise<string | null> {
+  if (typeof projectPath !== 'string' || !projectPath.trim() || typeof workspaceId !== 'string' || !workspaceId.trim()) return null
+  if (requireFocused) {
+    const context = asRecord(await safeHostCall(orca, 'workspace.readContext', {}))
+    if (String(context.workspaceId || context.id || '') !== workspaceId) return null
+  }
+  const listed = asRecord(await safeHostCall(orca, 'workspace.list', {}))
+  const matches = Array.isArray(listed.workspaces) ? listed.workspaces.map(asRecord).filter((w: Record<string, any>) =>
+    String(w.id || '') === workspaceId && samePath(w.path, projectPath)) : []
+  return matches.length === 1 ? path.resolve(String(matches[0].path)) : null
+}
+
+function validRunId(runId: unknown): runId is string {
+  return typeof runId === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{1,80}$/.test(runId) && !/[\r\n]/.test(runId)
 }
 
 async function defaultParentDir(orca: OrcaWorkerApi): Promise<string> {
@@ -1624,18 +1687,30 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
-  orca.panels.handle('run.detail', async ({ runId }) => {
-    const { projectPath } = await requireProject(orca)
-    if (!projectPath) throw new Error('no focused Orca workspace')
+  orca.panels.handle('skills.list', () => skillLibrary(orca, 'list'))
+  orca.panels.handle('skills.save', (input) => skillLibrary(orca, 'save', input))
+  orca.panels.handle('skills.setEnabled', (input) => skillLibrary(orca, 'set-enabled', input))
+  orca.panels.handle('skills.remove', (input) => skillLibrary(orca, 'remove', input))
+  orca.panels.handle('skills.restore', (input) => skillLibrary(orca, 'restore', input))
+
+  orca.panels.handle('run.detail', async ({ runId, projectPath: expectedPath, workspaceId }) => {
+    if (!validRunId(runId)) throw new Error('invalid run id')
+    const projectPath = await resolveRunWorkspace(orca, expectedPath, workspaceId, true)
+    if (!projectPath) throw new Error('Orca 工作区已切换，请刷新研究记录')
     const detail = readDetailFromDisk(projectPath, runId)
     if (!detail) throw new Error(`run not found: ${runId}`)
     return detail
   })
 
-  orca.panels.handle('run.control', async ({ runId, action, role, roles, agent, model, effort, clearModel, note }) => {
-    const { projectPath } = await requireProject(orca)
-    if (!projectPath) return { ok: false, message: '没有可用的 Orca 工作区' }
+  orca.panels.handle('run.control', async ({ runId, action, projectPath: expectedPath, workspaceId, expectedGate, role, roles, agent, model, effort, clearModel, note }) => {
+    if (!validRunId(runId)) return { ok: false, message: '运行 ID 无效' }
+    const projectPath = await resolveRunWorkspace(orca, expectedPath, workspaceId, true)
+    if (!projectPath) return { ok: false, message: 'Orca 工作区已切换，请刷新后重试' }
     const args = ['control', runId, action as ControlAction]
+    if (action === 'approve' || action === 'reject') {
+      if (!expectedGate?.id || !expectedGate.createdAt) return { ok: false, message: '审批项已失效，请刷新研究记录' }
+      args.push('--expected-gate-id', expectedGate.id, '--expected-gate-created-at', expectedGate.createdAt)
+    }
     if (role) args.push('--role', role)
     const roleList = Array.isArray(roles) ? roles.map((item) => String(item || '').trim()).filter(Boolean) : []
     if (roleList.length) args.push('--roles', roleList.join(','))
@@ -1867,14 +1942,17 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('run.engine', async ({ runId, projectPath, workspaceId }) => {
-    let targetPath: string | null = projectPath ? path.resolve(String(projectPath)) : null
-    let targetWorkspaceId: string | null = workspaceId ? String(workspaceId) : null
-    if (!targetPath || !targetWorkspaceId) {
+    if (!validRunId(runId)) return { started: false, message: '运行 ID 无效' }
+    let expectedPath = projectPath
+    let targetWorkspaceId = workspaceId
+    const useFocused = projectPath === undefined && workspaceId === undefined
+    if (useFocused) {
       const focused = await requireProject(orca)
-      if (!targetPath) targetPath = focused.projectPath
-      if (!targetWorkspaceId) targetWorkspaceId = focused.workspaceId
+      expectedPath = focused.projectPath || undefined
+      targetWorkspaceId = focused.workspaceId || undefined
     }
-    if (!targetPath || !targetWorkspaceId) return { started: false, message: '没有可用的 Orca 工作区' }
+    const targetPath = await resolveRunWorkspace(orca, expectedPath, targetWorkspaceId, useFocused)
+    if (!targetPath || !targetWorkspaceId) return { started: false, message: 'Orca 工作区与项目不匹配，请刷新后重试' }
     const { python, module } = await cliSettings(orca)
     const command = `${commandBinary(python)} -m ${module} run ${runId}`
     try {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 from .models import compact_json, deep_get, utcnow
@@ -35,8 +36,8 @@ def _check_passed(role: str, data: dict[str, Any]) -> bool:
         if not isinstance(reported, dict) or not isinstance(reproduced, dict):
             return False
         tolerance = data.get("tolerance", 0.01)
-        if not isinstance(tolerance, (int, float)) or isinstance(tolerance, bool):
-            tolerance = 0.01
+        if not isinstance(tolerance, (int, float)) or isinstance(tolerance, bool) or not math.isfinite(tolerance) or tolerance < 0:
+            return False
         return not compare_metric_dicts(reported, reproduced, tolerance=float(tolerance))
     return False
 
@@ -106,8 +107,14 @@ def compare_metric_dicts(reported: dict[str, Any], reproduced: dict[str, Any], t
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             continue
         other = deep_get(reproduced, key)
+        if not math.isfinite(value):
+            mismatches.append({"metric": key, "reason": "non-finite expected value"})
+            continue
         if not isinstance(other, (int, float)) or isinstance(other, bool):
             mismatches.append({"metric": key, "reported": value, "reproduced": other, "reason": "missing"})
+            continue
+        if not math.isfinite(other):
+            mismatches.append({"metric": key, "reason": "non-finite reproduced value"})
             continue
         if abs(float(value) - float(other)) > tolerance * max(1.0, abs(float(value))):
             mismatches.append({"metric": key, "reported": value, "reproduced": other, "reason": "value mismatch"})

@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import test from 'node:test'
+import vm from 'node:vm'
+
+const html = fs.readFileSync(new URL('./dashboard.html', import.meta.url), 'utf8')
+const script = html.match(/<script>([\s\S]*?)<\/script>/)[1]
+const entry = /\binit\(\);\s*\}\)\(\);\s*$/
+assert.match(script, entry)
+
+function mount(request = async () => ({ ok: true, skills: [] })) {
+  const app = { querySelector: () => null }
+  const context = {
+    document: { getElementById: () => app, activeElement: null, addEventListener() {} },
+    window: {},
+    orca: { plugin: { request } },
+  }
+  vm.runInNewContext(script.replace(entry,
+    'globalThis.dashboard = { state, renderDashboardHome, renderSkillManager, handleSkillAction, skillRequest }; render = function () {}; })();'), context)
+  context.dashboard.state.view = 'settings'
+  return context.dashboard
+}
+
+test('attention queue sorts actionable runs first and escapes artifacts', () => {
+  const dash = mount()
+  const stats = { researchCount: 1, running: 0, waiting: 1, inReview: 0, research: [{
+    name: 'Demo', key: 'p1', workspaceId: 'w1',
+    runs: [
+      { run_id: 'paused', title: 'Paused example', status: 'paused' },
+      { run_id: 'gate', title: '<lookup>', status: 'waiting_approval', pending_gate: { message: '<review>' } },
+      { run_id: 'fail', title: 'Failed example', status: 'failed' },
+      { run_id: 'done', title: 'Completed example', status: 'completed' },
+    ],
+  }] }
+  const out = dash.renderDashboardHome(stats, false)
+  assert.ok(out.includes('&lt;lookup&gt;'))
+  assert.ok(out.includes('&lt;review&gt;'))
+  assert.ok(out.indexOf('&lt;lookup&gt;') < out.indexOf('Failed example'))
+  assert.ok(out.indexOf('Failed example') < out.indexOf('Paused example'))
+  assert.ok(!out.includes('Completed example'))
+  assert.ok(out.includes('data-project-open="p1"'))
+  assert.match(dash.renderDashboardHome({ ...stats, research: [] }, false), /没有待审批/)
+})
+
+test('skill form distinguishes add and edit, escapes raw Markdown, and confirms removal', async () => {
+  const events = []
+  const view = [{ id: 'review', title: '<Review>', description: 'Use on evidence', version: '1',
+    source: 'Self', license: 'MIT', body: '# A\n</textarea>', enabled: true, builtin: false, deleted: false }]
+  const dash = mount(async (name, payload) => {
+    events.push({ name, payload })
+    return { ok: true, skills: view }
+  })
+  await dash.skillRequest('skills.list', {})
+  assert.match(dash.renderSkillManager(), /&lt;Review&gt;/)
+  dash.handleSkillAction('skill-pool-edit', 'review')
+  assert.match(dash.renderSkillManager(), /data-field="skill-id"[^>]* readonly/)
+  assert.match(dash.renderSkillManager(), /&lt;\/textarea&gt;/)
+  dash.handleSkillAction('skill-pool-save')
+  assert.equal(events.at(-1).payload.editing, true)
+  await new Promise(setImmediate)
+  dash.handleSkillAction('skill-pool-remove', 'review')
+  assert.equal(events.at(-1).name, 'skills.save') // first click does not delete
+  assert.match(dash.renderSkillManager(), /确认移除/)
+  dash.handleSkillAction('skill-pool-confirm-remove', 'review')
+  assert.equal(events.at(-1).name, 'skills.remove')
+  await new Promise(setImmediate)
+  dash.handleSkillAction('skill-pool-add')
+  Object.assign(dash.state.skillDraft, { id: 'new', title: 'New', description: 'Use when needed',
+    version: '1', source: 'Self', license: 'MIT', body: '# New' })
+  dash.handleSkillAction('skill-pool-save')
+  assert.equal(events.at(-1).payload.editing, false)
+})
+
+test('shows actual project, run, submission and outcome counts without expanding anything', () => {
+  const dash = mount()
+  const home = dash.renderDashboardHome({
+    research: [], projectsTotal: 11, researchCount: 8, archivedCount: 2,
+    runsTotal: 21, running: 6, completed: 10, waiting: 2, failed: 1, paused: 2,
+    inReview: 4, preparing: 2, rejected: 1, accepted: 1, tracked: 8,
+    phaseCounts: { completed: 10, experimentation: 8, ideas: 3 },
+    stageCounts: { under_review: 4, preparing: 2, rejected: 1, published: 1 },
+  }, false)
+  assert.deepEqual([...home.matchAll(/rc-metric-value">(\d+)/g)].map(match => Number(match[1])), [8, 21, 5, 4, 1])
+  assert.match(home, /研究阶段/)
+  assert.match(home, /投稿阶段/)
+  assert.match(home, /已发表.*1/)
+  assert.doesNotMatch(home, /<details/)
+  const empty = dash.renderDashboardHome({ research: [], phaseCounts: {}, stageCounts: {} }, false)
+  assert.match(empty, /还没有研究运行/)
+  assert.match(empty, /还没有投稿记录/)
+  assert.doesNotMatch(empty, /NaN|undefined/)
+})

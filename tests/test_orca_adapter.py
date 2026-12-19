@@ -107,9 +107,10 @@ class OrcaAdapterTest(unittest.TestCase):
         self.assertEqual(meta["workspace"]["kind"], "worktree")
         wt_path = Path(meta["workspace"]["path"])
         self.assertTrue(wt_path.is_dir())
-        # Coordinator working tree (including untracked/uncommitted files) is synced into the worktree.
+        # Tracked inputs are synced; unlisted scratch files are not.
         self.assertEqual((wt_path / "tracked.txt").read_text(encoding="utf-8"), "tracked content\n")
-        self.assertEqual((wt_path / "untracked.txt").read_text(encoding="utf-8"), "uncommitted content\n")
+        self.assertFalse((wt_path / "untracked.txt").exists())
+        self.assertTrue((self.project / "untracked.txt").exists())
         self.assertTrue(prompt_file.exists())
         log = self.read_log()
         self.assertEqual(log[0][:2], ["worktree", "create"])
@@ -234,20 +235,52 @@ class OrcaAdapterTest(unittest.TestCase):
         idx = launches[1].index("--worktree")
         self.assertEqual(launches[1][idx + 1], f"path:{meta['workspace']['path']}")
 
+    def test_validator_retry_prepares_new_worktree_name_instead_of_reusing(self) -> None:
+        adapter = self.make_adapter()
+        task, _, result_file, prompt_text = self.make_task(isolated=True)
+        task["run_id"] = self.run["run_id"]
+        meta = adapter.start(task, self.run, prompt_text)
+        task["workspace"] = meta["workspace"]
+        task["orca"] = meta
+        task["retry_clean_workspace"] = True
+        task["attempts"] = 2
+        result_file.unlink(missing_ok=True)
+        retry = adapter.retry(task, self.run, prompt_text)
+        self.assertFalse(retry.get("reused_workspace", False))
+        creates = [row for row in self.read_log() if row[:2] == ["worktree", "create"]]
+        self.assertEqual(len(creates), 2)
+        self.assertNotEqual(creates[0][creates[0].index("--name") + 1], creates[1][creates[1].index("--name") + 1])
+
+    def test_rejects_invalid_handoff_before_copying(self) -> None:
+        dest = self.tmp / "handoff-dest"
+        dest.mkdir()
+        manifest = self.project / ".scientist-two-handoff.json"
+        for rel in ("../outside.txt", ".research/results.json", "missing.txt"):
+            with self.subTest(rel=rel):
+                manifest.write_text(json.dumps({"schema_version": 1, "files": [rel]}), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "handoff"):
+                    self.make_adapter()._copy_workspace_inputs(self.project, dest)
+                self.assertEqual(list(dest.iterdir()), [])
+
     def test_isolated_worktree_seeds_prior_codebase(self) -> None:
         prior = self.tmp / "prior-worktree"
         (prior / "pkg").mkdir(parents=True)
         (prior / "pkg" / "impl.py").write_text("prior candidate implementation\n", encoding="utf-8")
+        (prior / "old-draft.md").write_text("obsolete", encoding="utf-8")
+        (prior / ".scientist-two-handoff.json").write_text(json.dumps({"schema_version": 1, "files": ["pkg/impl.py"]}), encoding="utf-8")
         adapter = self.make_adapter()
         task, prompt_file, result_file, prompt_text = self.make_task(isolated=True)
         task["context"]["source_codebase_path"] = str(prior)
         meta = adapter.start(task, self.run, prompt_text)
         wt_path = Path(meta["workspace"]["path"])
+        self.assertFalse((wt_path / "old-draft.md").exists())
+        self.assertTrue((prior / "old-draft.md").exists())
+        self.assertEqual(json.loads((wt_path / ".scientist-two-handoff.json").read_text())["files"], ["pkg/impl.py"])
         self.assertEqual((wt_path / "pkg" / "impl.py").read_text(encoding="utf-8"), "prior candidate implementation\n")
         self.assertEqual(meta["worktree"].get("seeded_from"), str(prior.resolve()))
         # Main project sync still ran alongside source seeding.
         self.assertTrue((wt_path / "tracked.txt").exists())
-        self.assertTrue((wt_path / "untracked.txt").exists())
+        self.assertFalse((wt_path / "untracked.txt").exists())
 
     def test_terminal_surface_exit_without_result_is_detected(self) -> None:
         os.environ["FAKE_ORCA_LAUNCH_SURFACE"] = "terminal"

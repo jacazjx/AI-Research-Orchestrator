@@ -87,7 +87,17 @@ class CliTests(unittest.TestCase):
         res = run_cli(["run", "gate-cli"], self.research_root)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("Waiting for approval", res.stdout)
-        res = run_cli(["control", "gate-cli", "approve", "--note", "ok", "--json"], self.research_root)
+        run_file = self.research_root / "runs" / "gate-cli" / "run.json"
+        before = run_file.read_bytes()
+        gate = json.loads(before)["control"]["pending_gate"]
+        for action in ("approve", "reject"):
+            res = run_cli(["control", "gate-cli", action, "--expected-gate-id", gate["id"],
+                           "--expected-gate-created-at", "old-revision", "--json"], self.research_root)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("pending gate changed", res.stderr)
+            self.assertEqual(run_file.read_bytes(), before)
+        res = run_cli(["control", "gate-cli", "approve", "--note", "ok", "--expected-gate-id", gate["id"],
+                       "--expected-gate-created-at", gate["created_at"], "--json"], self.research_root)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(json.loads(res.stdout)["status"], "running")
         res = run_cli(["run", "gate-cli"], self.research_root)

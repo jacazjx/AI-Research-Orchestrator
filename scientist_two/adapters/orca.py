@@ -24,6 +24,7 @@ used for liveness, logs, and cancellation.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -144,9 +145,12 @@ class OrcaAdapter(WorkerAdapter):
     _SAFE_NAME = re.compile(r"[^a-zA-Z0-9._-]+")
 
     def _task_name(self, task: dict[str, Any]) -> str:
-        raw = f"sw-{task.get('id', 'task')}"
-        name = self._SAFE_NAME.sub("-", raw).strip("-")
-        return name[:60] or "sw-task"
+        task_id = str(task.get("id") or "task")
+        run_id = str(task.get("run_id") or "")
+        attempt = int(task.get("attempts") or 1)
+        scope = hashlib.sha256(f"{run_id}:{task_id}:{attempt}".encode()).hexdigest()[:10]
+        label = self._SAFE_NAME.sub("-", task_id).strip("-")[:38] or "task"
+        return f"sw-{label}-{scope}-a{attempt}"
 
     # ================================================================== start
     def start(self, task: dict[str, Any], run: dict[str, Any], prompt_text: str) -> dict[str, Any]:
@@ -161,14 +165,14 @@ class OrcaAdapter(WorkerAdapter):
         return self._start_agent(task, run, prompt_text)
 
     def retry(self, task: dict[str, Any], run: dict[str, Any], prompt_text: str) -> dict[str, Any]:
-        """Re-launch an invalid task, reusing its isolated worktree when possible."""
+        """Explicit recovery may reuse; validator-rejected attempts start clean."""
         if self.backend == "orchestration":
             try:
                 return self._start_orchestration(task, run, prompt_text)
             except OrcaCliError as exc:
                 self._warnings.append(f"orchestration retry unavailable, falling back to agent backend: {exc}")
                 self.backend = "agent"
-        return self._start_agent(task, run, prompt_text, reuse_workspace=True)
+        return self._start_agent(task, run, prompt_text, reuse_workspace=not task.get("retry_clean_workspace"))
 
     def _short_brief(self, task: dict[str, Any]) -> str:
         return prompts.compact_task_brief(task, task["prompt_file"], task["result_file"])
@@ -260,112 +264,99 @@ class OrcaAdapter(WorkerAdapter):
         if not path:
             raise OrcaCliError(args, 0, json.dumps(res), "could not determine created worktree path from Orca output")
         dest = Path(str(path))
-        self._sync_working_tree(dest, task)
-        seeded_from = self._seed_worktree_from_source(dest, task)
+        inputs = self._sync_working_tree(dest)
+        seeded_from, prior_inputs = self._seed_worktree_from_source(dest, task)
+        inputs.update(prior_inputs)
+        if inputs:
+            manifest = dest / self._HANDOFF_FILE
+            if manifest.is_symlink() or (manifest.exists() and not manifest.is_file()):
+                raise ValueError(f"invalid handoff destination: {manifest}")
+            manifest.write_text(json.dumps({"schema_version": 1, "files": sorted(inputs)}, indent=2) + "\n", encoding="utf-8")
         info = {
             "id": wt_id,
             "path": str(dest),
             "name": name,
             "branch": find_key(res, ["branch"]),
             "seeded_from": seeded_from,
+            "source_policy": "tracked-plus-explicit",
+            "explicit_input_files": sorted(inputs),
             "_command": args,
         }
         workspace = {"kind": "worktree", "path": str(dest), "id": wt_id, "name": name}
         selector = f"path:{dest}" if "::" not in str(wt_id or "") else f"id:{wt_id}"
         return info, workspace, selector
 
-    def _seed_worktree_from_source(self, dest: Path, task: dict[str, Any]) -> str | None:
-        """Copy a prior candidate/baseline codebase into a fresh isolated worktree.
+    _HANDOFF_FILE = ".scientist-two-handoff.json"
+    _GENERATED_DIRS = {".git", ".research", "__pycache__", "node_modules", ".venv", ".pytest_cache"}
 
-        Subsequent coding stages (subset -> fullset -> ablation/rebuttal/etc.) must
-        build on the previous implementation. Each Orca worktree starts from the
-        repo base + coordinator working tree, so when the source codebase lives in
-        another worktree we explicitly carry its files into the new workspace.
-        """
-        source_raw = (task.get("context") or {}).get("source_codebase_path")
-        if not source_raw:
-            return None
-        try:
-            src = Path(str(source_raw)).expanduser().resolve()
-            dst = dest.resolve()
-        except OSError:
-            return None
-        if not src.is_dir() or src == dst:
-            return None
-        project_root = self.project_root.resolve()
-        if src == project_root:
-            # Copying the coordinator project root is already handled by main sync.
-            return None
-        skip_dirs = {".git", ".research", "__pycache__", "node_modules", ".venv", ".pytest_cache"}
-        copied = 0
-        try:
-            for root, dirs, files in os.walk(src):
-                dirs[:] = [d for d in dirs if d not in skip_dirs and not d.startswith(".git")]
-                rel = Path(root).relative_to(src)
-                target_dir = dst / rel
-                target_dir.mkdir(parents=True, exist_ok=True)
-                for filename in files:
-                    if filename.endswith(".pyc"):
-                        continue
-                    source_file = Path(root) / filename
-                    if source_file.is_symlink():
-                        continue
-                    try:
-                        shutil.copy2(source_file, target_dir / filename)
-                        copied += 1
-                    except OSError:
-                        continue
-        except OSError:
-            return None
-        return str(src) if copied else None
+    @classmethod
+    def _safe_workspace_path(cls, rel: str) -> bool:
+        return bool(rel) and not any(ch in rel for ch in ("\\", ":", "\0")) and all(
+            part and part not in {".", ".."} and part.casefold() not in cls._GENERATED_DIRS
+            for part in rel.split("/")
+        ) and rel != cls._HANDOFF_FILE
 
-    def _sync_working_tree(self, dest: Path, task: dict[str, Any]) -> None:
-        """Copy the current working tree (tracked + untracked, non-ignored) into a new worktree.
-
-        Orca worktrees branch from the repository base commit; copying here makes
-        uncommitted edits in the coordinator workspace visible to the worker.
-        Failures are non-fatal and recorded in the task prompt-side metadata.
-        """
-        if not self.sync_working_tree:
-            return
+    @classmethod
+    def _copy_workspace_inputs(cls, src: Path, dst: Path) -> tuple[int, set[str]]:
+        """Plan the whole copy before writing; never fall back to scanning old drafts."""
+        src, dst = src.resolve(), dst.resolve()
+        if not src.is_dir() or src == dst or dst in src.parents:
+            raise ValueError(f"invalid workspace input source: {src}")
+        manifest = src / cls._HANDOFF_FILE
+        if manifest.is_symlink() or (manifest.exists() and not manifest.is_file()):
+            raise ValueError(f"invalid handoff manifest: {manifest}")
+        declared = manifest.is_file()
+        explicit = set()
+        if declared:
+            doc = json.loads(manifest.read_text(encoding="utf-8"))
+            files = doc.get("files") if isinstance(doc, dict) and doc.get("schema_version") == 1 else None
+            if not isinstance(files, list) or any(not isinstance(rel, str) or not cls._safe_workspace_path(rel) for rel in files):
+                raise ValueError(f"invalid handoff file list in {manifest}; use exact relative files outside run storage")
+            explicit = set(files)
         try:
             proc = subprocess.run(
-                ["git", "-C", str(self.project_root), "ls-files", "-co", "--exclude-standard"],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=60,
+                ["git", "-C", str(src), "ls-files", "--cached", "-z"],
+                capture_output=True, timeout=60,
             )
-        except Exception:
-            return
-        if proc.returncode != 0:
-            return
-        dest_resolved = dest.resolve()
-        src_root = self.project_root.resolve()
-        for rel in proc.stdout.splitlines():
-            rel = rel.strip()
-            if not rel:
+        except (OSError, subprocess.TimeoutExpired):
+            proc = None
+        if (proc is None or proc.returncode) and not declared:
+            raise ValueError(f"workspace inputs need a Git index or {cls._HANDOFF_FILE}: {src}")
+        tracked = {os.fsdecode(raw) for raw in proc.stdout.split(b"\0") if raw} if proc is not None and proc.returncode == 0 else set()
+        planned: list[tuple[Path, Path]] = []
+        for rel in sorted(tracked | explicit):
+            if not cls._safe_workspace_path(rel):
                 continue
-            src = (src_root / rel).resolve()
-            try:
-                src.relative_to(src_root)
-            except ValueError:
+            source, target = src / rel, dst / rel
+            if source.resolve() != source or not source.is_file() or dst in source.parents:
+                if rel in explicit:
+                    raise ValueError(f"handoff file is missing, not regular, or crosses a symlink: {source}")
                 continue
-            if not src.is_file():
-                continue
-            try:
-                dpath = (dest_resolved / rel).resolve()
-                dpath.relative_to(dest_resolved)
-            except ValueError:
-                continue
-            try:
-                if dest_resolved in src.parents:
-                    continue
-                dpath.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dpath)
-            except OSError:
-                continue
+            if target.resolve() != target or (target.exists() and not target.is_file()):
+                raise ValueError(f"invalid worktree copy destination: {target}")
+            planned.append((source, target))
+        for source, target in planned:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+        return len(planned), explicit
+
+    def _seed_worktree_from_source(self, dest: Path, task: dict[str, Any]) -> tuple[str | None, set[str]]:
+        source_raw = (task.get("context") or {}).get("source_codebase_path")
+        if not source_raw:
+            return None, set()
+        src = Path(str(source_raw)).expanduser().resolve()
+        if src == self.project_root.resolve():
+            return None, set()
+        copied, explicit = self._copy_workspace_inputs(src, dest)
+        if not copied:
+            raise ValueError(f"no source files available for handoff: {src}")
+        return str(src), explicit
+
+    def _sync_working_tree(self, dest: Path) -> set[str]:
+        if not self.sync_working_tree:
+            return set()
+        _, explicit = self._copy_workspace_inputs(self.project_root, dest)
+        return explicit
 
     def _parse_launch(self, res: Any) -> dict[str, Any]:
         root = res.get("result") if isinstance(res, dict) and isinstance(res.get("result"), dict) else res

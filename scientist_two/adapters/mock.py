@@ -119,6 +119,7 @@ class MockAdapter(WorkerAdapter):
         for idx, idea in enumerate(ctx.get("ideas", [])):
             scores.append(
                 {
+                    "idea_id": idea.get("id"),
                     "title": idea.get("title"),
                     "novelty_score": round(max(4.0, base - 0.45 * idx), 2),
                     "closest_works": ["Online conformal prediction via universal portfolios"],

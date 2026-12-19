@@ -33,6 +33,29 @@ Orca 插件（原 ScientistTwo 科研控制台），包含两个原生 HTML/CSS/
   - **页面个性化**：Dashboard 页面背景色（预设色板 + 自定义取色 + 跟随 Orca 主题）、强调色（预设 + 自定义 + 跟随主题）、卡片不透明度（45%–100%），修改立即预览并保存到 `~/.researchcopilot/personalization.json`（可用 `SCIENTIST_TWO_PERSONALIZATION` 覆盖），可一键恢复默认外观。
   - **跨代理分工（Agent 卡片 + 每卡模型）**：沿用原有按 Agent 卡片拖动 Role 的方式，并支持单击选中、Ctrl/⌘ 增选、Shift 按顺序范围选择、在卡片空白处按住鼠标拖动框选，以及拖动任意已选角色批量改派/修改全局默认；卡片区顶部“＋ 添加 Agent”按钮在浮动窗口中选择 Agent，按 Orca `agent installed` 规则读取可用 Agent 列表（当前项目传入 `--worktree path:<project>`，全局设置读取宿主目录），可重复添加相同 Agent 卡片；每张 Agent 卡片左上角有设置按钮，点击后弹出浮动设置窗口，可从按 Orca `agent models` 规则读取的该 Agent 模型列表中选择本卡片使用的模型（或 Agent 默认模型），并在下方进度条中选择思考深度（模型无思考深度选项时显示提示）；把 Role 拖到卡片即使用该卡片的 Agent + 模型，重复添加同一 Agent 并设置不同模型即可让不同角色使用不同模型。优先级为：**项目内改派 > Dashboard 全局设置 > 问题包默认**。全局设置保存在 `~/.researchcopilot/global-agents.json`（可用 `SCIENTIST_TWO_GLOBAL_AGENTS` 覆盖），Python 引擎在派发每个任务时读取并合并，因此已有项目也会生效（除非该项目内已改派）。支持“恢复全局默认”。
 
+首页在首屏显示核心统计、待处理事项、研究及投稿阶段分布。待处理按审批、失败、暂停排序；点击进入项目，不会在全局面板直接批准或重启。窄栏时统计卡和面板自动换行。
+
+## 共享技能池
+
+在 Dashboard 点齿轮进入 **全局设置 → 技能管理**：可以查看来源和版本、新增或编辑 Markdown、
+启用、停用、移除，并从已移除列表恢复。此处写入本机技能库，不修改安装包里的内置文件。
+移除可逆；恢复时沿用原启用状态。新增 ID 已存在时不会覆盖原技能。
+
+默认的内置入口是插件目录的 `skills/index.json`。所有 Role 收到同一个清单的位置，
+根据任务自行选择零个、一个或多个技能；不设置固定 Role → Skill 映射。
+角色只需读取选中的 `skills/<id>/SKILL.md`，在结果的 `skills_used` 里填写实际使用的 ID。
+
+添加技能：创建 `skills/<id>/SKILL.md`，在索引填入
+`id`、`title`、`description`、`version`、`path`、`source`、`license`。
+路径必须是 `<id>/SKILL.md`，同一 ID 只能出现一次。先审查第三方内容与许可证，
+再显式登记。当前只快照 UTF-8 Markdown，不导入或运行脚本、不自动联网更新，
+技能也不会增加宿主权限或改变研究问题与角色输出契约。
+
+新运行把当次目录中的已登记技能和内容指纹冻结到自己的 `.research/runs/<run_id>/skills/`。
+修改插件目录只影响之后新建的运行，旧运行不会回读新版；已有且没有技能快照的运行也不会被自动补装。
+有必要时 CLI 可明确设置 `SCIENTIST_TWO_SKILL_POOL` 指向已审查的兼容内置目录，
+用 `SCIENTIST_TWO_SKILL_LIBRARY` 指定本机用户技能库文件。
+
 ## 权限（capabilities）
 
 - `workspace:read`：读取项目/工作区、定位当前项目、订阅工作区变化

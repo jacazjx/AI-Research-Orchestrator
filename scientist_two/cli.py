@@ -14,6 +14,7 @@ from .adapters import create_adapter
 from .config import build_run_config, load_problem, parse_key_value_overrides
 from .engine import Engine, finalize_terminal_run
 from .models import compact_json, slugify
+from .skill_library import manage_library
 from .store import RunStore, read_run_detail, summarize_run
 
 
@@ -97,7 +98,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     run_id = _resolve_run_id(store, args.run_id)
     run = store.load_run(run_id)
     config = run["config"]
-    problem = load_problem(config["problem_path"])
+    problem = run.get("problem_snapshot") or load_problem(config["problem_path"])
     adapter_spec = args.adapter or config.get("adapter") or "mock"
     options = dict(config.get("adapter_options") or {})
     if args.orca_backend:
@@ -218,12 +219,18 @@ def cmd_control(args: argparse.Namespace) -> int:
         kwargs["key"] = args.key
     if args.value is not None:
         kwargs["value"] = args.value
+    gate_id = args.expected_gate_id
+    gate_created_at = args.expected_gate_created_at
+    if gate_id is not None or gate_created_at is not None:
+        if args.action not in {"approve", "reject"} or not gate_id or not gate_created_at:
+            raise ValueError("expected gate ID and creation time are required together for approve or reject")
+        kwargs["expected_gate"] = (gate_id, gate_created_at)
     current = store.load_run(run_id)
     if args.action == "resume" and current.get("status") in {"failed", "cancelled"}:
         # Manual resume of an unexpectedly terminated run. Rebuild the adapter so
         # failed tasks can be retried / consumed from a late result file.
         config = current.get("config") or {}
-        problem = load_problem(config["problem_path"])
+        problem = current.get("problem_snapshot") or load_problem(config["problem_path"])
         adapter_spec = config.get("adapter") or "mock"
         options = dict(config.get("adapter_options") or {})
         adapter = create_adapter(adapter_spec, store, config.get("project_root", str(Path.cwd())), problem, config, options)
@@ -293,6 +300,16 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_skill_library(args: argparse.Namespace) -> int:
+    try:
+        skills = manage_library(args.action, Path(args.request) if args.request else None)
+    except (ValueError, OSError) as exc:
+        _print_json({"ok": False, "message": str(exc)})
+        return 1
+    _print_json({"ok": True, "skills": skills})
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="scientist-two", description="ScientistTwo autonomous research loop adapted to Orca")
     parser.add_argument("--version", action="version", version=f"scientist-two {__version__}")
@@ -355,6 +372,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--effort", default=None)
     p.add_argument("--clear-model", action="store_true", help="clear the role's model override (follow Agent default)")
     p.add_argument("--note", default=None)
+    p.add_argument("--expected-gate-id", default=None, help="only act on this pending gate")
+    p.add_argument("--expected-gate-created-at", default=None, help="only act on this revision of the gate")
     p.add_argument("--key", default=None)
     p.add_argument("--value", default=None)
     p.add_argument("--json", action="store_true")
@@ -365,6 +384,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tail", type=int, default=50)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_events)
+
+    p = sub.add_parser("skill-library", help="manage the local shared skill catalog")
+    p.add_argument("action", choices=["list", "save", "set-enabled", "remove", "restore"])
+    p.add_argument("--request", default=None, help="path to a UTF-8 JSON request")
+    p.set_defaults(func=cmd_skill_library)
 
     p = sub.add_parser("doctor", help="check Python and Orca CLI readiness")
     p.add_argument("--orca-bin", default=None)

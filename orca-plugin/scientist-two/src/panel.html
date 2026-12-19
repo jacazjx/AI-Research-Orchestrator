@@ -1065,7 +1065,7 @@
             return revision === detailRevision && workspace === workspaceRevision && state.selectedRunId === runId;
           }
           try {
-            var d = await orca.plugin.request('run.detail', { runId: runId });
+            var d = await orca.plugin.request('run.detail', { runId: runId, projectPath: state.projectPath, workspaceId: state.workspaceId });
             if (isCurrent()) state.detail = d && d.run && d.run.run_id === runId ? d : null;
           } catch (e) {
             if (isCurrent() && (!silent || !currentDetail())) state.error = '读取运行详情失败：' + errText(e);
@@ -1106,13 +1106,14 @@
           state.error = null;
           state.notice = null;
           render();
-          var payload = Object.assign({ runId: runId, action: action }, extra || {});
+          var payload = Object.assign({}, extra || {}, { runId: runId, action: action, projectPath: projectPath, workspaceId: workspaceId });
           Object.keys(payload).forEach(function (k) { if (payload[k] === undefined || payload[k] === '') delete payload[k]; });
           try {
             var res = await orca.plugin.request('run.control', payload);
             if (!isCurrent()) return;
             if (!res.ok) {
               state.error = res.message || '操作失败';
+              await refreshList(undefined, true);
             } else {
               state.notice = successMessage || res.message || '操作成功';
               if (res.detail && res.detail.run && res.detail.run.run_id === runId) state.detail = res.detail;
@@ -1140,7 +1141,11 @@
 
         async function reassignRoles(roles, agentName, model, effort) {
           if (!roles || !roles.length) return;
-          if (!state.detail || !state.detail.run) return;
+          var d = currentDetail();
+          if (!d || state.busy) return;
+          var projectPath = state.projectPath;
+          var workspaceId = state.workspaceId;
+          var revision = workspaceRevision;
           var cleanRoles = roles.filter(Boolean);
           if (!cleanRoles.length) return;
           var effortLabel = model && effort ? catalogEffortLabel(agentName, model, effort) : '';
@@ -1154,7 +1159,7 @@
           state.roleAnchor = null;
           render();
           try {
-            var payload = { runId: state.detail.run.run_id, action: 'reassign', agent: agentName };
+            var payload = { runId: d.run.run_id, action: 'reassign', agent: agentName, projectPath: projectPath, workspaceId: workspaceId };
             if (cleanRoles.length === 1) payload.role = cleanRoles[0];
             else payload.roles = cleanRoles;
             if (model) {
@@ -1162,6 +1167,7 @@
               if (effort) payload.effort = effort;
             } else payload.clearModel = true;
             var res = await orca.plugin.request('run.control', payload);
+            if (revision !== workspaceRevision || state.projectPath !== projectPath || state.workspaceId !== workspaceId || state.selectedRunId !== d.run.run_id) return;
             if (!res || !res.ok) {
               state.error = (res && res.message) || '改派失败';
             } else {
@@ -1276,8 +1282,8 @@
           finally { state.busy = null; render(); }
         }
 
-        function applyRunRoleModel(runId, role, agentName, model, effort) {
-          var payload = { runId: runId, action: 'reassign', role: role, agent: agentName };
+        function applyRunRoleModel(target, role, agentName, model, effort) {
+          var payload = Object.assign({}, target, { action: 'reassign', role: role, agent: agentName });
           if (model) {
             payload.model = model;
             if (effort) payload.effort = effort;
@@ -1298,8 +1304,11 @@
           var oldModel = card.model || '';
           var oldEffort = card.effort || '';
           var changed = newModel !== oldModel || newEffort !== oldEffort;
-          var runId = state.detail && state.detail.run ? state.detail.run.run_id : null;
-          var zonesBefore = buildReassignZones((state.detail && state.detail.run && state.detail.run.agents) || {}, cards);
+          var d = currentDetail();
+          var runId = d ? d.run.run_id : null;
+          var target = { runId: runId, projectPath: state.projectPath, workspaceId: state.workspaceId };
+          var projectKey = state.projectKey;
+          var zonesBefore = buildReassignZones((d && d.run.agents) || {}, cards);
           var zoneBefore = null;
           for (var zi = 0; zi < zonesBefore.length; zi++) { if (zonesBefore[zi].cardId === card.id) { zoneBefore = zonesBefore[zi]; break; } }
           var rolesInCard = zoneBefore ? zoneBefore.roles.slice() : [];
@@ -1321,7 +1330,7 @@
             if (runId && changed && rolesInCard.length) {
               var controlError = null;
               for (var ri = 0; ri < rolesInCard.length; ri++) {
-                var upd = await applyRunRoleModel(runId, rolesInCard[ri], card.agent, newModel, newEffort);
+                var upd = await applyRunRoleModel(target, rolesInCard[ri], card.agent, newModel, newEffort);
                 if (!upd || !upd.ok) {
                   controlError = (upd && upd.message) || '未知错误';
                   break;
@@ -1330,7 +1339,7 @@
               }
               if (controlError) {
                 for (var ai = 0; ai < appliedRoles.length; ai++) {
-                  try { await applyRunRoleModel(runId, appliedRoles[ai], card.agent, oldModel, oldEffort); } catch (e) {}
+                  try { await applyRunRoleModel(target, appliedRoles[ai], card.agent, oldModel, oldEffort); } catch (e) {}
                 }
                 state.error = '更新角色模型失败，未保存卡片设置：' + controlError;
                 await refreshList(state.selectedRunId, true);
@@ -1338,12 +1347,12 @@
               }
             }
             var savePayload = { cards: updatedCards };
-            if (state.projectKey) savePayload.projectKey = state.projectKey;
-            if (state.projectPath) savePayload.projectPath = state.projectPath;
+            if (projectKey) savePayload.projectKey = projectKey;
+            if (target.projectPath) savePayload.projectPath = target.projectPath;
             var res = await orca.plugin.request('projects.agentCards.set', savePayload);
             if (!res || !res.ok) {
               for (var bi = 0; bi < appliedRoles.length; bi++) {
-                try { await applyRunRoleModel(runId, appliedRoles[bi], card.agent, oldModel, oldEffort); } catch (e) {}
+                try { await applyRunRoleModel(target, appliedRoles[bi], card.agent, oldModel, oldEffort); } catch (e) {}
               }
               if (appliedRoles.length) await refreshList(state.selectedRunId, true);
               state.error = (res && res.message) || '保存卡片设置失败';
@@ -1361,13 +1370,14 @@
         }
 
         async function startEngine() {
-          if (!state.detail) return;
+          var d = currentDetail();
+          if (!d || state.busy) return;
           state.busy = 'engine';
           state.error = null;
           state.notice = null;
           render();
           try {
-            var res = await orca.plugin.request('run.engine', { runId: state.detail.run.run_id });
+            var res = await orca.plugin.request('run.engine', { runId: d.run.run_id, projectPath: state.projectPath, workspaceId: state.workspaceId });
             if (res.started) state.notice = res.message;
             else state.error = res.message;
           } catch (e) {
@@ -1390,26 +1400,31 @@
             render();
             return;
           }
+          var targetProject = state.projectPath;
+          var targetWorkspace = state.workspaceId;
+          var targetRevision = workspaceRevision;
+          var launchAfterCreate = state.startAfterCreate;
           state.busy = 'create-run';
           state.error = null;
           state.notice = null;
           render();
           try {
             var payload = { problemPath: state.problemPath, adapter: state.adapter };
-            if (state.projectPath) payload.projectPath = state.projectPath;
+            if (targetProject) payload.projectPath = targetProject;
             if (String(state.runIdInput || '').trim()) payload.runId = String(state.runIdInput).trim();
             var res = await orca.plugin.request('run.create', payload);
+            if (targetRevision !== workspaceRevision || targetProject !== state.projectPath || targetWorkspace !== state.workspaceId) return;
             if (!res.ok) {
               state.error = res.message || '创建研究运行失败';
             } else {
               state.notice = res.message || '已创建研究运行';
               var newId = res.detail && res.detail.run ? res.detail.run.run_id : null;
               state.runIdInput = '';
-              if (state.startAfterCreate && newId) {
+              if (launchAfterCreate && newId && targetWorkspace) {
                 var eng = await orca.plugin.request('run.engine', {
                   runId: newId,
-                  projectPath: state.projectPath || undefined,
-                  workspaceId: state.workspaceId || undefined
+                  projectPath: targetProject,
+                  workspaceId: targetWorkspace
                 });
                 if (eng.started) state.notice = state.notice + '；' + eng.message;
                 else state.error = eng.message || '无法启动终端';
@@ -2156,6 +2171,7 @@
             var progressPercent = Math.max(0, Math.round(((phaseIndex + 1) / PHASES.length) * 100));
             var activeTasks = tasks.filter(function (t) { return t.status === 'running' || t.status === 'starting'; });
             var gate = summary.pending_gate || null;
+            var controlTarget = ' data-run-id="' + esc(run.run_id) + '" data-project-path="' + esc(state.projectPath) + '" data-workspace-id="' + esc(state.workspaceId) + '"';
             var terminal = ['completed', 'failed', 'cancelled'].indexOf(run.status) >= 0;
             var best = progress.best_idea || null;
             var baselineMetrics = (progress.baseline && progress.baseline.full_metrics) || null;
@@ -2199,25 +2215,26 @@
                 '<button type="button" class="btn" data-action="' + (run.status === 'paused' ? 'resume' : 'pause') + '"' + (state.busy ? ' disabled' : '') + '>' +
                 (run.status === 'paused' ? '继续' : '暂停') + '</button>' +
                 '<button type="button" class="btn primary" data-action="engine"' + (state.busy ? ' disabled' : '') + '>在终端推进</button>' +
-                (run.status !== 'cancelled' ? '<button type="button" class="btn danger overview-action-end" data-action="cancel"' + (state.busy ? ' disabled' : '') + '>取消运行</button>' : '') +
+                (run.status !== 'cancelled' ? '<button type="button" class="btn danger overview-action-end" data-action="cancel"' + controlTarget + (state.busy ? ' disabled' : '') + '>取消运行</button>' : '') +
               '</div>');
             } else if (run.status !== 'completed') {
               overviewBody.push('<div class="overview-terminated">' +
                 '<div class="overview-terminated-text"><strong>流程已终止</strong> · 点击「继续运行」将保留当前进度并从当前阶段恢复，自动重新派发失败或取消的任务（若已有迟到的结果文件则直接继续处理）。</div>' +
-                '<button type="button" class="btn primary" data-action="resume"' + (state.busy ? ' disabled' : '') + ' title="保留当前进度，重新拉起流程并继续执行">继续运行</button>' +
+                '<button type="button" class="btn primary" data-action="resume"' + controlTarget + (state.busy ? ' disabled' : '') + ' title="保留当前进度，重新拉起流程并继续执行">继续运行</button>' +
               '</div>');
             }
             if (run.error) {
               overviewBody.push('<div class="overview-callout">' + callout('danger', '运行错误', '<div class="small">' + esc(run.error) + '</div>') + '</div>');
             }
             if (gate) {
+              var gateTarget = controlTarget + ' data-gate-id="' + esc(gate.id) + '" data-gate-created-at="' + esc(gate.created_at) + '"';
               overviewBody.push('<div class="overview-callout">' + callout('warning', '等待人工确认：' + gate.id,
                 '<div class="stack">' +
                 '<div class="small">' + esc(gate.message || '请确认后继续') + '</div>' +
                 '<input type="text" data-field="note" value="' + esc(state.note) + '" placeholder="审批/拒绝备注（可选）" />' +
                 '<div class="row">' +
-                '<button type="button" class="btn success" data-action="approve"' + (state.busy ? ' disabled' : '') + '>批准并继续</button>' +
-                '<button type="button" class="btn danger" data-action="reject"' + (state.busy ? ' disabled' : '') + '>拒绝并终止</button>' +
+                '<button type="button" class="btn success" data-action="approve"' + gateTarget + (state.busy ? ' disabled' : '') + '>批准并继续</button>' +
+                '<button type="button" class="btn danger" data-action="reject"' + gateTarget + (state.busy ? ' disabled' : '') + '>拒绝并终止</button>' +
                 '</div></div>') + '</div>');
             }
             html.push(card('overview', run.title || run.run_id, run.research_question || '', overviewBody.join('')));
@@ -2439,8 +2456,21 @@
           var action = actionBtn.getAttribute('data-action');
           if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; if (state.view === 'settings') { void ensureModelCatalog(false); void ensureInstalledAgents(false); } render(); window.scrollTo(0, 0); return; }
           if (action === 'refresh') { void refreshList(undefined, false); return; }
-          if (action === 'pause' || action === 'resume' || action === 'cancel') { void doControl(action); return; }
-          if (action === 'approve' || action === 'reject') { void doControl(action, { note: state.note || undefined }); return; }
+          if (['pause', 'resume', 'cancel', 'approve', 'reject'].indexOf(action) !== -1) {
+            if (actionBtn.getAttribute('data-run-id') !== state.selectedRunId ||
+                actionBtn.getAttribute('data-project-path') !== state.projectPath ||
+                actionBtn.getAttribute('data-workspace-id') !== state.workspaceId) {
+              state.error = '研究运行已切换，请刷新后重试';
+              void refreshList(undefined, true);
+              return;
+            }
+            if (action === 'approve' || action === 'reject') {
+              void doControl(action, { note: state.note || undefined, expectedGate: {
+                id: actionBtn.getAttribute('data-gate-id'), createdAt: actionBtn.getAttribute('data-gate-created-at')
+              } });
+            } else void doControl(action);
+            return;
+          }
           if (action === 'clear-role-selection') { state.selectedRoles = {}; state.roleAnchor = null; render(); return; }
           if (action === 'add-agent-toggle') { state.addingAgent = true; state.newAgentChoice = ''; void ensureInstalledAgents(!state.installedAgentsLoaded || !state.installedAgents.length); render(); return; }
           if (action === 'add-agent-confirm') { void addProjectAgentCard(); return; }

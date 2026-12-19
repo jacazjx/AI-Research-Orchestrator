@@ -581,6 +581,91 @@
       .role-chip.selected::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--orca-primary, #60a5fa); margin-left: 5px; flex: 0 0 auto; }
       .role-marquee { position: fixed; z-index: 1500; pointer-events: none; border: 1px solid var(--orca-primary, #60a5fa); background: color-mix(in srgb, var(--orca-primary, #60a5fa) 14%, transparent); border-radius: 4px; }
       .role-drag-ghost { position: fixed; top: -100px; left: -100px; z-index: 1501; padding: 6px 10px; border-radius: 8px; background: var(--orca-primary, #60a5fa); color: #fff; font-size: 12px; font-weight: 650; box-shadow: 0 8px 22px rgba(0, 0, 0, .35); pointer-events: none; white-space: nowrap; }
+
+      #app.rc-dashboard-home { max-width: 1520px; margin: 0 auto; padding: clamp(13px, 2.55vw, 34px); }
+      .rc-dashboard-home {
+        --rc-home-surface: color-mix(in srgb, var(--rc-card-bg, var(--orca-card, #171717)) 93%, var(--orca-primary, #60a5fa) 7%);
+        --rc-home-line: color-mix(in srgb, var(--orca-foreground, #e5e7eb) 14%, transparent);
+        --rc-home-accent: var(--orca-primary, #60a5fa);
+      }
+      .rc-dashboard-home .rc-home-head {
+        position: relative; overflow: hidden; isolation: isolate; display: flex; align-items: center; gap: 20px;
+        padding: clamp(18px, 2.65vw, 37px); margin-bottom: 18px;
+        border: 1px solid var(--rc-home-line); border-radius: 22px;
+        background: radial-gradient(ellipse at 92% 24%, color-mix(in srgb, var(--rc-home-accent) 19%, transparent), transparent 53%),
+          linear-gradient(119deg, var(--rc-home-surface), var(--rc-card-bg, var(--orca-card, #171717)) 74%);
+        box-shadow: 0 10px 34px rgba(0,0,0,.15);
+      }
+      .rc-dashboard-home .rc-home-head::after {
+        position: absolute; content: ""; z-index: -1; inset: 0 0 0 52%; pointer-events: none;
+        background: repeating-radial-gradient(ellipse at 77% 50%, transparent 0 16px, color-mix(in srgb, var(--rc-home-accent) 12%, transparent) 16px 17px, transparent 17px 33px);
+        mask-image: linear-gradient(to right, transparent, #000 45%, #000);
+      }
+      .rc-home-head .page-heading { min-width: 0; }
+      .rc-dashboard-home .rc-home-head .page-actions { flex-wrap: wrap; justify-content: flex-end; }
+      .rc-dashboard-home .rc-home-head .title-row h1 { font-size: clamp(26px, 3vw, 41px); line-height: 1.13; font-weight: 720; letter-spacing: -.027em; }
+      .rc-home-kicker { display: flex; align-items: center; gap: 8px; margin-bottom: 13px; color: var(--rc-home-accent); font-size: 11px; font-weight: 750; letter-spacing: .13em; }
+      .rc-home-kicker svg { width: 17px; height: 17px; flex: none; }
+      .rc-home-lead { margin: 8px 0 12px; color: var(--orca-muted-foreground, #a6afbf); font-size: 13px; }
+      .rc-dashboard-home .rc-home-head .live { width: fit-content; padding: 4px 8px; border-radius: 999px; background: color-mix(in srgb, var(--orca-foreground, #fff) 6%, transparent); }
+      .rc-dashboard-home .rc-home-head .icon-btn { width: 36px; height: 36px; background: var(--rc-card-bg, var(--orca-card, #171717)); }
+      .rc-home-metrics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 11px; margin: 0 0 16px; }
+      .rc-metric {
+        min-width: 0; position: relative; overflow: hidden; padding: 15px 15px 13px; border-radius: 15px;
+        border: 1px solid var(--rc-home-line); background: var(--rc-home-surface); box-shadow: 0 4px 12px rgba(0,0,0,.08);
+      }
+      .rc-metric::before { content: ""; position: absolute; inset: 0 auto auto 0; width: 100%; height: 2px; background: linear-gradient(90deg, var(--tone, var(--rc-home-accent)), transparent 78%); }
+      .rc-metric-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 650; font-size: 12px; }
+      .rc-metric-icon { width: 27px; height: 27px; display: grid; place-items: center; flex: none; border-radius: 8px; color: var(--tone, var(--rc-home-accent)); background: var(--tone-soft); }
+      .rc-metric-icon svg { width: 15px; height: 15px; }
+      .rc-metric-value { display: block; margin: 2px 0 5px; font-size: clamp(27px, 2.68vw, 39px); line-height: 1.1; font-weight: 720; font-variant-numeric: tabular-nums; letter-spacing: -.025em; }
+      .rc-metric-caption { color: var(--orca-muted-foreground, #a6afbf); font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; }
+      .rc-metric-caption b { color: var(--orca-foreground, #e5e7eb); font-weight: 600; }
+      .rc-home-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 14px; margin: 0 0 23px; align-items: stretch; }
+      .rc-home-panel { min-width: 0; padding: 15px; border: 1px solid var(--rc-home-line); border-radius: 16px; background: var(--rc-home-surface); }
+      .rc-panel-title { display: flex; justify-content: space-between; align-items: flex-start; gap: 5px 11px; margin-bottom: 12px; flex-wrap: wrap; }
+      .rc-panel-title h2 { margin: 0; font-size: 16px; font-weight: 720; }
+      .rc-panel-title p { margin: 2px 0 0; color: var(--orca-muted-foreground, #a6afbf); font-size: 11px; }
+      .rc-panel-count { padding: 3px 8px; border-radius: 999px; background: color-mix(in srgb, var(--orca-foreground, #fff) 7%, transparent); color: var(--orca-muted-foreground, #a6afbf); font-size: 11px; }
+      .rc-attention-list { display: grid; gap: 7px; list-style: none; margin: 0; padding: 0; }
+      .rc-attention-link { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 8px 10px; min-height: 52px; padding: 8px 10px; border: 1px solid var(--rc-home-line); border-radius: 9px; background: color-mix(in srgb, var(--orca-background, #111) 42%, transparent); }
+      .rc-attention-link[role=button] { cursor: pointer; }
+      .rc-attention-link[role=button]:hover { border-color: color-mix(in srgb,var(--rc-home-accent) 42%,var(--rc-home-line)); }
+      .rc-attention-link:focus-visible, .rc-attention-more > summary:focus-visible { outline: 2px solid var(--rc-home-accent); outline-offset: 1px; }
+      .rc-attention-title, .rc-attention-meta { display: block; overflow-wrap: anywhere; }
+      .rc-attention-title { font-size: 13px; font-weight: 650; }
+      .rc-attention-meta { margin-top: 2px; color: var(--orca-muted-foreground, #a6afbf); font-size: 11px; }
+      .rc-attention-arrow { font-size: 17px; color: var(--rc-home-accent); }
+      .rc-attention-empty { margin: 0; padding: 14px 12px; border: 1px dashed var(--rc-home-line); border-radius: 10px; color: var(--orca-muted-foreground, #a6afbf); font-size: 12px; }
+      .rc-attention-more > summary { cursor: pointer; padding: 7px 2px; font-size: 12px; font-weight: 600; }
+      .rc-dist-block + .rc-dist-block { border-top: 1px solid var(--rc-home-line); margin-top: 13px; padding-top: 11px; }
+      .rc-dist-title { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 0 7px; }
+      .rc-dist-title h3 { margin: 0; font-size: 12px; font-weight: 680; }
+      .rc-dist-title span { font-size: 11px; color: var(--orca-muted-foreground, #a6afbf); }
+      .rc-dist-bar { display: flex; overflow: hidden; height: 7px; gap: 2px; border-radius: 999px; background: color-mix(in srgb, var(--orca-foreground, #fff) 9%, transparent); }
+      .rc-dist-bar span { min-width: 0; flex-basis: 0; }
+      .rc-dist-legend { display: flex; gap: 5px 11px; flex-wrap: wrap; list-style: none; margin: 7px 0 0; padding: 0; font-size: 11px; color: var(--orca-muted-foreground, #a6afbf); }
+      .rc-dist-legend li { display: flex; align-items: center; gap: 5px; }
+      .rc-dist-legend i { width: 7px; height: 7px; flex: none; border-radius: 50%; }
+      .rc-dist-legend b { color: var(--orca-foreground, #e5e7eb); font-variant-numeric: tabular-nums; }
+      .rc-dashboard-home [data-section=projects] > .section-head { padding: 0 1px 4px; }
+      .rc-dashboard-home [data-section=projects] > .section-head .section-title { font-size: 17px; font-weight: 720; }
+      @media (max-width: 1000px) { .rc-home-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+      @media (max-width: 750px) { .rc-home-grid { grid-template-columns: 1fr; } }
+      @media (max-width: 600px) {
+        .rc-dashboard-home .rc-home-head { align-items: flex-start; flex-direction: column; gap: 13px; }
+        .rc-dashboard-home .rc-home-head .page-actions { justify-content: flex-start; }
+        .rc-home-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+        .rc-metric, .rc-home-panel { padding: 11px; }
+        .rc-metric:last-child { grid-column: 1 / -1; }
+      }
+      .rc-skills { display: grid; gap: 9px; }
+      .rc-skill-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: start; padding: 9px 11px; border: 1px solid var(--orca-border, #444); border-radius: 8px; overflow-wrap: anywhere; }
+      .rc-skill-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+      .rc-skill-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 9px; padding: 11px; border: 1px solid var(--orca-border, #444); border-radius: 8px; }
+      .rc-skill-wide { grid-column: 1 / -1; }
+      .rc-skill-form textarea { width: 100%; min-height: 130px; padding: 8px; resize: vertical; box-sizing: border-box; color: inherit; background: var(--orca-background, #1a1a1a); border: 1px solid var(--orca-border, #444); border-radius: 7px; font: inherit; }
+      @media (max-width: 680px) { .rc-skill-row { grid-template-columns: minmax(0, 1fr); } }
     </style>
   </head>
   <body>
@@ -706,6 +791,15 @@
           selectedRoles: {},
           roleAnchor: null,
           modelCatalog: null,
+          skillItems: [],
+          skillLoaded: false,
+          skillBusy: false,
+          skillError: '',
+          skillNotice: '',
+          skillDraft: null,
+          skillEditId: null,
+          skillRemoveId: null,
+          skillRemovedOpen: false,
           globalPath: '',
           defaultParentDir: '',
           view: 'dashboard',
@@ -2177,86 +2271,209 @@
           };
         }
 
+        function renderDashboardHome(stats, moreOpen) {
+          var rows = [];
+          stats.research.forEach(function (project) {
+            (Array.isArray(project.runs) ? project.runs : []).forEach(function (run) {
+              var rank = run.status === 'waiting_approval' ? 0 : run.status === 'failed' ? 1 : run.status === 'paused' ? 2 : -1;
+              if (rank < 0) return;
+              var gate = run.pending_gate || {};
+              rows.push({ project: project, run: run, rank: rank, time: Date.parse(run.updated_at || run.created_at || '') || 0,
+                label: ['待审批', '运行失败', '已暂停'][rank], tone: ['warning', 'danger', 'neutral'][rank],
+                reason: rank === 0 ? (gate.message || '打开项目查看审批内容') : rank === 1 ? (run.error || '打开项目查看失败原因') : '打开项目检查是否继续' });
+            });
+          });
+          rows.sort(function (a, b) { return a.rank - b.rank || b.time - a.time || String(a.run.run_id).localeCompare(String(b.run.run_id)); });
+          function list(items) {
+            return '<ul class="rc-attention-list">' + items.map(function (item) {
+              var title = item.run.title || item.run.run_id || '研究运行';
+              var projectName = item.project.name || '科研项目';
+              var reason = String(item.reason);
+              if (reason.length > 140) reason = reason.slice(0, 139) + '…';
+              var body = badge(item.label, item.tone) + '<span class="rc-attention-body"><span class="rc-attention-title">' + esc(title) + '</span>' +
+                '<span class="rc-attention-meta">' + esc(projectName) + ' · ' + esc(reason) + '</span></span>';
+              if (!item.project.workspaceId) return '<li><div class="rc-attention-link">' + body + '</div></li>';
+              return '<li><div class="rc-attention-link" role="button" tabindex="0" data-project-open="' + esc(item.project.key) +
+                '" aria-label="' + esc('打开项目：' + projectName + ' · ' + title + ' · ' + item.label) + '">' + body +
+                '<span class="rc-attention-arrow" aria-hidden="true">›</span></div></li>';
+            }).join('') + '</ul>';
+          }
+          return renderHomeMetrics(stats) + '<div class="rc-home-grid">' +
+            '<section class="rc-home-panel" aria-labelledby="rc-attention-heading">' +
+            '<div class="rc-panel-title"><div><h2 id="rc-attention-heading">待处理事项</h2><p>先处理审批、失败和暂停的运行</p></div>' +
+            '<span class="rc-panel-count">' + rows.length + ' 个运行</span></div>' +
+            (!rows.length ? '<p class="rc-attention-empty">没有待审批、失败或暂停的研究运行。</p>' : list(rows.slice(0, 4)) +
+              (rows.length > 4 ? '<details id="rc-attention-more" class="rc-attention-more"' + (moreOpen ? ' open' : '') + '><summary>其余 ' + (rows.length - 4) + ' 个运行</summary>' + list(rows.slice(4)) + '</details>' : '')) +
+            '</section>' + renderDashboardStats(stats) + '</div>';
+        }
+
+        function renderHomeMetrics(stats) {
+          var icons = [
+            '<path d="M3 6h6l2 2h10v11H3z"/>',
+            '<path d="M2 12h5l3-6 4 12 3-6h5"/>',
+            '<circle cx="12" cy="12" r="9"/><path d="M12 7v5m0 4h.01"/>',
+            '<path d="m3 10 18-7-7 18-3-8-8-3zm8 3 10-10"/>',
+            '<path d="M4 19h16M7 15v-3m5 3V8m5 7V5"/>'
+          ];
+          function n(value) { return Number.isFinite(value) ? value : 0; }
+          var stage = stats.stageCounts || {};
+          var tiles = [
+            ['科研项目', n(stats.researchCount), 'accent', '其他 <b>' + n(stats.otherCount) + '</b> · 归档 <b>' + n(stats.archivedCount) + '</b>'],
+            ['研究运行', n(stats.runsTotal), 'accent', '运行中 <b>' + n(stats.running) + '</b> · 完成 <b>' + n(stats.completed) + '</b> · 取消 <b>' + n(stats.cancelled) + '</b>'],
+            ['待处理运行', n(stats.waiting) + n(stats.failed) + n(stats.paused), 'warning', '待审批 <b>' + n(stats.waiting) + '</b> · 失败 <b>' + n(stats.failed) + '</b> · 暂停 <b>' + n(stats.paused) + '</b>'],
+            ['投稿中', n(stats.inReview), 'accent', '准备或初稿 <b>' + n(stats.preparing) + '</b> · 被拒 <b>' + n(stats.rejected) + '</b>'],
+            ['已录用 / 发表', n(stats.accepted), 'success', '已录用 <b>' + n(stage.accepted) + '</b> · 已发表 <b>' + n(stage.published) + '</b>']
+          ];
+          return '<section aria-label="核心统计" class="rc-home-metrics">' + tiles.map(function (tile, i) {
+            return '<article class="rc-metric tone-' + tile[2] + '"><div class="rc-metric-top">' + tile[0] +
+              '<span class="rc-metric-icon"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">' + icons[i] + '</svg></span></div>' +
+              '<strong class="rc-metric-value">' + tile[1] + '</strong><div class="rc-metric-caption">' + tile[3] + '</div></article>';
+          }).join('') + '</section>';
+        }
+
         function renderDashboardStats(stats) {
-          var tileIdx = 0;
-          function tile(label, value, tone, subHtml) {
-            return '<div class="dash-tile tone-' + esc(tone || 'neutral') + '" style="--rc-i:' + (tileIdx++) + '">' +
-              '<div class="dt-label">' + esc(label) + '</div>' +
-              '<div class="dt-value">' + esc(String(value)) + '</div>' +
-              '<div class="dt-sub">' + (subHtml || '') + '</div></div>';
+          var researchStages = RESEARCH_PHASES.concat([{ id: 'other', label: '其他', color: '#64748b' }]);
+          var submissionStages = [
+            { id: 'preparing', label: SUBMISSION_STAGE_LABELS.preparing, color: '#a78bfa' },
+            { id: 'drafted', label: SUBMISSION_STAGE_LABELS.drafted, color: '#818cf8' },
+            { id: 'submitted', label: SUBMISSION_STAGE_LABELS.submitted, color: '#60a5fa' },
+            { id: 'under_review', label: SUBMISSION_STAGE_LABELS.under_review, color: '#22d3ee' },
+            { id: 'revision', label: SUBMISSION_STAGE_LABELS.revision, color: '#fbbf24' },
+            { id: 'accepted', label: SUBMISSION_STAGE_LABELS.accepted, color: '#34d399' },
+            { id: 'published', label: SUBMISSION_STAGE_LABELS.published, color: '#4ade80' },
+            { id: 'rejected', label: SUBMISSION_STAGE_LABELS.rejected, color: '#f87171' },
+            { id: 'none', label: '未开始', color: '#64748b' }
+          ];
+          function distribution(title, subtitle, stages, counts, empty) {
+            var visible = stages.map(function (stage) {
+              return { label: stage.label, color: stage.color, count: Number((counts || {})[stage.id]) || 0 };
+            }).filter(function (stage) { return stage.count > 0; });
+            var legend = visible.map(function (stage) {
+              return '<li><i aria-hidden="true" style="background:' + stage.color + '"></i>' + esc(stage.label) + ' <b>' + stage.count + '</b></li>';
+            }).join('');
+            return '<div class="rc-dist-block"><div class="rc-dist-title"><h3>' + title + '</h3><span>' + esc(subtitle) + '</span></div>' +
+              (visible.length ? '<div class="rc-dist-bar" aria-hidden="true">' + visible.map(function (stage) {
+                return '<span style="flex-grow:' + stage.count + ';background:' + stage.color + '"></span>';
+              }).join('') + '</div><ul class="rc-dist-legend">' + legend + '</ul>' :
+              '<p class="small muted">' + empty + '</p>') + '</div>';
           }
-          var html = [];
-          html.push('<section class="dash-section" data-section="overview">');
-          html.push('<div class="section-head"><div class="section-title">仪表盘</div><span class="small muted">项目数量、研究进度与投稿进度总览</span></div>');
-          html.push('<div class="stat-grid dash-stats">');
-          html.push(tile('项目总数', stats.projectsTotal, 'accent',
-            '<span>科研 ' + stats.researchCount + '</span><span>其他 ' + stats.otherCount + '</span>' +
-            (stats.archivedCount ? '<span>已归档 ' + stats.archivedCount + '</span>' : '')));
-          html.push(tile('科研项目', stats.researchCount, 'success',
-            '<span>有运行 ' + stats.researchWithRuns + '</span><span>有投稿记录 ' + stats.tracked + '</span>'));
-          html.push(tile('研究运行', stats.runsTotal, 'accent',
-            '<span>科研项目累计运行数</span>'));
-          html.push(tile('活跃运行', stats.active, stats.running ? 'warning' : 'neutral',
-            '<span>运行中 ' + stats.running + '</span><span>等待审批 ' + stats.waiting + '</span><span>已暂停 ' + stats.paused + '</span>'));
-          html.push(tile('已完成', stats.completed, stats.completed ? 'success' : 'neutral',
-            '<span>失败 ' + stats.failed + '</span><span>已取消 ' + stats.cancelled + '</span>'));
-          html.push(tile('投稿中', stats.inReview, stats.inReview ? 'warning' : 'neutral',
-            '<span>准备/初稿 ' + stats.preparing + '</span><span>被拒 ' + stats.rejected + '</span>'));
-          html.push(tile('已录用 / 发表', stats.accepted, stats.accepted ? 'success' : 'neutral',
-            '<span>已录用 ' + (stats.stageCounts.accepted || 0) + '</span><span>已发表 ' + (stats.stageCounts.published || 0) + '</span>'));
-          html.push('</div>');
+          return '<section class="rc-home-panel" aria-labelledby="rc-distributions-heading">' +
+            '<div class="rc-panel-title"><div><h2 id="rc-distributions-heading">研究与投稿分布</h2><p>按当前阶段汇总</p></div></div>' +
+            distribution('研究阶段', (stats.runsTotal || 0) + ' 次运行', researchStages, stats.phaseCounts, '还没有研究运行') +
+            distribution('投稿阶段', (stats.tracked || 0) + ' 个项目已记录', submissionStages, stats.stageCounts, '还没有投稿记录') + '</section>';
+        }
 
-          html.push('<div class="phase-panel" style="--rc-i:0"><div class="phase-panel-head"><span class="section-title">研究阶段分布</span><span class="small muted">共 ' + stats.runsTotal + ' 个运行</span></div>');
-          if (stats.runsTotal) {
-            var segments = [];
-            var legendItems = [];
-            RESEARCH_PHASES.forEach(function (ph) {
-              var c = stats.phaseCounts[ph.id] || 0;
-              if (c > 0) {
-                segments.push('<span style="width:' + ((c / stats.runsTotal) * 100).toFixed(2) + '%;background:' + ph.color + '" title="' + esc(ph.label + '：' + c) + '"></span>');
-              }
-              legendItems.push('<span class="pl-item"><span class="pl-dot" style="background:' + ph.color + '"></span>' + esc(ph.label) + ' ' + c + '</span>');
-            });
-            var rest = stats.phaseCounts.other || 0;
-            if (rest > 0) {
-              segments.push('<span style="width:' + ((rest / stats.runsTotal) * 100).toFixed(2) + '%;background:#64748b" title="其他：' + rest + '"></span>');
-              legendItems.push('<span class="pl-item"><span class="pl-dot" style="background:#64748b"></span>其他 ' + rest + '</span>');
+        var SKILL_FIELDS = ['id', 'title', 'description', 'version', 'source', 'license', 'body'];
+        function skillButton(action, label, tone, id, disabled) {
+          return '<button type="button" class="btn ' + esc(tone || 'ghost') + '" data-action="skill-pool-' + action + '"' +
+            (id ? ' data-skill-id="' + esc(id) + '"' : '') + (disabled ? ' disabled' : '') + '>' + esc(label) + '</button>';
+        }
+        function openSkillDraft(row) {
+          var draft = {};
+          SKILL_FIELDS.forEach(function (field) { draft[field] = row ? String(row[field] || '') : ''; });
+          if (!row) draft.version = '1.0.0';
+          state.skillDraft = draft;
+          state.skillEditId = row ? row.id : null;
+          state.skillRemoveId = null;
+          state.skillError = state.skillNotice = '';
+          render();
+          var input = app.querySelector('[data-field="skill-' + (row ? 'title' : 'id') + '"]');
+          if (input) input.focus();
+        }
+        async function skillRequest(method, data, notice) {
+          if (state.skillBusy) return;
+          state.skillBusy = true;
+          state.skillError = state.skillNotice = '';
+          if (state.view === 'settings') render();
+          try {
+            var result = await orca.plugin.request(method, data);
+            if (!result || !result.ok || !Array.isArray(result.skills)) throw new Error((result && result.message) || '无法读取技能库');
+            state.skillItems = result.skills.filter(function (row) { return row && typeof row.id === 'string'; });
+            state.skillLoaded = true;
+            state.skillNotice = notice || '';
+            if (method === 'skills.save') { state.skillDraft = null; state.skillEditId = null; }
+            if (method === 'skills.remove') state.skillRemoveId = null;
+          } catch (error) {
+            state.skillError = errText(error);
+          } finally {
+            state.skillBusy = false;
+            if (state.view === 'settings') render();
+          }
+        }
+        function handleSkillAction(action, id) {
+          if (state.skillBusy) return;
+          var row = state.skillItems.find(function (r) { return r.id === id; });
+          if (action === 'skill-pool-reload') { void skillRequest('skills.list', {}); return; }
+          if (action === 'skill-pool-add' && !state.skillDraft) { openSkillDraft(null); return; }
+          if (action === 'skill-pool-edit' && row && !row.deleted && !state.skillDraft) { openSkillDraft(row); return; }
+          if (action === 'skill-pool-cancel-edit') { state.skillDraft = null; state.skillEditId = null; state.skillError = ''; render(); return; }
+          if (action === 'skill-pool-show-removed') { state.skillRemovedOpen = !state.skillRemovedOpen; state.skillRemoveId = null; render(); return; }
+          if (action === 'skill-pool-save' && state.skillDraft) {
+            var data = Object.assign({}, state.skillDraft, { id: state.skillEditId || state.skillDraft.id.trim(), editing: Boolean(state.skillEditId) });
+            if (SKILL_FIELDS.some(function (field) { return !data[field].trim(); })) {
+              state.skillError = '请填写全部字段。原创技能可在来源填自己的名称。'; render(); return;
             }
-            html.push('<div class="phase-bar">' + segments.join('') + '</div>');
-            html.push('<div class="phase-legend">' + legendItems.join('') + '</div>');
-          } else {
-            html.push('<div class="small muted">暂无研究运行记录。</div>');
+            void skillRequest('skills.save', data, '已保存技能');
+            return;
           }
-          html.push('</div>');
-
-          html.push('<div class="phase-panel" style="--rc-i:1"><div class="phase-panel-head"><span class="section-title">投稿进度分布</span><span class="small muted">共 ' + stats.researchCount + ' 个科研项目；投稿进度在右侧栏项目面板中设置</span></div>');
-          if (stats.researchCount) {
-            var subStages = [
-              { id: 'preparing', label: SUBMISSION_STAGE_LABELS.preparing, color: '#94a3b8' },
-              { id: 'drafted', label: SUBMISSION_STAGE_LABELS.drafted, color: '#818cf8' },
-              { id: 'submitted', label: SUBMISSION_STAGE_LABELS.submitted, color: '#60a5fa' },
-              { id: 'under_review', label: SUBMISSION_STAGE_LABELS.under_review, color: '#38bdf8' },
-              { id: 'revision', label: SUBMISSION_STAGE_LABELS.revision, color: '#fbbf24' },
-              { id: 'accepted', label: SUBMISSION_STAGE_LABELS.accepted, color: '#34d399' },
-              { id: 'published', label: SUBMISSION_STAGE_LABELS.published, color: '#4ade80' },
-              { id: 'rejected', label: SUBMISSION_STAGE_LABELS.rejected, color: '#f87171' },
-              { id: 'none', label: '未开始', color: '#64748b' }
-            ];
-            var subSegments = [];
-            var subLegend = [];
-            subStages.forEach(function (st) {
-              var c = stats.stageCounts[st.id] || 0;
-              if (c > 0) subSegments.push('<span style="width:' + ((c / stats.researchCount) * 100).toFixed(2) + '%;background:' + st.color + '" title="' + esc(st.label + '：' + c) + '"></span>');
-              subLegend.push('<span class="pl-item"><span class="pl-dot" style="background:' + st.color + '"></span>' + esc(st.label) + ' ' + c + '</span>');
+          if (!row) return;
+          if (action === 'skill-pool-toggle' && !row.deleted) {
+            void skillRequest('skills.setEnabled', { id: row.id, enabled: !row.enabled }, row.enabled ? '已停用技能' : '已启用技能');
+          } else if (action === 'skill-pool-remove' && !row.deleted && !state.skillDraft) {
+            state.skillRemoveId = row.id; state.skillError = state.skillNotice = ''; render();
+          } else if (action === 'skill-pool-cancel-remove') {
+            state.skillRemoveId = null; render();
+          } else if (action === 'skill-pool-confirm-remove' && state.skillRemoveId === row.id && !row.deleted) {
+            void skillRequest('skills.remove', { id: row.id }, '已移除，可从已移除列表恢复');
+          } else if (action === 'skill-pool-restore' && row.deleted) {
+            void skillRequest('skills.restore', { id: row.id }, '已恢复技能');
+          }
+        }
+        function renderSkillManager() {
+          var busy = state.skillBusy;
+          var active = state.skillItems.filter(function (row) { return !row.deleted; });
+          var removed = state.skillItems.filter(function (row) { return row.deleted; });
+          var html = ['<div class="rc-skills" aria-busy="' + busy + '"><div class="rc-skill-actions">' +
+            skillButton('add', '+ 新增技能', 'primary', null, busy || !state.skillLoaded || Boolean(state.skillDraft)) +
+            skillButton('reload', '刷新列表', '', null, busy) + '</div>'];
+          if (busy) html.push('<p role="status" class="small muted">正在处理…</p>');
+          if (state.skillError) html.push('<div class="banner tone-danger" role="alert">' + esc(state.skillError) + '</div>');
+          if (state.skillNotice) html.push('<div class="small" role="status">' + esc(state.skillNotice) + '</div>');
+          if (state.skillDraft) {
+            var fields = { id: '技能 ID（保存后不可改）', title: '名称', description: '角色在什么情况下使用', version: '版本', source: '来源（名称或公开链接）', license: '许可证' };
+            var draft = state.skillDraft;
+            html.push('<div class="rc-skill-form"><strong class="rc-skill-wide">' + (state.skillEditId ? '编辑技能' : '新增技能') + '</strong>');
+            Object.keys(fields).forEach(function (key) {
+              html.push('<label class="field"><span>' + fields[key] + '</span><input data-field="skill-' + key + '" value="' + esc(draft[key]) + '"' +
+                (key === 'id' && state.skillEditId ? ' readonly' : '') + (busy ? ' disabled' : '') + ' /></label>');
             });
-            html.push('<div class="phase-bar">' + subSegments.join('') + '</div>');
-            html.push('<div class="phase-legend">' + subLegend.join('') + '</div>');
-          } else {
-            html.push('<div class="small muted">暂无科研项目。</div>');
+            html.push('<label class="field rc-skill-wide"><span>内容（Markdown 源文）</span><textarea data-field="skill-body"' +
+              (busy ? ' disabled' : '') + '>\n' + esc(draft.body) + '</textarea></label>');
+            html.push('<div class="rc-skill-actions rc-skill-wide">' + skillButton('save', '保存技能', 'primary', null, busy) +
+              skillButton('cancel-edit', '取消', '', null, busy) + '</div></div>');
           }
-          html.push('</div>');
-          html.push('</section>');
-          return html.join('');
+          if (state.skillLoaded && !active.length) html.push(emptyBlock('没有可用技能', '新增 Markdown 技能，或恢复已移除的技能。'));
+          function item(row) {
+            var meta = [row.id, row.version ? 'v' + row.version : '', row.builtin ? '内置' : '自定义', row.source, row.license].filter(Boolean).join(' · ');
+            var actions = row.deleted ? skillButton('restore', '恢复', '', row.id, busy) :
+              skillButton('edit', '编辑', '', row.id, busy || Boolean(state.skillDraft)) +
+              skillButton('toggle', row.enabled ? '停用' : '启用', '', row.id, busy) +
+              skillButton('remove', '移除…', 'danger', row.id, busy || Boolean(state.skillDraft));
+            var confirm = !row.deleted && state.skillRemoveId === row.id ?
+              '<div class="rc-skill-wide small">移除「' + esc(row.title || row.id) + '」？之后仍可恢复。<div class="rc-skill-actions">' +
+              skillButton('confirm-remove', '确认移除', 'danger', row.id, busy) +
+              skillButton('cancel-remove', '取消', '', row.id, busy) + '</div></div>' : '';
+            return '<div class="rc-skill-row"><div><strong>' + esc(row.title || row.id) + '</strong> ' +
+              badge(row.deleted ? '已移除' : row.enabled ? '已启用' : '已停用', row.enabled && !row.deleted ? 'success' : 'neutral') +
+              '<div class="small muted">' + esc(meta) + '</div><div class="small">' + esc(row.description || '') +
+              '</div></div><div class="rc-skill-actions">' + actions + '</div>' + confirm + '</div>';
+          }
+          active.forEach(function (row) { html.push(item(row)); });
+          if (removed.length) {
+            html.push('<div>' + skillButton('show-removed', (state.skillRemovedOpen ? '收起' : '查看') + '已移除（' + removed.length + '）', '', null, busy) + '</div>');
+            if (state.skillRemovedOpen) removed.forEach(function (row) { html.push(item(row)); });
+          }
+          return card('skill-pool-manager', '技能管理', '所有角色从同一技能池按任务选用。改动只影响之后新建的运行。', html.join('') + '</div>');
         }
 
         function renderPersonalizationCard() {
@@ -2352,8 +2569,11 @@
           var focusedField = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-field') : null;
           var html = [];
 
-          html.push('<header class="page-header">');
-          html.push('<div class="page-heading"><div class="title-row"><h1>Dashboard</h1><span class="header-sub">全局科研工作台</span></div>');
+          html.push('<header class="page-header' + (state.view === 'settings' ? '' : ' rc-home-head') + '">');
+          html.push('<div class="page-heading">');
+          if (state.view !== 'settings') html.push('<div class="rc-home-kicker"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M5 6.5 12 3l7 3.5v10L12 21l-7-4.5z"/><path d="m5 7 7 4 7-4m-7 4v10"/></svg>RESEARCHCOPILOT</div>');
+          html.push('<div class="title-row"><h1>' + (state.view === 'settings' ? '全局设置' : '科研总览') + '</h1></div>');
+          if (state.view !== 'settings') html.push('<p class="rc-home-lead">跨项目的研究进度、审批和投稿状态</p>');
           html.push('<div class="live"><span class="live-dot"></span>' +
             (state.refreshing ? '正在刷新…' : ('自动刷新 · 更新于 ' + esc(state.lastUpdated || '—'))) + '</div></div>');
           html.push('<div class="page-actions">');
@@ -2382,6 +2602,7 @@
 
           if (state.view === 'settings') {
             html.push('<div class="settings-head"><span class="settings-title">全局设置</span></div>');
+            html.push(renderSkillManager());
             html.push('<div class="settings-grid-row">');
             html.push(renderPersonalizationCard());
             html.push(renderGlobalReassignCard());
@@ -2404,7 +2625,8 @@
           var archivedList = orderedArchived();
           var stats = computeStats();
 
-          html.push(renderDashboardStats(stats));
+          var more = document.getElementById('rc-attention-more');
+          html.push(renderDashboardHome(stats, !!(more && more.open)));
 
           html.push('<section class="dash-section" data-section="projects">');
           html.push('<div class="section-head"><div class="section-title">科研项目 <span class="section-count">' + researchGroups.researchCount + '</span></div>' +
@@ -2442,7 +2664,7 @@
             html.push('</div>');
           }
 
-          app.className = state.animateNext ? 'rc-animate' : '';
+          app.className = 'rc-dashboard-home' + (state.animateNext ? ' rc-animate' : '');
           state.animateNext = false;
           app.innerHTML = html.join('');
           state.snapshot = dataSnapshot();
@@ -2557,7 +2779,8 @@
           var actionBtn = target.closest('[data-action]');
           if (actionBtn && !actionBtn.disabled) {
             var action = actionBtn.getAttribute('data-action');
-            if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; state.newProjectOpen = false; state.animateNext = true; state.error = null; state.notice = null; if (state.view === 'settings') { void ensureModelCatalog(false); void ensureInstalledAgents(false); } render(); window.scrollTo(0, 0); return; }
+            if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; state.newProjectOpen = false; state.animateNext = true; state.error = null; state.notice = null; if (state.view === 'settings') { void ensureModelCatalog(false); void ensureInstalledAgents(false); void skillRequest('skills.list', {}); } render(); window.scrollTo(0, 0); return; }
+            if (action && action.indexOf('skill-pool-') === 0 && state.view === 'settings') { handleSkillAction(action, actionBtn.getAttribute('data-skill-id')); return; }
             if (action === 'refresh') { void refreshProjects(false); return; }
             if (action === 'toggle-new-project') {
               if (state.newProjectOpen) { closeNewProjectModal(); return; }
@@ -2712,6 +2935,11 @@
           var target = event.target;
           if (!target || !target.getAttribute) return;
           var field = target.getAttribute('data-field');
+          if (field && field.indexOf('skill-') === 0 && state.skillDraft) {
+            var key = field.slice(6);
+            if (SKILL_FIELDS.indexOf(key) !== -1 && !(key === 'id' && state.skillEditId)) state.skillDraft[key] = target.value;
+            return;
+          }
           if (field === 'newProjectName') {
             state.newProjectName = target.value;
             updateFolderPlanLabel();

@@ -13,6 +13,7 @@ const TEST_GLOBAL_FILE = path.join(TEST_GLOBAL_DIR, 'global-agents.json')
 const TEST_PERSONALIZATION_FILE = path.join(TEST_GLOBAL_DIR, 'personalization.json')
 process.env.SCIENTIST_TWO_GLOBAL_AGENTS = TEST_GLOBAL_FILE
 process.env.SCIENTIST_TWO_PERSONALIZATION = TEST_PERSONALIZATION_FILE
+process.env.SCIENTIST_TWO_SKILL_LIBRARY = path.join(TEST_GLOBAL_DIR, "skills-library.json")
 
 function makeProject(options = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-plugin-'))
@@ -100,7 +101,7 @@ test('reads runs, problems and the Orca project name from the workspace on disk'
   assert.equal(listed.problems.length, 1)
   assert.equal(listed.problems[0].id, 'demo')
 
-  const detail: any = await worker.request('run.detail', { runId: 'r1' })
+  const detail: any = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
   assert.equal(detail.run.title, 'Demo Run')
   assert.equal(detail.progress.limitations.length, 1)
   assert.equal(detail.events.length, 1)
@@ -111,7 +112,7 @@ test('reads runs, problems and the Orca project name from the workspace on disk'
 
 test('control actions update the run record through the Python CLI', async () => {
   const project = makeProject()
-  const otherProject = makeProject({ withRun: false })
+  const otherProject = makeProject()
   const results = baseHostResults(project, 'Demo Project')
   results['workspace.list'].workspaces.push({
     id: 'w2',
@@ -135,18 +136,29 @@ test('control actions update the run record through the Python CLI', async () =>
   const host = mockHost({ capabilities: CAPS, results })
   const worker = await mountWorker(main, { host })
 
-  const paused: any = await worker.request('run.control', { runId: 'r1', action: 'pause' })
+  const focusedRun = path.join(project, '.research', 'runs', 'r1', 'run.json')
+  const otherRun = path.join(otherProject, '.research', 'runs', 'r1', 'run.json')
+  const focusedBefore = fs.readFileSync(focusedRun, 'utf-8')
+  const otherBefore = fs.readFileSync(otherRun, 'utf-8')
+  for (const workspaceId of ['w2', 'w1']) {
+    const stale: any = await worker.request('run.control', { runId: 'r1', projectPath: otherProject, workspaceId, action: 'pause' })
+    assert.equal(stale.ok, false)
+    assert.equal(fs.readFileSync(focusedRun, 'utf-8'), focusedBefore)
+    assert.equal(fs.readFileSync(otherRun, 'utf-8'), otherBefore)
+  }
+
+  const paused: any = await worker.request('run.control', { runId: 'r1', projectPath: project, workspaceId: 'w1', action: 'pause' })
   assert.equal(paused.ok, true, paused.message)
   assert.equal(paused.detail.run.status, 'paused')
   const afterPause = JSON.parse(fs.readFileSync(path.join(project, '.research', 'runs', 'r1', 'run.json'), 'utf-8'))
   assert.equal(afterPause.control.paused, true)
 
-  const resumed: any = await worker.request('run.control', { runId: 'r1', action: 'resume' })
+  const resumed: any = await worker.request('run.control', { runId: 'r1', projectPath: project, workspaceId: 'w1', action: 'resume' })
   assert.equal(resumed.ok, true, resumed.message)
   assert.equal(resumed.detail.run.status, 'running')
 
   const reassigned: any = await worker.request('run.control', {
-    runId: 'r1',
+    runId: 'r1', projectPath: project, workspaceId: 'w1',
     action: 'reassign',
     role: 'subset_coding',
     agent: 'codex'
@@ -158,7 +170,7 @@ test('control actions update the run record through the Python CLI', async () =>
 
   // Batch reassign updates every selected role in one control call.
   const batchReassigned: any = await worker.request('run.control', {
-    runId: 'r1',
+    runId: 'r1', projectPath: project, workspaceId: 'w1',
     action: 'reassign',
     roles: ['baseline_coding', 'subset_engineering'],
     agent: 'claude',
@@ -181,6 +193,12 @@ test('control actions update the run record through the Python CLI', async () =>
   })
   assert.equal(created.ok, true, created.message)
   assert.equal(created.detail.run.run_id, 'r2')
+  const pool = path.join(project, '.research', 'runs', 'r2', 'skills')
+  const skillIndex = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf-8'))
+  assert.deepEqual(skillIndex.skills.map((skill: any) => skill.id),
+    ['literature-comparison', 'low-budget-experiment', 'evidence-audit'])
+  assert.ok(fs.existsSync(path.join(pool, 'evidence-audit', 'SKILL.md')))
+
 
   // Dashboard creates a run in a chosen project (not the focused workspace).
   const createdOther: any = await worker.request('run.create', {
@@ -679,13 +697,13 @@ test('global agent settings apply to projects but project reassignment wins', as
   assert.equal(changed.agents.limitation_extractor.agent, 'claude')
   assert.equal(changed.agents.limitation_extractor.model, 'claude-opus-5')
 
-  let detail: any = await worker.request('run.detail', { runId: 'r1' })
+  let detail: any = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
   assert.equal(detail.run.agents.limitation_extractor.agent, 'claude')
   assert.equal(detail.run.agents.limitation_extractor.model, 'claude-opus-5')
 
   // Project-level model reassignment overrides the global setting.
   const reassigned: any = await worker.request('run.control', {
-    runId: 'r1',
+    runId: 'r1', projectPath: project, workspaceId: 'w1',
     action: 'reassign',
     role: 'limitation_extractor',
     agent: 'codex',
@@ -693,7 +711,7 @@ test('global agent settings apply to projects but project reassignment wins', as
   })
   assert.equal(reassigned.ok, true, reassigned.message)
   await worker.request('global.agents.set', { role: 'limitation_extractor', agent: 'claude', model: 'claude-haiku-5-5' })
-  detail = await worker.request('run.detail', { runId: 'r1' })
+  detail = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
   assert.equal(detail.run.agents.limitation_extractor.agent, 'codex')
   assert.equal(detail.run.agents.limitation_extractor.model, 'gpt-6.3-astra')
 
@@ -708,20 +726,20 @@ test('global agent settings apply to projects but project reassignment wins', as
   assert.equal(reset.ok, true, reset.message)
   assert.equal(reset.agents.limitation_extractor.agent, 'antigravity')
   assert.equal(reset.agentCards.length, 0)
-  detail = await worker.request('run.detail', { runId: 'r1' })
+  detail = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
   assert.equal(detail.run.agents.limitation_extractor.agent, 'codex')
   assert.equal(detail.run.agents.limitation_extractor.model, 'gpt-6.3-astra')
 
   // Dragging the role to an Agent card clears the project model override.
   const clearedModel: any = await worker.request('run.control', {
-    runId: 'r1',
+    runId: 'r1', projectPath: project, workspaceId: 'w1',
     action: 'reassign',
     role: 'limitation_extractor',
     agent: 'codex',
     clearModel: true
   })
   assert.equal(clearedModel.ok, true, clearedModel.message)
-  detail = await worker.request('run.detail', { runId: 'r1' })
+  detail = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
   assert.equal(detail.run.agents.limitation_extractor.agent, 'codex')
   assert.equal(detail.run.agents.limitation_extractor.model, undefined)
 
@@ -811,7 +829,7 @@ test('CLI calls prefer the bundled package over a stale project copy', async () 
   })
   assert.equal(cardsSet.ok, true, cardsSet.message)
   const updated: any = await worker.request('run.control', {
-    runId: 'r1',
+    runId: 'r1', projectPath: project, workspaceId: 'w1',
     action: 'reassign',
     role: 'subset_coding',
     agent: 'claude',
@@ -819,7 +837,7 @@ test('CLI calls prefer the bundled package over a stale project copy', async () 
     effort: 'high'
   })
   assert.equal(updated.ok, true, updated.message)
-  const detail: any = await worker.request('run.detail', { runId: 'r1' })
+  const detail: any = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
   assert.equal(detail.run.agents.subset_coding.agent, 'claude')
   assert.equal(detail.run.agents.subset_coding.model, 'claude-opus-5')
   assert.equal(detail.run.agents.subset_coding.effort, 'high')
@@ -832,4 +850,31 @@ test('CLI calls prefer the bundled package over a stale project copy', async () 
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
   fs.rmSync(project, { recursive: true, force: true })
+})
+
+test('manages the skill catalog without touching frozen runs', async () => {
+  const project = makeProject()
+  const host = mockHost({ capabilities: CAPS, results: baseHostResults(project) })
+  const worker = await mountWorker(main, { host })
+  try {
+    const baseline = await worker.request('skills.list', {})
+    assert.equal(baseline.ok, true)
+    assert.ok(baseline.skills.some((row: any) => row.id === 'evidence-audit'))
+    const form = { id: 'fixture-review', title: 'Review fixture', description: 'Review evidence',
+      version: '1', source: 'Fixture', license: 'MIT', body: '# Original', editing: false }
+    assert.equal((await worker.request('skills.save', form)).ok, true)
+    assert.equal((await worker.request('skills.save', form)).ok, false)
+    const edited = await worker.request('skills.save', { ...form, editing: true, body: '# Edited' })
+    assert.equal(edited.skills.find((row: any) => row.id === form.id).body, '# Edited')
+    const disabled = await worker.request('skills.setEnabled', { id: form.id, enabled: false })
+    assert.equal(disabled.skills.find((row: any) => row.id === form.id).enabled, false)
+    const removed = await worker.request('skills.remove', { id: form.id })
+    assert.equal(removed.skills.find((row: any) => row.id === form.id).deleted, true)
+    const restored = await worker.request('skills.restore', { id: form.id })
+    assert.equal(restored.skills.find((row: any) => row.id === form.id).deleted, false)
+    assert.equal(restored.skills.find((row: any) => row.id === form.id).enabled, false)
+  } finally {
+    await worker.deactivate()
+    fs.rmSync(project, { recursive: true, force: true })
+  }
 })

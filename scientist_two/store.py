@@ -22,6 +22,9 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from .skill_library import active_pool
+from .skills import snapshot_pool
+
 from .models import compact_json, new_id, slugify, utcnow
 
 
@@ -110,8 +113,10 @@ class RunStore:
         rdir = self.run_dir(run_id)
         if rdir.exists():
             raise FileExistsError(f"run already exists: {run_id}")
+        skills = active_pool()
         for sub in ("tasks", "prompts", "results", "logs", "artifacts", "final"):
             (rdir / sub).mkdir(parents=True, exist_ok=True)
+        skill_pool = snapshot_pool(rdir / "skills", skills)
         now = utcnow()
         run: dict[str, Any] = {
             "schema_version": 1,
@@ -127,6 +132,8 @@ class RunStore:
             "outcome": None,
             "error": None,
             "config": config,
+            "problem_snapshot": problem,
+            "skill_pool": skill_pool,
             "control": {
                 "paused": False,
                 "cancel_requested": False,
@@ -295,9 +302,13 @@ class RunStore:
         return path
 
     # ------------------------------------------------------------------ control
-    def apply_control(self, run_id: str, action: str, **kwargs: Any) -> dict[str, Any]:
+    def apply_control(self, run_id: str, action: str, *, expected_gate: tuple[str, str] | None = None, **kwargs: Any) -> dict[str, Any]:
         run = self.load_run(run_id)
         control = run["control"]
+        if expected_gate is not None:
+            gate = control.get("pending_gate") or {}
+            if action not in {"approve", "reject"} or (gate.get("id"), gate.get("created_at")) != expected_gate:
+                raise ValueError("pending gate changed; refresh the run before approving or rejecting")
         now = utcnow()
         decision: dict[str, Any] = {"at": now, "action": action, **{k: v for k, v in kwargs.items() if v is not None}}
         if action == "pause":

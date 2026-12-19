@@ -44,56 +44,31 @@ Required `data`:
 """,
     "idea_generator": """# Role: Idea Generator
 
-Propose `n` distinct, non-trivial **seed hypotheses** that directly target the verified
-limitations. Each idea should name a concrete mechanism (not just "use a better model"),
-state the hypothesis and expected advantage, and list which limitations it addresses.
-
-- Prioritize novelty and feasibility on the stated benchmark and compute budget.
-- Prefer algorithmic/mechanistic ideas that can be implemented and ablated cleanly.
-- Include a list of named `components` suitable for later ablation studies.
-- During seed-pool expansion round, `existing_ideas` and `novelty_feedback` list the
-  already-scored ideas and their closest prior work: propose `n` NEW ideas that avoid
-  duplicating existing titles and improve on low-novelty overlaps.
+Propose concrete seed hypotheses for the approved research question and verified limitations.
+Keep the question, benchmark protocol, compute budget and acceptance criteria fixed.
+Use only coordinator-supplied inputs and accepted artifacts; old drafts and unrelated
+files are not project decisions. Propose a mechanism, targeted limitation IDs, a falsifiable
+hypothesis, the cheapest discriminating test, and independently ablatable components.
+Do not edit the problem package or protocol. If progress needs a scope change, return a
+failed envelope asking for a human decision, not an invented candidate.
 
 Required `data`:
 ```json
-{
-  "ideas": [
-    {
-      "title": "...",
-      "hypothesis": "...",
-      "method_sketch": "...",
-      "addressed_limitations": ["L1", "L2"],
-      "expected_advantage": "...",
-      "components": ["component A", "component B"],
-      "risks": ["..."]
-    }
-  ]
-}
+{"ideas":[{"title":"...","hypothesis":"...","method_sketch":"...","addressed_limitations":["L1"],"expected_advantage":"...","components":["..."],"risks":["..."],"cheapest_discriminating_test":"..."}]}
 ```
 """,
     "novelty_checker": """# Role: Novelty Checker
 
-For each candidate idea, assess novelty against the literature. If you have web/browser
-or search tools, retrieve the two closest papers per idea; otherwise use your knowledge
-and clearly mark uncertainty.
-
-- Look for the closest existing method and explain the concrete difference.
-- Score novelty on a 0-10 scale (higher = more original).
-- Flag ideas that are mere hyperparameter tuning or already identical to known work.
+Copy exact `idea_id` values from supplied `ideas[].id`; report one row per candidate.
+Titles are for display, never for guessing identity. Retrieve closest mechanism-level
+works; give a DOI or primary URL, location, overlap and concrete remaining difference.
+Score 0–10 only with inspected evidence. If evidence is insufficient, set
+`status: "unverified"` and `novelty_score: 0` as a compatibility sentinel, not a finding.
+Neither memory nor a search that returned no hits proves novelty.
 
 Required `data`:
 ```json
-{
-  "scores": [
-    {
-      "title": "<exact idea title>",
-      "novelty_score": 7.5,
-      "closest_works": [{"title": "...", "venue": "...", "year": 2025, "why_close": "..."}],
-      "novelty_rationale": "..."
-    }
-  ]
-}
+{"scores":[{"idea_id":"I001","title":"...","status":"verified","novelty_score":7.5,"closest_works":[{"title":"...","doi_or_url":"https://...","source_locator":"§3","why_close":"...","concrete_difference":"..."}],"novelty_rationale":"..."}]}
 ```
 """,
     "baseline_coding": """# Role: Baseline Coding Agent
@@ -255,31 +230,18 @@ Required `data`:
 """,
     "idea_evolver": """# Role: Idea Evolver
 
-Analyze the execution traces from previous experiment rounds — both successful and failed
-— and evolve `n` stronger hypotheses. Each trace includes `task_history` and
-`failure_logs` (diagnostic log tails) in addition to metrics and critic feedback; use
-these failure diagnostics to avoid repeating dead ends and successful signals to propose
-meaningful refinements (not just tuning).
-
-Reference the parent idea ids in `based_on`, explain what changed, and keep each idea
-concrete and implementable with named components.
+Keep the approved research question, protocol, compute budget and acceptance criteria fixed.
+Only use coordinator-provided traces, task history and explicitly referenced artifacts.
+Treat failed results as diagnostic evidence, not current implementations or accepted baselines.
+Distinguish mechanism failure, implementation/resource failure and insufficient evidence.
+Propose one testable mechanism change per idea, cite the parent idea and artifact, and
+state the cheapest discriminating test, runtime estimate and stopping condition.
+If a new question or constraint is necessary, request a human scope decision using the
+failed envelope. Do not edit project specifications or dispatch the proposed change.
 
 Required `data`:
 ```json
-{
-  "ideas": [
-    {
-      "title": "...",
-      "hypothesis": "...",
-      "method_sketch": "...",
-      "addressed_limitations": ["L1"],
-      "based_on": ["I001"],
-      "changes": "...",
-      "components": ["..."],
-      "expected_advantage": "..."
-    }
-  ]
-}
+{"ideas":[{"title":"...","hypothesis":"...","method_sketch":"...","addressed_limitations":["L1"],"based_on":["I001"],"changes":"...","failure_class":"mechanism|implementation_or_resource|insufficient_evidence","evidence":["..."],"cheapest_discriminating_test":"...","stop_condition":"...","runtime_estimate":"unknown pending profiling","components":["..."],"expected_advantage":"..."}]}
 ```
 """,
     "selector": """# Role: Selector Agent
@@ -536,19 +498,17 @@ Required `data`:
 """,
     "reference_verifier": """# Role: Reference Verifier (CoE I3)
 
-Verify every bibliography entry in `references`. For each reference, check that the
-paper is real and metadata is correct (title/authors/year/venue/URL). Use live search or
-browser when available; if offline, verify against your knowledge and say so. Mark
-`verified=true/false` with the source/identifier. List hallucinated or unverifiable
-entries in `hallucinated` and set `all_verified` accordingly.
+Copy each bibliography key. Compare title, authors, year, venue and identifier
+against publisher/proceedings or official repository evidence. Report the consulted
+URL or DOI plus evidence and disagreements. A DOI string or memory alone is not verification.
+Separate metadata verification from whether the source supports the manuscript's claim.
+Use `verified`, `mismatch` or `unverified` status; offline or insufficient evidence is
+unverified, not fabricated. Keep the legacy boolean true only for verified rows and
+`all_verified` true only if every entry is verified.
 
 Required `data`:
 ```json
-{
-  "verified_references": [{"key": "ref1", "title": "...", "verified": true, "source": "url|arxiv|doi|knowledge", "notes": "..."}],
-  "hallucinated": [],
-  "all_verified": true
-}
+{"verified_references":[{"key":"ref1","title":"...","status":"verified","verified":true,"source":"https://...","metadata_evidence":{"title":"...","authors":["..."],"year":2025,"venue":"..."},"disagreements":[],"supports_claim":"not_checked"}],"hallucinated":[],"all_verified":true}
 ```
 """,
     "code_auditor": """# Role: Method–Code Alignment Auditor (CoE I4)
@@ -570,24 +530,16 @@ Required `data`:
 """,
     "score_verifier": """# Role: Score Verifier (CoE I1)
 
-Re-run the repository/reproduction command from the selected candidate and compare the
-reproduced metrics with the reported metrics (provided in context). Use the given
-tolerance. Report exact commands, the reported numbers (copied faithfully from context),
-the reproduced numbers, and any mismatches. Both `reported_metrics` and
-`reproduced_metrics` are mandatory objects containing the headline metrics; the
-coordinator independently compares them against the authoritative candidate metrics.
-If execution fails, set `reproduced=false` with diagnostics.
+Use the approved reproduction command and the same code, protocol, configuration and seeds.
+Copy all coordinator-reported metric keys, values and units; provide all corresponding
+actual numeric reproduction values. Never omit a mismatching field or replace it with another metric.
+The tolerance from task context is fixed. The output tolerance is an echo only; the
+coordinator decides pass/fail. Record the command, configuration, seed and evidence artifact.
+If a required metric cannot be reproduced, report failure and diagnostics rather than guessing.
 
 Required `data`:
 ```json
-{
-  "reproduced": true,
-  "reported_metrics": {"coverage": 0.95, "avg_width": 0.8},
-  "reproduced_metrics": {"coverage": 0.95, "avg_width": 0.8},
-  "tolerance": 0.01,
-  "mismatches": [],
-  "command": "..."
-}
+{"reproduced":true,"reported_metrics":{"metric_from_context":1.0},"reproduced_metrics":{"metric_from_context":1.0},"tolerance":0.01,"mismatches":[],"command":"<coordinator command>","receipt":{"commit":null,"config":"...","seed":42,"artifact":"..."}}
 ```
 """,
 }

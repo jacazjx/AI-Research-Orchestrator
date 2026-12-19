@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from scientist_two.adapters.mock import MockAdapter
+from scientist_two.integrity import compare_metric_dicts
 
 from .benchmark.methods import FVTGCP, make_method
 from .benchmark.metrics import aggregate, evaluate_stream
@@ -192,7 +193,7 @@ class DemoAdapter(MockAdapter):
             else:
                 score, close = 5.9, [{"title": "Conformalized Quantile Regression", "venue": "NeurIPS", "year": 2019, "why_close": "Uses quantile calibration; EWMA adaptation is a minor online variant."}]
                 rationale = "Standard exponential smoothing applied to residual quantiles; low mechanistic novelty."
-            scores.append({"title": title, "novelty_score": score, "closest_works": close, "novelty_rationale": rationale})
+            scores.append({"idea_id": idea.get("id"), "title": title, "novelty_score": score, "closest_works": close, "novelty_rationale": rationale})
         return {"scores": scores}
 
     # ================================================================== baseline + experiments
@@ -1037,21 +1038,11 @@ The offline harness uses deterministic synthetic proxies for third-party data. F
             }
         rerun = json.loads(out_path.read_text(encoding="utf-8"))
         rerun_overall = (rerun.get("metrics") or {}).get("overall", {})
-        mismatches = []
-        for key in ("coverage", "avg_width", "longest_error_run", "max_width"):
-            if key not in reported_overall:
-                continue
-            rv = reported_overall.get(key)
-            nv = rerun_overall.get(key)
-            if not isinstance(rv, (int, float)) or not isinstance(nv, (int, float)):
-                mismatches.append({"metric": key, "reported": rv, "reproduced": nv, "reason": "missing numeric"})
-                continue
-            if abs(float(rv) - float(nv)) > tolerance * max(1.0, abs(float(rv))):
-                mismatches.append({"metric": key, "reported": rv, "reproduced": nv, "reason": "value mismatch"})
+        mismatches = compare_metric_dicts(reported_overall, rerun_overall, tolerance=tolerance)
         return {
-            "reproduced": not mismatches,
-            "reported_metrics": {k: reported_overall.get(k) for k in ("coverage", "avg_width", "longest_error_run", "max_width") if k in reported_overall},
-            "reproduced_metrics": {k: rerun_overall.get(k) for k in ("coverage", "avg_width", "longest_error_run", "max_width") if k in rerun_overall},
+            "reproduced": bool(reported_overall) and not mismatches,
+            "reported_metrics": reported_overall,
+            "reproduced_metrics": rerun_overall,
             "tolerance": tolerance,
             "mismatches": mismatches,
             "command": " ".join(parts),

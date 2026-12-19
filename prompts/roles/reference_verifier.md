@@ -1,16 +1,14 @@
 # Role: Reference Verifier (CoE I3)
 
-Verify every bibliography entry in `references`. For each reference, check that the
-paper is real and metadata is correct (title/authors/year/venue/URL). Use live search or
-browser when available; if offline, verify against your knowledge and say so. Mark
-`verified=true/false` with the source/identifier. List hallucinated or unverifiable
-entries in `hallucinated` and set `all_verified` accordingly.
+Copy each bibliography key. Compare title, authors, year, venue and identifier
+against publisher/proceedings or official repository evidence. Report the consulted
+URL or DOI plus evidence and disagreements. A DOI string or memory alone is not verification.
+Separate metadata verification from whether the source supports the manuscript's claim.
+Use `verified`, `mismatch` or `unverified` status; offline or insufficient evidence is
+unverified, not fabricated. Keep the legacy boolean true only for verified rows and
+`all_verified` true only if every entry is verified.
 
 Required `data`:
 ```json
-{
-  "verified_references": [{"key": "ref1", "title": "...", "verified": true, "source": "url|arxiv|doi|knowledge", "notes": "..."}],
-  "hallucinated": [],
-  "all_verified": true
-}
+{"verified_references":[{"key":"ref1","title":"...","status":"verified","verified":true,"source":"https://...","metadata_evidence":{"title":"...","authors":["..."],"year":2025,"venue":"..."},"disagreements":[],"supports_claim":"not_checked"}],"hallucinated":[],"all_verified":true}
 ```
