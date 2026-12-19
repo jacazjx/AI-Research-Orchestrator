@@ -149,6 +149,8 @@ class RunStore:
                 "ideas": [],  # list of idea dicts
                 "idea_generation_done": False,
                 "novelty_checked": False,
+                "seed_expansion_done": False,
+                "seed_expansion_rounds": 0,
                 "baseline": None,
                 "round": 0,
                 "round_evolver_done": False,
@@ -335,17 +337,62 @@ class RunStore:
             else:
                 run["status"] = "cancelling"
         elif action == "reassign":
-            role = kwargs.get("role")
-            agent = kwargs.get("agent")
-            if not role or not agent:
-                raise ValueError("reassign requires role and agent")
+            raw_roles = kwargs.get("roles")
+            role_list: list[str] = []
+            if isinstance(raw_roles, (list, tuple, set)):
+                role_list = [str(item).strip() for item in raw_roles if str(item).strip()]
+            elif isinstance(raw_roles, str):
+                role_list = [item.strip() for item in raw_roles.split(",") if item.strip()]
+            single_role = kwargs.get("role")
+            if single_role and str(single_role) not in role_list:
+                role_list.append(str(single_role))
+            if not role_list:
+                raise ValueError("reassign requires role")
+            requested_agent = kwargs.get("agent")
+            model = kwargs.get("model")
+            effort = kwargs.get("effort")
+            clear_model = bool(kwargs.get("clear_model"))
+            if not requested_agent and not model:
+                raise ValueError("reassign requires agent or model")
             agents = run["config"].setdefault("agents", {})
-            entry = agents.setdefault(role, {})
-            entry["agent"] = agent
-            if kwargs.get("model"):
-                entry["model"] = kwargs["model"]
-            decision["role"] = role
-            decision["agent"] = agent
+            overrides = run["config"].setdefault("agent_overrides", {})
+            resolved_agents: dict[str, str] = {}
+            for role in role_list:
+                agent = requested_agent
+                # Model-centric reassignment may provide only the model; keep the
+                # Agent field if an older caller provides only the Agent.
+                if not agent and model:
+                    existing = (agents.get(role) or {})
+                    agent = existing.get("agent")
+                if not agent:
+                    raise ValueError("reassign requires agent or model")
+                resolved_agents[role] = str(agent)
+                for bucket in (agents, overrides):
+                    entry = bucket.setdefault(role, {})
+                    previous_agent = entry.get("agent")
+                    if previous_agent and previous_agent != agent:
+                        entry.pop("model", None)
+                        entry.pop("effort", None)
+                    entry["agent"] = agent
+                    if clear_model:
+                        entry.pop("model", None)
+                        entry.pop("effort", None)
+                    elif model:
+                        entry["model"] = model
+                    elif model == "":
+                        entry.pop("model", None)
+                        entry.pop("effort", None)
+                    if effort:
+                        entry["effort"] = effort
+                    elif model:
+                        entry.pop("effort", None)
+            decision["role"] = role_list[0]
+            if len(role_list) > 1:
+                decision["roles"] = role_list
+                decision["agents"] = resolved_agents
+            decision["agent"] = resolved_agents.get(role_list[0])
+            if model:
+                decision["model"] = model
         elif action == "set_budget":
             key = kwargs.get("key")
             value = kwargs.get("value")

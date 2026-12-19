@@ -23,8 +23,8 @@
 | Selector 选择最优想法 | `selector` | 比较全集指标、约束与归因，写入 `best_idea` |
 | Ablation Planner → Coding → Critic → 改进/比较（≤1 次改进） | `ablation_*` / `result_comparison` | 每个消融计划在独立 worktree 中运行，互不污染 |
 | Initial Drafter → ScholarPeer 式 Reviewer（阈值 8）→ Rebuttal Planner → Rebuttal Coding → Paper Enhancer（≤2 轮评审） | `initial_drafter` / `peer_reviewer` / `rebuttal_*` / `paper_enhancer` | 评审代理可指定为不同的 Orca 代理（默认 Codex），形成跨代理独立评审 |
-| Meta-Review Agent（ACCEPT/REJECT；REJECT 可触发深度想法改进并重跑） | `meta_reviewer` + `result_comparison` + 重跑消融/写作 | 所有决定和证据保留在同一条研究记录中 |
-| **CoE 完整性审计**：分数复现、规范合规、参考文献核验、方法-代码对齐 + 修复代理 | `validation_filter` / `reference_verifier` / `code_auditor` / `score_verifier` + 自动修复重审 | 复现命令真实重跑；四条审计结果写入 `final/integrity_report.json` |
+| Meta-Review Agent（ACCEPT/REFINE；REFINE 可触发深度想法改进并重跑） | `meta_reviewer` + `result_comparison` + 重跑消融/写作 | 所有决定和证据保留在同一条研究记录中 |
+| **CoE 完整性审计**：分数复现、规范合规、参考文献核验、方法-代码对齐 + 修复代理 | `validation_filter` 在实验通过全集评审后立即校验并淘汰违规候选；`score_verifier` / `reference_verifier` / `code_auditor` 由 engine 独立交叉比对；四条审计结果写入 `final/integrity_report.json` | 复现命令真实重跑；四条审计结果写入 `final/integrity_report.json` |
 | **不同 AI 做不同工作** | 问题包里的 `role_agents` 映射（默认：Antigravity 做想法/写作，Claude 做编码/审计，Codex 做独立评审） | 支持 `claude` / `codex` / `antigravity` / `cursor` / `copilot`；可随时改派后续任务 |
 | **流程可见、可控** | `.research/runs/<run_id>/` 单一研究记录 + Orca 侧栏插件 | 面板显示阶段、任务、代理、原始指标、消融、审计；支持审批、暂停、取消、改派、在终端推进 |
 
@@ -81,29 +81,44 @@ Orca 适配器默认使用 `agent` 后端：
 
 - **隔离编码任务**：`orca worktree create --environment local --name sw-<task> --json` 建工作树 → 自动同步当前工作区（含未提交/未跟踪但未忽略的文件）→ `orca agent launch --agent <agent> --worktree <id> --prompt <短指令> --json`。短指令让代理读取完整任务规范 `prompts/<task>.md`，并把结构化结果写到绝对路径 `results/<task>.json`。
 - **分析类任务**：`orca agent launch --worktree current` 在当前工作区启动指定 Orca 代理。
-- 每个角色的代理来自问题包的 `default_agent` + `role_agents`，也可用 `--role-agent role=agent` 或运行中 `control ... reassign` 修改。
+- 每个角色的代理按优先级解析：项目内改派（`control ... reassign` / `--role-agent`）> Dashboard 全局分工（`~/.researchcopilot/global-agents.json`）> 问题包 `default_agent` / `role_agents`。
+- **Continue with another agent / 交接续跑**：当 worker 终端退出、或 chat 会话结束但尚未写结果文件时（例如额度耗尽停在中途），适配器不会立刻判失败，而是通过 Orca `search`（按启动时记录的 pane key / 唯一结果文件名）或 `agent list` 检测 Orca「让其他 Agent 继续」新创建的交接会话，持续跟随该会话并等待结果文件写入；一旦结果文件出现即正常完成任务。未检测到交接时默认等待 `180s`（`adapter_options.handoff_grace_seconds` 或环境变量 `SCIENTIST_TWO_HANDOFF_GRACE_SECONDS` 可调），随后才按无结果失败。
 - 可选 `--orca-backend orchestration` 使用 Orca 受管 worker（`orchestration run-create` / `worker-start --spec-file` / `worker-show` / `worker-read` / `worker-stop`）；若当前进程没有绑定的 Orca Run 导致 `run-create` 失败，会自动回退到 `agent` 后端并记录警告。
 - 运行过程可用 `python -m scientist_two status <run> --json` 或 Orca 面板查看；中途暂停后可用 `control <run> resume` 或面板/终端继续，所有状态都在磁盘上，进程重启不丢。
 
 > 真实运行会按角色启动多个 LLM 代理，耗时和费用取决于问题包与预算；建议先在自建问题包上设置较小预算和人工 gate 验证角色分工。
 > 本仓库的 Orca 适配器已用**假 Orca CLI** 做了命令构造、worktree 同步、结果轮询、超时/失败检测、orchestration 回退等单测；**本会话没有启动真实 LLM worker 跑完整发现流程**。
 
-### 2.3 Orca 侧栏插件（流程可见、可控）
+### 2.3 Orca 插件（项目工作台 + 全局 Dashboard）
 
-插件位于 `orca-plugin/scientist-two/`，提供右侧栏 **ScientistTwo 科研控制台**：
+插件位于 `orca-plugin/scientist-two/`，名称 **ResearchCopilot**，提供两个原生 HTML 面板（`src/panel.html`、`src/dashboard.html`）+ worker（`src/worker.ts`）：
 
-- 查看运行列表、阶段进度、当前/历史任务（角色、代理、状态、是否隔离 worktree）、最近事件
-- 查看证据：最优想法、基线 vs 候选全集指标、消融结果、稿件与代码路径
-- 查看 CoE 审计：四项检查 PASS/FAIL
-- 控制：审批/拒绝人工 gate（可填备注）、暂停/继续、取消运行、“在终端推进”（在 Orca 终端执行 `scientist-two run`）、改派角色代理、从 `examples/*/problem.json` 创建新运行
+**ResearchCopilot（项目科研工作台）**：跟随 Orca 当前聚焦项目，展示并控制 `.research/` 中的研究运行。
+
+- 顶部标题“科研工作台”右侧显示与 Orca 项目同名的项目名（实时来自 `project.list`），下方小字显示项目全局绝对路径
+- 原生 HTML 卡片界面：主数字 44px、颜色与状态徽章一致并跟随主题；清晰边框 + 2 列响应式 KPI 卡片（局限/想法/实验轮次/评审与审计）、流程/任务/证据/审计页签；统计卡片不折叠且内容居中、状态标吸底居中，其余内容卡片可折叠并持久化
+- 查看运行列表、阶段进度、当前/历史任务（角色、代理、状态、是否隔离 worktree）、最近事件、证据（最优想法、基线 vs 候选指标、消融、稿件/代码路径）、CoE 四项审计 PASS/FAIL
+- 控制：审批/拒绝 gate、暂停/继续、取消运行、“在终端推进”、意外终止后顶部状态卡片的“继续”按钮（保留当前进度，自动重新派发失败/取消任务或消费迟到的结果文件）、运行中脉冲进度条（暂停/失败的停止脉冲）、设置页按 Agent 卡片选择/拖动 Role 改派（支持单击、Ctrl/⌘ 增选、Shift 范围选择、空白处鼠标框选和批量拖动；顶部“添加 Agent”按钮在浮动窗口中选择 Agent 并允许重复添加；卡片左上角设置按钮打开浮动设置窗口，可选择所用模型并通过进度条选择思考深度；项目内改派优先级高于全局设置）
+- 顶部设置按钮为切换开关（点击进入设置，再点一次返回）；不再包含“新建研究运行”卡片（统一移到 Dashboard）
+
+**Dashboard（全局科研工作台）**：Orca 插件清单只支持右侧栏 `panels`；仓库提供本地兼容补丁 `scripts/orca_dashboard_left_patch.py`，在 Orca 左侧导航栏（与工作区同级）加入 Dashboard 图标，点击后以全屏页面打开 Dashboard，并从右侧栏隐藏重复标签（`apply` / `revert` / `status`，需要重启 Orca 生效）。点击项目卡片仍会进入正常 Orca 项目主页面。
+
+- 列出所有 Orca 项目（长条卡片：名称、全局路径、类型、运行/问题包数量、最新运行状态）
+- 项目标签设置：可标记为“科研项目”/“其他项目”；只有科研项目（用户标记或在 Dashboard 新建）正常展示，其余项目以折叠形式放在页面最底部“其他项目”
+- 点击卡片通过 `workspace.open` 进入正常 Orca 项目页面
+- 新建科研项目：创建文件夹项目、可选复制 Bandits (FVTG-CP) 示例包与内置 `scientist_two/`+`prompts/`，注册到 Orca 并自动标记科研项目
+- 新建研究运行：选择科研项目/问题包/适配器（orca、demo、mock）/运行 ID，可勾选创建后在 Orca 终端启动
+- 全局设置（齿轮切换）：全局“跨代理分工”，按 Agent 卡片选择/拖动 Role 修改全局默认（同样支持单击、Ctrl/⌘ 增选、Shift 范围选择、鼠标框选与批量拖动；顶部“添加 Agent”按钮在浮动窗口中重复添加 Agent 卡片，卡片左上角设置按钮打开浮动窗口选择该卡片使用的模型与思考深度）；优先级 **项目内改派 > 全局设置 > 问题包默认**，保存在 `~/.researchcopilot/global-agents.json`，Python 引擎派发任务时实时读取
 
 开发/验证命令：
 
 ```bash
 cd orca-plugin/scientist-two
 orca plugin validate . --json
-orca plugin test . --json       # 5 个测试（面板 + worker）
-orca plugin check . --json      # 4 个场景渲染检查（empty/running/gate/completed）
+orca plugin test . --json       # worker 测试（读取记录、控制操作、终端启动、项目列表/标签/打开、全局分工）
+orca plugin check . --json      # 校验插件清单与 worker
+orca plugin shot local.scientist-two --panel scientist-two --out panel.png --json
+orca plugin shot local.scientist-two --panel dashboard --out dashboard.png --json
 npx tsc -p . --noEmit
 ```
 
@@ -114,7 +129,9 @@ orca plugin dev watch ./orca-plugin/scientist-two
 # 或安装：orca plugin install ./orca-plugin/scientist-two --approve
 ```
 
-插件只申请最小能力：`workspace:read`（定位当前工作区与路径）、`terminal:send`（在终端启动运行）、`settings:own`（配置 python 命令/模块名）、`storage:own`、`notifications:show`。面板本身不保存研究状态——它始终读取项目里的 `.research/` 记录，因此随时可以关闭重开。
+若要让 Dashboard 出现在 Orca 左侧导航栏：`python scripts/orca_dashboard_left_patch.py apply`（备份位于 `~/.researchcopilot/orca-patch/`，可用 `revert` 还原；Orca 升级后重新运行 apply 即可）。
+
+插件能力：`workspace:read`（读取项目/工作区）、`workspace:write`（在 Orca 中打开项目）、`terminal:send`（在终端启动运行）、`agent:launch`（按 Orca 用户的 Chat | CLI 设置打开新对话，可选择 Agent、模型与思考深度，并自动发送填写空问题包的引导提示词）、`settings:own`（Python 命令/模块名）、`storage:own`（项目标签）、`notifications:show`。研究状态仍保存在项目 `.research/`；项目标签保存在插件存储；全局跨代理分工保存在 `~/.researchcopilot/global-agents.json`（可用 `SCIENTIST_TWO_GLOBAL_AGENTS` 覆盖）。
 
 ---
 
@@ -144,7 +161,7 @@ python -m scientist_two doctor [--json]
 - **pause**：停止派发新任务；已派发任务的结果仍会被收集，但不会继续推进，直到 `resume`。
 - **approve / reject**：仅在 `waiting_approval` 的人工 gate 上有效；`reject` 会把运行置为 `cancelled`。
 - **cancel**：不再派发新任务，且停止正在运行的 Orca worker（`worker-stop` / `terminal close`，取决于后端）；空闲时立即取消。
-- **reassign**：修改后续任务的 `role -> agent` 映射，不影响已派发任务。
+- **reassign**：修改后续任务的 `role -> 模型（及所属 Agent）` 映射（`--agent` 可选，`--model` 可指定模型；记录为项目/运行级 override，优先于全局分工），不影响已派发任务。
 - **gate**：`after_limitations`、`after_ideas`、`after_baseline`、`after_selection`、`after_ablation`、`before_finalize`。问题包 `"gates": ["after_ideas", "before_finalize"]` 或 `init --gate ...` 开启。
 
 研究根目录默认 `./.research`，可用环境变量 `SCIENTIST_TWO_RESEARCH_ROOT` 或全局参数 `--research-root` 覆盖。
@@ -188,7 +205,7 @@ tests/              # Python 单元/端到端测试 + 假 Orca CLI
 
 ### 新建自己的研究问题
 
-在 `examples/<your_problem>/problem.json` 提供：
+在 `examples/<your_problem>/problem.json` 提供（通过 ResearchCopilot 插件在用户项目中创建/复制问题包时，`problem.json` 与 `problem.md` 位于项目根目录 `./problem.json`、`./problem.md`；本仓库作为开发仓库，示例与测试仍使用 `examples/` 布局）：
 
 - `research_question`、`baseline`（论文/仓库/入口）、`benchmarks`（子集/全集、指标、数据协议）
 - `metrics`、`constraints`（例如禁止改评测协议/数据/指标）、`deliverables`、`acceptance`
@@ -226,8 +243,8 @@ npx tsc -p . --noEmit
 ```
 
 已验证：
-- Python 测试覆盖状态机完整闭环、可恢复性、gate/暂停/取消/改派、REFINE/DROP 剪枝、无成功想法失败、CoE 修复重审、评审→rebuttal→元评审拒绝→深度改进重跑、Orca 适配器命令/同步/失败/超时/orchestration/回退、CLI、示例基准与 demo 端到端。
-- Orca 插件 `plugin test` 5/5 通过，`plugin check` 4 个场景无渲染问题，`tsc` 通过。
+- Python 测试覆盖状态机完整闭环、可恢复性、gate/暂停/取消/改派、REFINE/DROP 剪枝、无成功想法失败、实验后合规淘汰、分数/参考文献独立核验、无效结果真正重试、验收标准执行、CoE 修复重审、评审→rebuttal→元评审 REFINE→深度改进重跑、Orca 适配器命令/同步/失败/超时/终端存活检测/重试复用 worktree/前序代码库传递、CLI、示例基准与 demo 端到端。
+- Orca 插件 `plugin test` 2/2 通过（worker 读取记录与通过 Python CLI 执行控制/创建、终端启动）；`plugin check` 通过；`tsc` 通过；HTML 面板已通过实时截图检查（含流程/证据/审计页签、主体卡片布局与大号彩色数字）。
 - 示例生成的 `paper.tex` 已用本机 `pdflatex` 编译验证通过。
 
 ---

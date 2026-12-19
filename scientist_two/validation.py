@@ -93,7 +93,23 @@ def _artifact_paths_from_data(data: dict[str, Any]) -> list[str]:
     return out
 
 
+_PROTOCOL_ROLES = {
+    "baseline_coding",
+    "subset_coding",
+    "subset_engineering",
+    "fullset_coding",
+    "fullset_engineering",
+    "ablation_coding",
+    "rebuttal_coding",
+}
+
+
 def _check_role_constraints(role: str, data: dict[str, Any]) -> None:
+    if role in _PROTOCOL_ROLES:
+        if not isinstance(data.get("protocol_unchanged"), bool):
+            raise ResultValidationError(f"{role}: data.protocol_unchanged must be a boolean")
+        if "protocol_hash" in data and data["protocol_hash"] is not None and not isinstance(data["protocol_hash"], str):
+            raise ResultValidationError(f"{role}: data.protocol_hash must be a string")
     if role in {"limitation_extractor"}:
         if not isinstance(data["limitations"], list):
             raise ResultValidationError(f"{role}: data.limitations must be a list")
@@ -124,8 +140,8 @@ def _check_role_constraints(role: str, data: dict[str, Any]) -> None:
         data["decision"] = decision
     elif role == "meta_reviewer":
         decision = str(data["decision"]).strip().upper()
-        if decision not in {"ACCEPT", "REJECT"}:
-            raise ResultValidationError(f"{role}: data.decision must be ACCEPT or REJECT")
+        if decision not in {"ACCEPT", "REFINE"}:
+            raise ResultValidationError(f"{role}: data.decision must be ACCEPT or REFINE")
         data["decision"] = decision
     elif role == "peer_reviewer":
         score = data["score"]
@@ -166,6 +182,10 @@ def _check_role_constraints(role: str, data: dict[str, Any]) -> None:
     elif role == "validation_filter":
         if not isinstance(data["compliant"], bool):
             raise ResultValidationError(f"{role}: data.compliant must be a boolean")
+        if not isinstance(data["protocol_unchanged"], bool):
+            raise ResultValidationError(f"{role}: data.protocol_unchanged must be a boolean")
+        if "protocol_hash" in data and data["protocol_hash"] is not None and not isinstance(data["protocol_hash"], str):
+            raise ResultValidationError(f"{role}: data.protocol_hash must be a string")
     elif role == "code_auditor":
         if not isinstance(data["aligned"], bool):
             raise ResultValidationError(f"{role}: data.aligned must be a boolean")
@@ -175,5 +195,12 @@ def _check_role_constraints(role: str, data: dict[str, Any]) -> None:
         if not isinstance(data["verified_references"], list):
             raise ResultValidationError(f"{role}: data.verified_references must be a list")
     elif role == "score_verifier":
-        if not isinstance(data["reproduced"], bool):
+        if not isinstance(data.get("reproduced"), bool):
             raise ResultValidationError(f"{role}: data.reproduced must be a boolean")
+        if not isinstance(data.get("reported_metrics"), dict) or not isinstance(data.get("reproduced_metrics"), dict):
+            raise ResultValidationError(f"{role}: data.reported_metrics and data.reproduced_metrics must be objects")
+        if "mismatches" in data and not isinstance(data["mismatches"], list):
+            raise ResultValidationError(f"{role}: data.mismatches must be a list")
+        if "tolerance" in data and data["tolerance"] is not None:
+            if not isinstance(data["tolerance"], (int, float)) or isinstance(data["tolerance"], bool):
+                raise ResultValidationError(f"{role}: data.tolerance must be numeric")

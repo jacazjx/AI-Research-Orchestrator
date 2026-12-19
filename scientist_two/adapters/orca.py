@@ -30,6 +30,7 @@ import re
 import shutil
 import subprocess
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -77,8 +78,18 @@ class OrcaAdapter(WorkerAdapter):
         self.environment = opts.get("environment") or "local"
         self.sync_working_tree = bool(opts.get("sync_working_tree", True))
         self.settled_grace_seconds = float(opts.get("settled_grace_seconds", 5.0))
+        handoff_grace = opts.get("handoff_grace_seconds")
+        if handoff_grace is None:
+            handoff_grace = os.environ.get("SCIENTIST_TWO_HANDOFF_GRACE_SECONDS", 180.0)
+        self.handoff_grace_seconds = max(0.0, float(handoff_grace))
+        self.continuation_probe_seconds = max(0.0, float(opts.get("continuation_probe_seconds", 4.0)))
         self.orca_run_id: str | None = opts.get("orca_run_id")
         self.workspace_selector = opts.get("workspace_selector") or "current"
+        # Optional explicit launch surface (chat | terminal). Empty means follow
+        # the user's Orca Chat | CLI setting.
+        self.surface = str(opts.get("surface") or os.environ.get("SCIENTIST_TWO_ORCA_SURFACE") or "").strip().lower()
+        if self.surface not in {"", "chat", "terminal"}:
+            raise ValueError(f"unknown orca surface: {self.surface}")
         self._warnings: list[str] = []
 
     # ================================================================== process helpers
@@ -149,18 +160,47 @@ class OrcaAdapter(WorkerAdapter):
                 self.backend = "agent"
         return self._start_agent(task, run, prompt_text)
 
+    def retry(self, task: dict[str, Any], run: dict[str, Any], prompt_text: str) -> dict[str, Any]:
+        """Re-launch an invalid task, reusing its isolated worktree when possible."""
+        if self.backend == "orchestration":
+            try:
+                return self._start_orchestration(task, run, prompt_text)
+            except OrcaCliError as exc:
+                self._warnings.append(f"orchestration retry unavailable, falling back to agent backend: {exc}")
+                self.backend = "agent"
+        return self._start_agent(task, run, prompt_text, reuse_workspace=True)
+
     def _short_brief(self, task: dict[str, Any]) -> str:
         return prompts.compact_task_brief(task, task["prompt_file"], task["result_file"])
 
     # ------------------------------------------------------------------ agent backend
-    def _start_agent(self, task: dict[str, Any], run: dict[str, Any], prompt_text: str) -> dict[str, Any]:
+    def _start_agent(
+        self,
+        task: dict[str, Any],
+        run: dict[str, Any],
+        prompt_text: str,
+        *,
+        reuse_workspace: bool = False,
+    ) -> dict[str, Any]:
         meta: dict[str, Any] = {"backend": "agent", "started_at": utcnow()}
         worktree_info: dict[str, Any] | None = None
         workspace = {"kind": "current", "path": str(self.project_root)}
         selector = self.workspace_selector
         if task.get("isolated"):
-            worktree_info, workspace, selector = self._create_worktree(task)
-            meta["worktree"] = worktree_info
+            existing = task.get("workspace") if isinstance(task.get("workspace"), dict) else {}
+            existing_path = existing.get("path")
+            if reuse_workspace and existing_path and Path(str(existing_path)).is_dir():
+                workspace = dict(existing)
+                selector = f"path:{existing_path}"
+                meta["reused_workspace"] = True
+                meta["worktree"] = {
+                    "id": existing.get("id"),
+                    "path": str(existing_path),
+                    "name": existing.get("name"),
+                }
+            else:
+                worktree_info, workspace, selector = self._create_worktree(task)
+                meta["worktree"] = worktree_info
         brief = self._short_brief(task)
         args = [
             "agent",
@@ -169,6 +209,10 @@ class OrcaAdapter(WorkerAdapter):
             self.environment,
             "--agent",
             str(task.get("agent") or "claude"),
+        ]
+        if self.surface:
+            args += ["--surface", self.surface]
+        args += [
             "--worktree",
             selector,
             "--prompt",
@@ -217,16 +261,63 @@ class OrcaAdapter(WorkerAdapter):
             raise OrcaCliError(args, 0, json.dumps(res), "could not determine created worktree path from Orca output")
         dest = Path(str(path))
         self._sync_working_tree(dest, task)
+        seeded_from = self._seed_worktree_from_source(dest, task)
         info = {
             "id": wt_id,
             "path": str(dest),
             "name": name,
             "branch": find_key(res, ["branch"]),
+            "seeded_from": seeded_from,
             "_command": args,
         }
         workspace = {"kind": "worktree", "path": str(dest), "id": wt_id, "name": name}
         selector = f"path:{dest}" if "::" not in str(wt_id or "") else f"id:{wt_id}"
         return info, workspace, selector
+
+    def _seed_worktree_from_source(self, dest: Path, task: dict[str, Any]) -> str | None:
+        """Copy a prior candidate/baseline codebase into a fresh isolated worktree.
+
+        Subsequent coding stages (subset -> fullset -> ablation/rebuttal/etc.) must
+        build on the previous implementation. Each Orca worktree starts from the
+        repo base + coordinator working tree, so when the source codebase lives in
+        another worktree we explicitly carry its files into the new workspace.
+        """
+        source_raw = (task.get("context") or {}).get("source_codebase_path")
+        if not source_raw:
+            return None
+        try:
+            src = Path(str(source_raw)).expanduser().resolve()
+            dst = dest.resolve()
+        except OSError:
+            return None
+        if not src.is_dir() or src == dst:
+            return None
+        project_root = self.project_root.resolve()
+        if src == project_root:
+            # Copying the coordinator project root is already handled by main sync.
+            return None
+        skip_dirs = {".git", ".research", "__pycache__", "node_modules", ".venv", ".pytest_cache"}
+        copied = 0
+        try:
+            for root, dirs, files in os.walk(src):
+                dirs[:] = [d for d in dirs if d not in skip_dirs and not d.startswith(".git")]
+                rel = Path(root).relative_to(src)
+                target_dir = dst / rel
+                target_dir.mkdir(parents=True, exist_ok=True)
+                for filename in files:
+                    if filename.endswith(".pyc"):
+                        continue
+                    source_file = Path(root) / filename
+                    if source_file.is_symlink():
+                        continue
+                    try:
+                        shutil.copy2(source_file, target_dir / filename)
+                        copied += 1
+                    except OSError:
+                        continue
+        except OSError:
+            return None
+        return str(src) if copied else None
 
     def _sync_working_tree(self, dest: Path, task: dict[str, Any]) -> None:
         """Copy the current working tree (tracked + untracked, non-ignored) into a new worktree.
@@ -290,6 +381,18 @@ class OrcaAdapter(WorkerAdapter):
             or (root.get("agentTerminalHandle") if isinstance(root, dict) else None)
             or find_key(root, ["terminalHandle", "handle"])
         )
+        pane_key = (
+            outcome.get("paneKey")
+            or launch.get("paneKey")
+            or (root.get("paneKey") if isinstance(root, dict) else None)
+            or find_key(root, ["paneKey"])
+        )
+        tab_id = (
+            outcome.get("tabId")
+            or launch.get("tabId")
+            or (root.get("tabId") if isinstance(root, dict) else None)
+            or find_key(root, ["tabId"])
+        )
         session_id = (
             outcome.get("sessionId")
             or outcome.get("orcaSessionId")
@@ -298,13 +401,22 @@ class OrcaAdapter(WorkerAdapter):
             or (root.get("sessionId") if isinstance(root, dict) else None)
             or (root.get("orcaSessionId") if isinstance(root, dict) else None)
         )
+        if not session_id and handle and str(handle).startswith("structured-agent-session-"):
+            # Current Orca chat launches report the session handle as
+            # ``structured-agent-session-<uuid>`` without a separate sessionId.
+            session_id = str(handle)[len("structured-agent-session-"):]
         if session_id and not str(session_id).startswith("orca_session_id:"):
             session_id = f"orca_session_id:{session_id}"
+        if kind is None:
+            kind = "structured" if session_id else ("terminal" if handle else None)
         return {
             "outcome_kind": kind or ("structured" if session_id else "terminal"),
             "handle": handle,
             "session_id": session_id,
+            "pane_key": str(pane_key) if pane_key else None,
+            "tab_id": str(tab_id) if tab_id else None,
             "launch_detail": (launch.get("receipt") or {}).get("detail") if isinstance(launch.get("receipt"), dict) else None,
+            "prompt_outcome": (root.get("prompt") or {}).get("outcome") if isinstance(root, dict) and isinstance(root.get("prompt"), dict) else None,
         }
 
     # ------------------------------------------------------------------ orchestration backend
@@ -398,6 +510,11 @@ class OrcaAdapter(WorkerAdapter):
             return PollResult(state="failed", error="task timed out", log=self._tail_log(task, run))
 
         meta = task.get("orca") or {}
+        if meta.get("continuation_session_id"):
+            try:
+                return self._poll_continuation(task, run, meta)
+            except OrcaCliError as exc:
+                return PollResult(state="running", raw={"continuation_session_id": meta.get("continuation_session_id"), "query_error": str(exc)})
         backend = meta.get("backend") or self.backend
         try:
             if backend == "orchestration" and meta.get("dispatch_id"):
@@ -434,15 +551,24 @@ class OrcaAdapter(WorkerAdapter):
 
     def _poll_agent(self, task: dict[str, Any], run: dict[str, Any], meta: dict[str, Any]) -> PollResult:
         session_id = meta.get("session_id")
+        handle = meta.get("handle")
+        if not session_id and handle and str(handle).startswith("structured-agent-session-"):
+            session_id = f"orca_session_id:{str(handle)[len('structured-agent-session-'):]}"
         if not session_id:
-            return PollResult(state="running", raw={"note": "no session id; waiting for result file"})
+            if handle:
+                return self._poll_terminal(task, run, meta)
+            return PollResult(state="running", raw={"note": "no session id or terminal handle; waiting for result file"})
         res = self._run_json(["agent", "list", "--environment", self.environment, "--json"], timeout=60.0)
         agents = find_key(res, ["agents"]) or []
+        wanted = str(session_id)
+        if wanted.startswith("orca_session_id:"):
+            wanted = wanted[len("orca_session_id:"):]
         match = None
         for row in agents:
             if not isinstance(row, dict):
                 continue
-            if row.get("orcaSessionId") == session_id or f"orca_session_id:{row.get('orcaSessionId')}" == session_id:
+            row_id = str(row.get("orcaSessionId") or "")
+            if row_id == wanted or row_id == session_id or f"orca_session_id:{row_id}" == session_id:
                 match = row
                 break
         if match is None:
@@ -453,16 +579,401 @@ class OrcaAdapter(WorkerAdapter):
             return self._settled_missing_result(task, run, meta, match.get("lastAssistantMessage") or "agent finished")
         return PollResult(state="running", raw={"agent_state": state})
 
+    def _poll_terminal(self, task: dict[str, Any], run: dict[str, Any], meta: dict[str, Any]) -> PollResult:
+        handle = meta.get("handle")
+        if not handle:
+            return PollResult(state="running", raw={"note": "no terminal handle; waiting for result file"})
+        try:
+            res = self._run_json(
+                ["terminal", "read", "--environment", self.environment, "--terminal", str(handle), "--limit", "60", "--json"],
+                timeout=60.0,
+            )
+        except OrcaCliError as exc:
+            text = str(exc).lower()
+            if any(word in text for word in ("not found", "no such", "closed", "exited", "unknown terminal")):
+                return self._settled_missing_result(task, run, meta, f"terminal unavailable: {exc}")
+            raise
+        root = res.get("result") if isinstance(res, dict) and isinstance(res.get("result"), dict) else res
+        terminal = root.get("terminal") if isinstance(root, dict) and isinstance(root.get("terminal"), dict) else root
+        status = str(terminal.get("status") or "").lower() if isinstance(terminal, dict) else ""
+        if status in {"exited", "closed", "stopped", "terminated"}:
+            return self._settled_missing_result(task, run, meta, "terminal exited without writing result file")
+        return PollResult(state="running", raw={"terminal_status": status or "unknown"})
+
+    @staticmethod
+    def _parse_iso_epoch(value: Any) -> float | None:
+        if not value:
+            return None
+        text = str(value).strip()
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        try:
+            dt = datetime.fromisoformat(text)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.timestamp()
+        except Exception:
+            return None
+
+    @staticmethod
+    def _norm_path(value: Any) -> str:
+        try:
+            return os.path.normcase(os.path.normpath(str(value))).replace("\\", "/").rstrip("/")
+        except Exception:
+            return str(value or "").replace("\\", "/").rstrip("/").lower()
+
+    def _workspace_roots(self, task: dict[str, Any], meta: dict[str, Any]) -> list[str]:
+        roots: list[str] = [self._norm_path(self.project_root)]
+        for source in (meta.get("workspace"), task.get("workspace")):
+            if isinstance(source, dict):
+                path = source.get("path")
+                if path:
+                    roots.append(self._norm_path(path))
+        seen: set[str] = set()
+        out: list[str] = []
+        for root in roots:
+            if root and root not in seen:
+                seen.add(root)
+                out.append(root)
+        return out
+
+    def _hit_in_workspace(self, hit: dict[str, Any], task: dict[str, Any], meta: dict[str, Any]) -> bool:
+        roots = self._workspace_roots(task, meta)
+        cwd = hit.get("cwd")
+        cwd_norm = self._norm_path(cwd) if cwd else ""
+        if cwd_norm and any(cwd_norm == root or cwd_norm.startswith(root + "/") for root in roots):
+            return True
+        structured = hit.get("structuredSession")
+        workspace_id = structured.get("workspaceId") if isinstance(structured, dict) else ""
+        if workspace_id:
+            workspace_norm = str(workspace_id).replace("\\", "/").lower()
+            if any(root.lower() in workspace_norm for root in roots):
+                return True
+        return False
+
+    def _hit_recent(self, hit: dict[str, Any], started_epoch: float | None) -> bool:
+        if started_epoch is None:
+            return True
+        evidence = hit.get("evidence") if isinstance(hit.get("evidence"), dict) else {}
+        times = [
+            self._parse_iso_epoch(hit.get("updatedAt")),
+            self._parse_iso_epoch(evidence.get("timestamp")),
+        ]
+        known = [value for value in times if value is not None]
+        if not known:
+            return True
+        return max(known) >= started_epoch - 120.0
+
+    def _resolve_continuation_orca_session_id(self, hit: dict[str, Any]) -> str | None:
+        structured = hit.get("structuredSession")
+        if isinstance(structured, dict):
+            sid = structured.get("sessionId") or structured.get("orcaSessionId")
+            if sid:
+                return str(sid)
+        candidate = str(hit.get("sessionId") or "").strip()
+        if not candidate:
+            return None
+        # Search hits for terminal agents expose the provider transcript id.
+        # Ask Orca which Orca session id it belongs to.
+        try:
+            res = self._run_json(["agent", "show", candidate, "--environment", self.environment, "--json"], timeout=30.0)
+            root = res.get("result") if isinstance(res, dict) and isinstance(res.get("result"), dict) else res
+            if isinstance(root, dict):
+                sid = root.get("orcaSessionId") or root.get("sessionId")
+                if sid:
+                    return str(sid)
+        except OrcaCliError as exc:
+            match = re.search(r"orca_session_id:([0-9a-fA-F-]{8,})", str(exc))
+            if match:
+                return match.group(1)
+        return candidate
+
+    def _search_continuation_hits(self, query: str) -> list[dict[str, Any]]:
+        try:
+            res = self._run_json(
+                [
+                    "search",
+                    query,
+                    "--environment",
+                    self.environment,
+                    "--scope",
+                    "conversation",
+                    "--fresh",
+                    "--limit",
+                    "20",
+                    "--json",
+                ],
+                timeout=30.0,
+            )
+        except OrcaCliError:
+            return []
+        root = res.get("result") if isinstance(res, dict) and isinstance(res.get("result"), dict) else res
+        hits = root.get("hits") if isinstance(root, dict) else None
+        return [hit for hit in hits if isinstance(hit, dict)] if isinstance(hits, list) else []
+
+    def _pick_continuation_hit(
+        self,
+        hits: list[dict[str, Any]],
+        task: dict[str, Any],
+        meta: dict[str, Any],
+        seen_ids: set[str],
+    ) -> dict[str, Any] | None:
+        started_epoch = self._parse_iso_epoch(task.get("started_at"))
+        candidates: list[tuple[str, dict[str, Any]]] = []
+        for hit in hits:
+            title = str(hit.get("title") or "")
+            evidence = hit.get("evidence") if isinstance(hit.get("evidence"), dict) else {}
+            snippet = str(evidence.get("snippet") or "")
+            marker = "continue work from the prior orca session"
+            if marker not in title.lower() and marker not in snippet.lower():
+                continue
+            if not self._hit_in_workspace(hit, task, meta):
+                continue
+            if not self._hit_recent(hit, started_epoch):
+                continue
+            orca_sid = self._resolve_continuation_orca_session_id(hit)
+            if not orca_sid or orca_sid in seen_ids:
+                continue
+            updated = str(hit.get("updatedAt") or "")
+            candidates.append(
+                (
+                    updated,
+                    {
+                        "session_id": orca_sid,
+                        "provider_session_id": hit.get("sessionId"),
+                        "agent": hit.get("agent"),
+                        "title": title,
+                        "cwd": hit.get("cwd"),
+                        "updated_at": updated,
+                        "source": "search",
+                    },
+                )
+            )
+        if not candidates:
+            return None
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        return candidates[0][1]
+
+    def _agent_row_in_workspace(self, row: dict[str, Any], task: dict[str, Any], meta: dict[str, Any]) -> bool:
+        roots = self._workspace_roots(task, meta)
+        joined = " ".join(str(row.get(key) or "") for key in ("worktreeId", "worktreePath", "cwd", "workspace")).replace("\\", "/").lower()
+        return any(root.lower() in joined for root in roots)
+
+    def _agent_row_recent(self, row: dict[str, Any], task: dict[str, Any]) -> bool:
+        started_epoch = self._parse_iso_epoch(task.get("started_at"))
+        if started_epoch is None:
+            return True
+        updated_ms = row.get("updatedAt")
+        try:
+            updated = float(updated_ms) / 1000.0 if updated_ms is not None else None
+        except (TypeError, ValueError):
+            updated = None
+        if updated is None:
+            return True
+        return updated >= started_epoch - 120.0
+
+    def _continuation_row_matches_task(self, row: dict[str, Any], task: dict[str, Any], meta: dict[str, Any]) -> bool:
+        sid = str(row.get("orcaSessionId") or "").strip()
+        if not sid:
+            return False
+        try:
+            res = self._run_json(
+                ["agent", "read", sid, "--environment", self.environment, "--limit", "100", "--json"],
+                timeout=30.0,
+            )
+        except OrcaCliError:
+            return False
+        root = res.get("result") if isinstance(res, dict) and isinstance(res.get("result"), dict) else res
+        entries = root.get("entries") if isinstance(root, dict) else None
+        if not isinstance(entries, list) or not entries:
+            return False
+        text = json.dumps(entries, ensure_ascii=False)
+        markers = [
+            str(meta.get("pane_key") or ""),
+            str(meta.get("tab_id") or ""),
+            str(meta.get("continuation_pane_key") or ""),
+            Path(str(task.get("result_file") or "")).name,
+        ]
+        return any(marker and marker in text for marker in markers)
+
+    def _find_continuation_session(self, task: dict[str, Any], meta: dict[str, Any]) -> dict[str, Any] | None:
+        now = time.time()
+        last_probe = meta.get("_handoff_probe_at")
+        if last_probe is not None and now - float(last_probe) < self.continuation_probe_seconds:
+            return None
+        meta["_handoff_probe_at"] = now
+        task.setdefault("orca", meta)
+        seen_ids: set[str] = set()
+        for sid in meta.get("continuation_history") or []:
+            if sid:
+                seen_ids.add(str(sid))
+        if meta.get("continuation_session_id"):
+            seen_ids.add(str(meta.get("continuation_session_id")))
+
+        queries: list[str] = []
+        for key in ("pane_key", "tab_id", "continuation_pane_key"):
+            value = meta.get(key)
+            if value:
+                queries.append(str(value))
+        result_name = Path(str(task.get("result_file") or "")).name
+        if result_name:
+            queries.append(result_name)
+        seen_queries: set[str] = set()
+        ordered_queries: list[str] = []
+        for query in queries:
+            if query and query not in seen_queries:
+                seen_queries.add(query)
+                ordered_queries.append(query)
+
+        for query in ordered_queries:
+            hits = self._search_continuation_hits(query)
+            found = self._pick_continuation_hit(hits, task, meta, seen_ids)
+            if found:
+                return found
+
+        # Fallback for Orca builds without `orca search` (or an unavailable
+        # search index): inspect recently active sessions in this workspace.
+        try:
+            res = self._run_json(
+                ["agent", "list", "--environment", self.environment, "--json"],
+                timeout=30.0,
+            )
+        except OrcaCliError:
+            return None
+        root = res.get("result") if isinstance(res, dict) and isinstance(res.get("result"), dict) else res
+        agents = find_key(res, ["agents"]) or []
+        if not isinstance(agents, list):
+            return None
+        rows: list[dict[str, Any]] = []
+        for row in agents:
+            if not isinstance(row, dict):
+                continue
+            title = str(row.get("title") or "").strip().lower()
+            if not title.startswith("continue work from the prior orca session"):
+                continue
+            sid = str(row.get("orcaSessionId") or "").strip()
+            if not sid or sid in seen_ids:
+                continue
+            if not self._agent_row_in_workspace(row, task, meta):
+                continue
+            if not self._agent_row_recent(row, task):
+                continue
+            rows.append(row)
+        rows.sort(key=lambda row: float(row.get("updatedAt") or 0), reverse=True)
+        for row in rows:
+            if not self._continuation_row_matches_task(row, task, meta):
+                continue
+            sid = str(row.get("orcaSessionId") or "").strip()
+            return {
+                "session_id": sid,
+                "provider_session_id": None,
+                "agent": row.get("agent"),
+                "title": row.get("title"),
+                "cwd": row.get("worktreePath") or row.get("cwd"),
+                "updated_at": row.get("updatedAt"),
+                "pane_key": row.get("paneKey"),
+                "source": "agent_list",
+            }
+        return None
+
+    def _attach_continuation(self, task: dict[str, Any], meta: dict[str, Any], found: dict[str, Any]) -> None:
+        sid = str(found.get("session_id") or "")
+        meta["continuation_session_id"] = sid
+        meta["continuation_session"] = found
+        history = [str(item) for item in (meta.get("continuation_history") or []) if item]
+        if sid and sid not in history:
+            history.append(sid)
+        meta["continuation_history"] = history
+        meta["handoff_detected_at"] = utcnow()
+        if found.get("pane_key"):
+            meta["continuation_pane_key"] = str(found.get("pane_key"))
+        meta.pop("_settled_at", None)
+        meta.pop("_continuation_missing_since", None)
+        meta.pop("_handoff_probe_at", None)
+        task.setdefault("orca", meta)
+
+    def _poll_continuation(self, task: dict[str, Any], run: dict[str, Any], meta: dict[str, Any]) -> PollResult:
+        cont = meta.get("continuation_session") if isinstance(meta.get("continuation_session"), dict) else {}
+        native_id = str(meta.get("continuation_session_id") or cont.get("session_id") or "")
+        if native_id.startswith("orca_session_id:"):
+            native_id = native_id[len("orca_session_id:") :]
+        if not native_id:
+            return self._settled_missing_result(task, run, meta, "continuation session id missing")
+        res = self._run_json(["agent", "list", "--environment", self.environment, "--json"], timeout=60.0)
+        root = res.get("result") if isinstance(res, dict) and isinstance(res.get("result"), dict) else res
+        agents = find_key(res, ["agents"]) or []
+        match = None
+        if isinstance(agents, list):
+            for row in agents:
+                if not isinstance(row, dict):
+                    continue
+                row_id = str(row.get("orcaSessionId") or "")
+                if row_id == native_id or row_id == str(meta.get("continuation_session_id") or ""):
+                    match = row
+                    break
+        if match is None:
+            now = time.time()
+            missing_since = meta.get("_continuation_missing_since")
+            if not missing_since:
+                meta["_continuation_missing_since"] = now
+                task.setdefault("orca", meta)
+                return PollResult(state="running", raw={"continuation_session_id": native_id, "continuation_missing": True})
+            if now - float(missing_since) < max(self.settled_grace_seconds, self.handoff_grace_seconds):
+                return PollResult(state="running", raw={"continuation_session_id": native_id, "continuation_missing": True})
+            return self._settled_missing_result(task, run, meta, "continuation agent session is no longer listed")
+        meta.pop("_continuation_missing_since", None)
+        state = str(match.get("state") or "").lower()
+        meta["continuation_state"] = state
+        if match.get("paneKey"):
+            meta["continuation_pane_key"] = str(match.get("paneKey"))
+        last_message = str(match.get("lastAssistantMessage") or "")
+        if last_message:
+            meta["continuation_last_message"] = last_message[:800]
+        task.setdefault("orca", meta)
+        if state == "done":
+            reason = "continuation agent finished"
+            if last_message:
+                reason += f": {last_message[:300]}"
+            return self._settled_missing_result(task, run, meta, reason)
+        return PollResult(
+            state="running",
+            raw={
+                "continuation_session_id": native_id,
+                "continuation_state": state or "unknown",
+                "continuation_agent": match.get("agent"),
+            },
+        )
+
     def _settled_missing_result(self, task: dict[str, Any], run: dict[str, Any], meta: dict[str, Any], reason: str) -> PollResult:
         now = time.time()
+        # Orca's "continue with another agent" handoff starts a new agent
+        # session that references the previous session's pane and continues the
+        # same task. Detect and follow that session instead of failing the task.
+        if self.handoff_grace_seconds > 0:
+            found = self._find_continuation_session(task, meta)
+            if found:
+                self._attach_continuation(task, meta, found)
+                return PollResult(state="running", raw={"handoff": found, "reason": reason})
         settled = meta.get("_settled_at")
         if not settled:
             meta["_settled_at"] = now
             task.setdefault("orca", meta)
             return PollResult(state="running", raw={"settled": True, "reason": reason})
-        if now - float(settled) < self.settled_grace_seconds:
-            return PollResult(state="running", raw={"settled": True})
+        elapsed = now - float(settled)
+        grace = max(self.settled_grace_seconds, self.handoff_grace_seconds)
+        if elapsed < grace:
+            raw: dict[str, Any] = {"settled": True}
+            if self.handoff_grace_seconds > self.settled_grace_seconds:
+                raw["waiting_for_handoff"] = True
+            return PollResult(state="running", raw=raw)
         log = self._tail_log(task, run)
+        if meta.get("continuation_session_id"):
+            agent = (meta.get("continuation_session") or {}).get("agent") or "continuation"
+            return PollResult(
+                state="failed",
+                error=f"worker finished without result file: {reason} (continuation agent: {agent})",
+                log=log,
+            )
         return PollResult(state="failed", error=f"worker finished without result file: {reason}", log=log)
 
     def _poll_orchestration(self, task: dict[str, Any], run: dict[str, Any], meta: dict[str, Any]) -> PollResult:
@@ -487,6 +998,26 @@ class OrcaAdapter(WorkerAdapter):
     def _tail_log(self, task: dict[str, Any], run: dict[str, Any]) -> str:
         meta = task.get("orca") or {}
         backend = meta.get("backend") or self.backend
+        if meta.get("continuation_session_id"):
+            try:
+                res = self._run_json(
+                    ["agent", "read", str(meta["continuation_session_id"]), "--environment", self.environment, "--limit", "12", "--json"],
+                    timeout=60.0,
+                )
+                root = res.get("result") if isinstance(res, dict) and isinstance(res.get("result"), dict) else res
+                entries = root.get("entries") if isinstance(root, dict) else None
+                if isinstance(entries, list):
+                    lines = []
+                    for entry in entries:
+                        if isinstance(entry, dict) and entry.get("text"):
+                            lines.append(str(entry.get("text")))
+                        else:
+                            lines.append(json.dumps(entry, ensure_ascii=False))
+                    if lines:
+                        return "\n".join(lines)[:12000]
+                return json.dumps(res, ensure_ascii=False)[:12000]
+            except Exception:
+                pass
         try:
             if backend == "orchestration" and meta.get("dispatch_id"):
                 res = self._run_json(
@@ -500,7 +1031,15 @@ class OrcaAdapter(WorkerAdapter):
                 return json.dumps(res, ensure_ascii=False)[:12000]
             handle = meta.get("handle")
             if handle:
-                res = self._run_json(["terminal", "read", "--terminal", handle, "--limit", "200", "--json"], timeout=60.0)
+                res = self._run_json(
+                    ["terminal", "read", "--environment", self.environment, "--terminal", handle, "--limit", "200", "--json"],
+                    timeout=60.0,
+                )
+                root = res.get("result") if isinstance(res, dict) and isinstance(res.get("result"), dict) else res
+                terminal = root.get("terminal") if isinstance(root, dict) and isinstance(root.get("terminal"), dict) else root
+                tail = terminal.get("tail") if isinstance(terminal, dict) else None
+                if isinstance(tail, list):
+                    return "\n".join(str(line) for line in tail)[:12000]
                 return json.dumps(res, ensure_ascii=False)[:12000]
         except Exception as exc:
             return f"could not read worker log: {exc}"

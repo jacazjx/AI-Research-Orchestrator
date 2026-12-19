@@ -1,0 +1,2781 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <style>
+      :root {
+        --tone-success: #4ade80;
+        --tone-success-soft: rgba(74, 222, 128, 0.14);
+        --tone-success-line: rgba(74, 222, 128, 0.38);
+        --tone-accent: #60a5fa;
+        --tone-accent-soft: rgba(96, 165, 250, 0.14);
+        --tone-accent-line: rgba(96, 165, 250, 0.38);
+        --tone-warning: #fbbf24;
+        --tone-warning-soft: rgba(251, 191, 36, 0.14);
+        --tone-warning-line: rgba(251, 191, 36, 0.38);
+        --tone-danger: #f87171;
+        --tone-danger-soft: rgba(248, 113, 113, 0.14);
+        --tone-danger-line: rgba(248, 113, 113, 0.38);
+        --tone-neutral: #9ca3af;
+        --tone-neutral-soft: rgba(156, 163, 175, 0.12);
+        --tone-neutral-line: rgba(156, 163, 175, 0.32);
+      }
+      html.light {
+        --tone-success: #16a34a;
+        --tone-success-soft: rgba(22, 163, 74, 0.10);
+        --tone-success-line: rgba(22, 163, 74, 0.32);
+        --tone-accent: #2563eb;
+        --tone-accent-soft: rgba(37, 99, 235, 0.10);
+        --tone-accent-line: rgba(37, 99, 235, 0.32);
+        --tone-warning: #d97706;
+        --tone-warning-soft: rgba(217, 119, 6, 0.10);
+        --tone-warning-line: rgba(217, 119, 6, 0.32);
+        --tone-danger: #dc2626;
+        --tone-danger-soft: rgba(220, 38, 38, 0.10);
+        --tone-danger-line: rgba(220, 38, 38, 0.32);
+        --tone-neutral: #6b7280;
+        --tone-neutral-soft: rgba(107, 114, 128, 0.10);
+        --tone-neutral-line: rgba(107, 114, 128, 0.30);
+      }
+      * { box-sizing: border-box; }
+      html {
+        /* Keep a stable scrollbar gutter so long tab content appearing/disappearing
+           never changes the panel width and squeezes/reflows the cards above. */
+        overflow-y: scroll;
+        scrollbar-gutter: stable;
+        scrollbar-width: thin;
+      }
+      html::-webkit-scrollbar { width: 8px; }
+      html::-webkit-scrollbar-thumb {
+        background: color-mix(in srgb, var(--orca-foreground, #fff) 22%, transparent);
+        border-radius: 999px;
+      }
+      html::-webkit-scrollbar-track { background: transparent; }
+      html, body {
+        display: block;
+        height: auto;
+        margin: 0;
+        padding: 0;
+        background: var(--orca-background, #111);
+        color: var(--orca-foreground, #e5e7eb);
+        font-family: var(--orca-font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+        font-size: 13px;
+        line-height: 1.45;
+        -webkit-font-smoothing: antialiased;
+      }
+      body { overflow-x: hidden; }
+      #app { display: block; flex: none; height: auto; min-height: 0; padding: 12px; max-width: 100%; overflow-x: hidden; }
+      h1 { font-size: 15px; font-weight: 650; margin: 0; letter-spacing: 0.01em; }
+      .panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+      .title-row { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+      .title-row h1 { white-space: nowrap; line-height: 1.25; }
+      .project-ident { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+      .project-name { font-size: 15px; font-weight: 650; line-height: 1.25; color: var(--orca-foreground, #e5e7eb); overflow-wrap: anywhere; }
+      .project-address {
+        font-family: var(--orca-font-mono, ui-monospace, Consolas, monospace);
+        font-size: 10.5px;
+        line-height: 1.3;
+        color: var(--orca-muted-foreground, #9ca3af);
+        overflow-wrap: anywhere;
+      }
+      .header-actions { display: flex; align-items: center; gap: 6px; }
+      .icon-btn.active { border-color: var(--orca-primary, #60a5fa); color: var(--orca-primary, #60a5fa); background: color-mix(in srgb, var(--orca-primary, #60a5fa) 12%, transparent); }
+      .settings-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+      .settings-title { font-size: 15px; font-weight: 650; }
+      .live { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 11px; color: var(--orca-muted-foreground, #9ca3af); }
+      .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone-success); display: inline-block; }
+      .icon-btn {
+        border: 1px solid var(--orca-border, #333);
+        background: transparent;
+        color: var(--orca-foreground, #e5e7eb);
+        border-radius: 8px;
+        width: 30px;
+        height: 30px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        flex: 0 0 auto;
+      }
+      .icon-btn:hover { background: var(--orca-accent, rgba(255,255,255,.08)); }
+      .icon-btn:disabled { opacity: .45; cursor: default; }
+      .card {
+        background: var(--orca-card, #171717);
+        border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 20%, transparent);
+        border-radius: 12px;
+        margin-bottom: 10px;
+        overflow: hidden;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.10);
+      }
+      .card-head {
+        width: 100%;
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        padding: 10px 12px;
+        border: none;
+        background: transparent;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+        font: inherit;
+      }
+      .card-head:hover { background: color-mix(in srgb, var(--orca-foreground, #fff) 4%, transparent); }
+      .chev { flex: 0 0 auto; margin-top: 2px; transition: transform .15s ease; color: var(--orca-muted-foreground, #9ca3af); }
+      .card.collapsed .chev { transform: rotate(-90deg); }
+      .card.collapsed .card-body { display: none; }
+      .card-title { font-size: 13px; font-weight: 650; margin: 0; color: var(--orca-foreground, #e5e7eb); }
+      .card-desc { font-size: 11px; color: var(--orca-muted-foreground, #9ca3af); margin: 2px 0 0; line-height: 1.4; }
+      .card-body { padding: 0 12px 12px; }
+      .stack { display: flex; flex-direction: column; gap: 8px; }
+      .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+      .muted { color: var(--orca-muted-foreground, #9ca3af); }
+      .small { font-size: 11px; }
+      code.path, .path {
+        font-family: var(--orca-font-mono, ui-monospace, Consolas, monospace);
+        font-size: 11px;
+        overflow-wrap: anywhere;
+        color: var(--orca-foreground, #e5e7eb);
+        background: color-mix(in srgb, var(--orca-foreground, #fff) 6%, transparent);
+        padding: 2px 5px;
+        border-radius: 5px;
+        display: inline-block;
+        max-width: 100%;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 1px 8px;
+        border-radius: 999px;
+        font-size: 11px;
+        line-height: 1.65;
+        color: var(--tone);
+        background: var(--tone-soft);
+        border: 1px solid var(--tone-line);
+        white-space: nowrap;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--tone); flex: 0 0 auto; }
+      .badge.plain::before { display: none; }
+      .tone-success { --tone: var(--tone-success); --tone-soft: var(--tone-success-soft); --tone-line: var(--tone-success-line); }
+      .tone-accent { --tone: var(--tone-accent); --tone-soft: var(--tone-accent-soft); --tone-line: var(--tone-accent-line); }
+      .tone-warning { --tone: var(--tone-warning); --tone-soft: var(--tone-warning-soft); --tone-line: var(--tone-warning-line); }
+      .tone-danger { --tone: var(--tone-danger); --tone-soft: var(--tone-danger-soft); --tone-line: var(--tone-danger-line); }
+      .tone-neutral { --tone: var(--tone-neutral); --tone-soft: var(--tone-neutral-soft); --tone-line: var(--tone-neutral-line); }
+      .text-tone { color: var(--tone); }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        padding: 5px 10px;
+        border-radius: 8px;
+        border: 1px solid var(--orca-border, #333);
+        background: var(--orca-secondary, rgba(255,255,255,.06));
+        color: var(--orca-secondary-foreground, var(--orca-foreground, #e5e7eb));
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .btn:hover { filter: brightness(1.08); }
+      .btn:disabled { opacity: .45; cursor: default; }
+      .btn.primary { background: var(--orca-primary, #3b82f6); color: var(--orca-primary-foreground, #fff); border-color: transparent; }
+      .btn.ghost { background: transparent; }
+      .btn.danger { color: var(--tone-danger); border-color: var(--tone-danger-line); background: var(--tone-danger-soft); }
+      .btn.success { color: var(--tone-success); border-color: var(--tone-success-line); background: var(--tone-success-soft); }
+      .field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+      .field > span { font-size: 11px; color: var(--orca-muted-foreground, #9ca3af); }
+      select, input[type="text"], textarea {
+        width: 100%;
+        min-width: 0;
+        border-radius: 8px;
+        border: 1px solid var(--orca-input, var(--orca-border, #333));
+        background: var(--orca-background, #111);
+        color: var(--orca-foreground, #e5e7eb);
+        font: inherit;
+        font-size: 12px;
+        padding: 5px 8px;
+        outline: none;
+      }
+      textarea { resize: vertical; min-height: 54px; line-height: 1.45; }
+      select:focus, input[type="text"]:focus, textarea:focus { border-color: var(--orca-ring, var(--orca-primary, #60a5fa)); }
+      .checkbox-row { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
+      .checkbox-row input[type="checkbox"] { accent-color: var(--orca-primary, #60a5fa); margin: 0; }
+      .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+      .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(136px, 1fr)); gap: 10px; margin-bottom: 10px; }
+      .stat-grid.evidence { margin-bottom: 0; }
+      .stat-card {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-height: 140px;
+        padding: 12px 10px;
+        border-radius: 12px;
+        border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 20%, transparent);
+        background: var(--orca-card, #171717);
+        text-align: center;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.10);
+      }
+      .stat-card.compact { min-height: 106px; }
+      .stat-title { font-size: 11px; font-weight: 500; color: var(--orca-muted-foreground, #9ca3af); }
+      .stat-value-wrap { flex: 1; display: flex; align-items: center; justify-content: center; width: 100%; }
+      .stat-value {
+        font-size: 44px;
+        line-height: 1;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+        color: var(--tone);
+        white-space: nowrap;
+      }
+      .stat-value.md { font-size: 29px; }
+      .stat-value.sm { font-size: 22px; }
+      .stat-value-row { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+      .stat-status { min-height: 20px; display: flex; align-items: center; justify-content: center; gap: 5px; flex-wrap: wrap; font-size: 11px; }
+      .grid-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px; }
+      .tabs { display: flex; gap: 2px; border-bottom: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 15%, transparent); margin: 2px 0 10px; overflow-x: auto; }
+      .tab {
+        border: none;
+        background: transparent;
+        color: var(--orca-muted-foreground, #9ca3af);
+        padding: 7px 9px;
+        font: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        border-bottom: 2px solid transparent;
+        white-space: nowrap;
+      }
+      .tab.active { color: var(--orca-foreground, #e5e7eb); border-bottom-color: var(--orca-primary, #60a5fa); font-weight: 600; }
+      .list { display: flex; flex-direction: column; gap: 6px; }
+      .list-item { padding: 7px 9px; border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 12%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--orca-foreground, #fff) 2%, transparent); }
+      .list-item .li-title { font-size: 12px; color: var(--orca-foreground, #e5e7eb); overflow-wrap: anywhere; }
+      .list-item .li-desc { font-size: 11px; color: var(--orca-muted-foreground, #9ca3af); margin-top: 2px; overflow-wrap: anywhere; }
+      .task-list { gap: 8px; }
+      .task-item {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+          "head status"
+          "meta status"
+          "notes status";
+        align-items: center;
+        column-gap: 10px;
+        padding: 9px 12px;
+        border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 11%, transparent);
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--orca-foreground, #fff) 2.5%, transparent);
+        transition: border-color .15s ease, background .15s ease;
+      }
+      .task-item:hover {
+        border-color: color-mix(in srgb, var(--orca-foreground, #fff) 22%, transparent);
+        background: color-mix(in srgb, var(--orca-foreground, #fff) 4.5%, transparent);
+      }
+      .task-head { grid-area: head; display: flex; align-items: center; gap: 7px; min-width: 0; }
+      .task-title { min-width: 0; font-size: 12.5px; font-weight: 600; line-height: 1.5; color: var(--orca-foreground, #e5e7eb); overflow-wrap: anywhere; }
+      .task-meta { grid-area: meta; display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; min-width: 0; margin-top: 4px; font-size: 11px; line-height: 1.4; color: var(--orca-muted-foreground, #9ca3af); }
+      .task-notes { grid-area: notes; display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-top: 4px; }
+      @media (min-width: 620px) {
+        .task-item {
+          grid-template-columns: minmax(0, 1fr) auto 26px;
+          grid-template-areas:
+            "head meta status"
+            "notes meta status";
+          column-gap: 16px;
+        }
+        .task-meta { justify-content: flex-end; align-self: center; margin-top: 0; max-width: 520px; }
+        .task-notes { margin-top: 4px; }
+      }
+      .role-pill {
+        --role-hue: 210;
+        display: inline-flex;
+        align-items: center;
+        flex: 0 0 auto;
+        padding: 0 8px;
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: 650;
+        line-height: 1.65;
+        letter-spacing: 0.01em;
+        color: hsl(var(--role-hue) 85% 73%);
+        background: hsl(var(--role-hue) 85% 55% / 0.16);
+        border: 1px solid hsl(var(--role-hue) 80% 65% / 0.38);
+        white-space: nowrap;
+      }
+      html.light .role-pill {
+        color: hsl(var(--role-hue) 72% 34%);
+        background: hsl(var(--role-hue) 72% 48% / 0.10);
+        border-color: hsl(var(--role-hue) 65% 42% / 0.30);
+      }
+      .task-agent {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        color: color-mix(in srgb, var(--orca-foreground, #e5e7eb) 82%, transparent);
+        font-weight: 550;
+        white-space: nowrap;
+      }
+      .task-agent .agent-icon { width: 14px; height: 14px; }
+      .task-agent .agent-icon svg, .task-agent .agent-icon img { width: 14px; height: 14px; }
+      .task-model {
+        display: inline-block;
+        max-width: 100%;
+        padding: 0 5px;
+        border-radius: 4px;
+        border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 12%, transparent);
+        background: color-mix(in srgb, var(--orca-foreground, #fff) 4%, transparent);
+        font-family: var(--orca-font-mono, ui-monospace, Consolas, monospace);
+        font-size: 10.5px;
+        line-height: 1.65;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .task-tag {
+        display: inline-flex;
+        align-items: center;
+        padding: 0 6px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 13%, transparent);
+        background: color-mix(in srgb, var(--orca-foreground, #fff) 4%, transparent);
+        font-size: 10px;
+        line-height: 1.65;
+        white-space: nowrap;
+      }
+      .task-time { font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .task-summary { font-size: 11px; line-height: 1.45; color: var(--orca-muted-foreground, #9ca3af); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+      .task-error { font-size: 11px; line-height: 1.45; color: var(--tone-danger); overflow-wrap: anywhere; }
+      .task-status {
+        grid-area: status;
+        align-self: center;
+        justify-self: end;
+        flex: 0 0 auto;
+        width: 26px;
+        height: 26px;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--tone);
+        background: var(--tone-soft);
+        border: 1px solid var(--tone-line);
+      }
+      .task-status svg { width: 14px; height: 14px; display: block; }
+      .task-status-glyph.spin { animation: spin .9s linear infinite; }
+      .task-status.is-live { animation: taskPulse 1.8s ease-out infinite; }
+      @keyframes taskPulse {
+        0% { box-shadow: 0 0 0 0 var(--tone-line); }
+        70% { box-shadow: 0 0 0 5px transparent; }
+        100% { box-shadow: 0 0 0 0 transparent; }
+      }
+      .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; font-size: 12px; }
+      .kv .k { color: var(--orca-muted-foreground, #9ca3af); }
+      .kv .v { color: var(--orca-foreground, #e5e7eb); overflow-wrap: anywhere; }
+      .progress { height: 6px; border-radius: 999px; background: var(--orca-muted, rgba(255,255,255,.1)); overflow: hidden; }
+      .progress > div { position: relative; height: 100%; border-radius: 999px; background: var(--orca-primary, #60a5fa); overflow: hidden; transition: width .35s ease; }
+      .progress.is-live > div {
+        background: linear-gradient(90deg, color-mix(in srgb, var(--orca-primary, #60a5fa) 62%, transparent) 0%, var(--orca-primary, #60a5fa) 50%, color-mix(in srgb, var(--orca-primary, #60a5fa) 62%, transparent) 100%);
+        background-size: 220% 100%;
+        box-shadow: 0 0 9px color-mix(in srgb, var(--orca-primary, #60a5fa) 55%, transparent);
+        animation: progressPulse 1.6s ease-in-out infinite, progressFlow 2.2s linear infinite;
+      }
+      .progress.is-live > div::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(110deg, transparent 18%, rgba(255, 255, 255, .52) 50%, transparent 82%);
+        transform: translateX(-130%);
+        animation: progressSheen 1.5s ease-in-out infinite;
+      }
+      @keyframes progressPulse {
+        0%, 100% { filter: brightness(1); }
+        50% { filter: brightness(1.28); }
+      }
+      @keyframes progressFlow {
+        0% { background-position: 220% 0; }
+        100% { background-position: -220% 0; }
+      }
+      @keyframes progressSheen {
+        0% { transform: translateX(-130%); }
+        100% { transform: translateX(240%); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .progress.is-live > div { animation: none; }
+        .progress.is-live > div::after { display: none; }
+      }
+      .callout { border-radius: 10px; padding: 9px 10px; border: 1px solid var(--tone-line); background: var(--tone-soft); }
+      .callout .ct-title { font-size: 12px; font-weight: 600; color: var(--tone); margin-bottom: 4px; }
+      .banner { border-radius: 10px; padding: 8px 10px; margin-bottom: 10px; font-size: 12px; border: 1px solid var(--tone-line); background: var(--tone-soft); color: var(--tone); }
+      .empty { padding: 20px 12px; text-align: center; color: var(--orca-muted-foreground, #9ca3af); }
+      .empty .e-title { font-size: 13px; font-weight: 600; color: var(--orca-foreground, #e5e7eb); }
+      .empty .e-desc { font-size: 11px; margin-top: 3px; }
+      .loading { padding: 24px 0; text-align: center; color: var(--orca-muted-foreground, #9ca3af); }
+      .section-label { font-size: 12px; font-weight: 600; margin: 2px 0 6px; color: var(--orca-foreground, #e5e7eb); }
+      .pill-row { display: flex; flex-wrap: wrap; gap: 4px; }
+      .agent-zones { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; align-items: start; }
+      .agent-zone {
+        position: relative;
+        border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 16%, transparent);
+        border-radius: 10px;
+        background: color-mix(in srgb, var(--orca-foreground, #fff) 3%, transparent);
+        padding: 10px 8px 8px;
+        min-height: 74px;
+        transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+      }
+      .agent-zone.drag-over {
+        border-color: var(--orca-primary, #60a5fa);
+        background: color-mix(in srgb, var(--orca-primary, #60a5fa) 12%, transparent);
+        box-shadow: 0 0 0 1px var(--orca-primary, #60a5fa);
+      }
+      .agent-zone-head { display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 8px; padding: 0 22px; }
+      .agent-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--orca-muted-foreground, #9ca3af); flex: 0 0 auto; }
+      .agent-icon svg, .agent-icon img { display: block; width: 16px; height: 16px; }
+      .agent-name { font-size: 12px; font-weight: 650; color: var(--orca-foreground, #e5e7eb); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .agent-count { position: absolute; top: 6px; right: 7px; font-size: 10px; color: var(--orca-muted-foreground, #9ca3af); background: color-mix(in srgb, var(--orca-foreground, #fff) 8%, transparent); border-radius: 999px; padding: 0 6px; min-width: 18px; text-align: center; }
+      .role-list { display: flex; flex-direction: column; gap: 4px; min-height: 24px; }
+      .role-chip {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        padding: 4px 8px;
+        border-radius: 8px;
+        border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 26%, transparent);
+        background: var(--orca-card, #171717);
+        color: var(--orca-foreground, #e5e7eb);
+        font-size: 12px;
+        line-height: 1.4;
+        text-align: center;
+        cursor: grab;
+        user-select: none;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .role-chip:hover { border-color: var(--orca-primary, #60a5fa); }
+      .role-chip:active { cursor: grabbing; }
+      .role-chip.dragging { opacity: 0.4; }
+      .agent-zone-empty {
+        width: 100%;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--orca-muted-foreground, #9ca3af);
+        padding: 4px 8px;
+        text-align: center;
+        border: 1px dashed color-mix(in srgb, var(--orca-foreground, #fff) 24%, transparent);
+        border-radius: 8px;
+      }
+      .reassign-hint { font-size: 11px; color: var(--orca-muted-foreground, #9ca3af); }
+      .reassign-list { display: flex; flex-direction: column; gap: 6px; }
+      .reassign-row { display: grid; grid-template-columns: minmax(130px, 190px) minmax(0, 1fr); gap: 8px; align-items: center; }
+      .reassign-role { font-size: 12px; color: var(--orca-foreground, #e5e7eb); min-width: 0; overflow-wrap: anywhere; }
+      .agent-zone.model-zone { border-color: color-mix(in srgb, var(--orca-primary, #3b82f6) 42%, var(--orca-border, #333)); }
+      .agent-zone-gear { position: absolute; top: 4px; left: 4px; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--orca-muted-foreground, #9ca3af); cursor: pointer; }
+      .agent-zone-gear:hover { color: var(--orca-primary, #60a5fa); background: color-mix(in srgb, var(--orca-foreground, #fff) 8%, transparent); }
+      .agent-zone-gear svg { display: block; width: 13px; height: 13px; }
+      .agent-zone-model { text-align: center; font-size: 10px; color: var(--orca-muted-foreground, #9ca3af); margin: -4px 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .add-model-row { align-items: flex-end; }
+      .rc-modal-overlay { position: fixed; inset: 0; z-index: 1200; background: rgba(0, 0, 0, .58); display: flex; align-items: center; justify-content: center; padding: 16px; }
+      .rc-modal-box { width: 100%; max-width: 440px; background: var(--orca-card, #171717); color: var(--orca-foreground, #e5e7eb); border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 18%, transparent); border-radius: var(--radius, 12px); padding: 16px; box-shadow: 0 18px 50px rgba(0, 0, 0, .45); }
+      .rc-modal-title { font-size: 15px; font-weight: 650; margin: 0 0 4px; }
+      .rc-modal-desc { font-size: 12px; color: var(--orca-muted-foreground, #9ca3af); margin: 0 0 12px; line-height: 1.5; }
+      .rc-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+      .effort-box { margin-top: 12px; }
+      .effort-current { font-size: 12px; font-weight: 650; color: var(--orca-primary, #60a5fa); }
+      .effort-range { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 999px; margin: 9px 0 6px; cursor: pointer; outline: none;
+        background: linear-gradient(to right, var(--orca-primary, #60a5fa) 0%, var(--orca-primary, #60a5fa) var(--effort-pct, 0%), color-mix(in srgb, var(--orca-foreground, #fff) 16%, transparent) var(--effort-pct, 0%), color-mix(in srgb, var(--orca-foreground, #fff) 16%, transparent) 100%); }
+      .effort-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--orca-primary, #60a5fa); border: 2px solid var(--orca-card, #171717); box-shadow: 0 0 0 1px var(--orca-primary, #60a5fa); cursor: pointer; }
+      .effort-range::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: var(--orca-primary, #60a5fa); border: 2px solid var(--orca-card, #171717); cursor: pointer; }
+      .effort-stops { display: flex; justify-content: space-between; gap: 2px; font-size: 9.5px; color: var(--orca-muted-foreground, #9ca3af); }
+      .effort-stops span { white-space: nowrap; }
+      .effort-stops span.active { color: var(--orca-primary, #60a5fa); font-weight: 650; }
+      .spinner { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--orca-border, #444); border-top-color: var(--orca-primary, #60a5fa); border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      .busy-bar { display: flex; align-items: center; gap: 6px; color: var(--orca-muted-foreground, #9ca3af); font-size: 11px; margin-bottom: 8px; }
+      .busy-bar.hidden { display: none; }
+      .nowrap { white-space: nowrap; }
+      .stepper { display: flex; align-items: flex-start; padding: 2px 0 4px; overflow-x: auto; }
+      .step { position: relative; flex: 1 0 44px; min-width: 44px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0 1px; border: none; background: transparent; color: var(--orca-muted-foreground, #9ca3af); font: inherit; font-size: 10px; line-height: 1.25; cursor: pointer; text-align: center; }
+      .step .step-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+      .step + .step::before { content: ""; position: absolute; top: 9px; right: 50%; width: 100%; height: 2px; background: color-mix(in srgb, var(--orca-foreground, #fff) 16%, transparent); z-index: 0; }
+      .step.done::before, .step.current::before { background: color-mix(in srgb, var(--orca-primary, #60a5fa) 60%, transparent); }
+      .step-dot { position: relative; z-index: 1; width: 20px; height: 20px; border-radius: 50%; border: 2px solid color-mix(in srgb, var(--orca-foreground, #fff) 26%, transparent); background: var(--orca-card, #171717); display: inline-flex; align-items: center; justify-content: center; font-size: 9px; font-weight: 700; color: inherit; }
+      .step.done { color: var(--tone-success); }
+      .step.done .step-dot { border-color: var(--tone-success); background: var(--tone-success-soft); }
+      .step.current { color: var(--orca-foreground, #e5e7eb); font-weight: 650; }
+      .step.current .step-dot { border-color: var(--orca-primary, #60a5fa); background: var(--orca-primary, #60a5fa); color: #fff; box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-primary, #60a5fa) 22%, transparent); }
+      .step:disabled { cursor: default; opacity: .85; }
+      .sub-fields { display: flex; flex-direction: column; gap: 8px; }
+      .sub-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+      .role-select-bar { display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; margin-bottom: 2px; }
+      .role-select-bar .reassign-hint { flex: 1 1 220px; min-width: 0; }
+      .role-select-badge { display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px; font-size: 11px; font-weight: 650; color: var(--orca-primary, #60a5fa); background: color-mix(in srgb, var(--orca-primary, #60a5fa) 14%, transparent); border: 1px solid color-mix(in srgb, var(--orca-primary, #60a5fa) 38%, transparent); white-space: nowrap; }
+      .role-chip.selected {
+        border-color: var(--orca-primary, #60a5fa);
+        background: color-mix(in srgb, var(--orca-primary, #60a5fa) 16%, var(--orca-card, #171717));
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--orca-primary, #60a5fa) 72%, transparent);
+        color: var(--orca-foreground, #fff);
+      }
+      .role-chip.selected::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--orca-primary, #60a5fa); margin-left: 5px; flex: 0 0 auto; }
+      .role-marquee { position: fixed; z-index: 1500; pointer-events: none; border: 1px solid var(--orca-primary, #60a5fa); background: color-mix(in srgb, var(--orca-primary, #60a5fa) 14%, transparent); border-radius: 4px; }
+      .role-drag-ghost { position: fixed; top: -100px; left: -100px; z-index: 1501; padding: 6px 10px; border-radius: 8px; background: var(--orca-primary, #60a5fa); color: #fff; font-size: 12px; font-weight: 650; box-shadow: 0 8px 22px rgba(0, 0, 0, .35); pointer-events: none; white-space: nowrap; }
+      .event-list { gap: 6px; }
+      .event-item { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: start; column-gap: 10px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 11%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--orca-foreground, #fff) 2.5%, transparent); }
+      .event-icon { width: 24px; height: 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--tone); background: var(--tone-soft); border: 1px solid var(--tone-line); }
+      .event-icon svg { display: block; }
+      .event-main { min-width: 0; }
+      .event-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+      .event-name { min-width: 0; font-size: 12px; font-weight: 600; line-height: 1.45; color: var(--orca-foreground, #e5e7eb); overflow-wrap: anywhere; }
+      .event-msg { font-size: 11px; line-height: 1.45; color: var(--orca-muted-foreground, #9ca3af); margin-top: 1px; overflow-wrap: anywhere; }
+      .event-time { font-size: 10.5px; line-height: 1.7; color: var(--orca-muted-foreground, #9ca3af); white-space: nowrap; font-variant-numeric: tabular-nums; }
+      .audit-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--tone-line); background: var(--tone-soft); margin-bottom: 10px; }
+      .audit-hero-main { min-width: 0; }
+      .audit-hero-title { font-size: 13px; font-weight: 650; color: var(--tone); }
+      .audit-hero-desc { font-size: 11px; color: var(--orca-muted-foreground, #9ca3af); margin-top: 2px; overflow-wrap: anywhere; }
+      .audit-score { flex: 0 0 auto; display: inline-flex; align-items: baseline; gap: 3px; font-size: 26px; font-weight: 700; color: var(--tone); font-variant-numeric: tabular-nums; line-height: 1; }
+      .audit-score small { font-size: 12px; font-weight: 600; opacity: .75; }
+      .audit-list { display: flex; flex-direction: column; gap: 6px; }
+      .audit-item { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: center; gap: 10px; padding: 9px 12px; border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 11%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--orca-foreground, #fff) 2.5%, transparent); }
+      .audit-status { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: var(--tone); background: var(--tone-soft); border: 1px solid var(--tone-line); }
+      .audit-status svg { width: 14px; height: 14px; display: block; }
+      .audit-title { font-size: 12px; font-weight: 600; line-height: 1.45; color: var(--orca-foreground, #e5e7eb); }
+      .audit-desc { font-size: 11px; line-height: 1.45; color: var(--orca-muted-foreground, #9ca3af); margin-top: 1px; overflow-wrap: anywhere; }
+      .evidence-sketch { font-size: 12px; line-height: 1.55; color: color-mix(in srgb, var(--orca-foreground, #e5e7eb) 88%, transparent); overflow-wrap: anywhere; }
+      .artifact-row { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 11.5px; line-height: 1.55; min-width: 0; }
+      .artifact-label { flex: 0 0 auto; padding: 0 6px; border-radius: 5px; font-size: 10px; line-height: 1.7; color: var(--orca-muted-foreground, #9ca3af); background: color-mix(in srgb, var(--orca-foreground, #fff) 6%, transparent); border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 11%, transparent); }
+      @media (max-width: 360px) {
+        #app { padding: 9px; }
+        .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+        .stat-value { font-size: 38px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"><div class="loading">正在加载研究记录…</div></div>
+    <script>
+      (function () {
+        'use strict';
+
+        var PHASES = ['limitations', 'ideas', 'baseline', 'experimentation', 'ablation', 'drafting', 'integrity', 'completed'];
+        var PHASE_LABELS = {
+          limitations: '局限', ideas: '想法', baseline: '基线', experimentation: '实验',
+          ablation: '消融', drafting: '写作评审', integrity: '完整性审计', completed: '完成'
+        };
+        var STATUS_LABELS = {
+          initialized: '已创建', running: '运行中', paused: '已暂停', waiting_approval: '等待审批',
+          cancelling: '正在取消', completed: '已完成', failed: '失败', cancelled: '已取消'
+        };
+        var CHECK_LABELS = {
+          score_verification: '分数复现 (I1)',
+          specification_compliance: '规范合规 (I2)',
+          reference_verification: '参考文献核验 (I3)',
+          method_code_alignment: '方法-代码对齐 (I4)'
+        };
+        var ROLE_OPTIONS = [
+          'limitation_extractor', 'limitation_verifier', 'idea_generator', 'novelty_checker',
+          'baseline_coding', 'subset_coding', 'subset_critic', 'subset_engineering',
+          'fullset_coding', 'fullset_critic', 'fullset_engineering', 'idea_evolver', 'selector',
+          'ablation_planner', 'ablation_coding', 'ablation_critic', 'result_comparison',
+          'initial_drafter', 'peer_reviewer', 'rebuttal_planner', 'rebuttal_coding',
+          'paper_enhancer', 'meta_reviewer', 'validation_filter', 'reference_verifier',
+          'code_auditor', 'score_verifier'
+        ];
+        var AGENT_OPTIONS = ['claude', 'codex', 'antigravity', 'cursor', 'copilot'];
+        var ADAPTER_OPTIONS = [
+          { value: 'orca', label: 'orca（真实多代理）' },
+          { value: 'demo', label: 'demo（离线脚本示例）' },
+          { value: 'mock', label: 'mock（确定性测试）' }
+        ];
+        var SUBMISSION_STAGES = [
+          { id: 'preparing', label: '准备中' },
+          { id: 'drafted', label: '初稿完成' },
+          { id: 'submitted', label: '已投稿' },
+          { id: 'under_review', label: '审稿中' },
+          { id: 'revision', label: '修回' },
+          { id: 'accepted', label: '已录用' },
+          { id: 'published', label: '已发表' }
+        ];
+        var SUBMISSION_STAGE_LABELS = {
+          preparing: '准备中', drafted: '初稿完成', submitted: '已投稿', under_review: '审稿中',
+          revision: '修回', accepted: '已录用', published: '已发表', rejected: '被拒'
+        };
+        var SUBMISSION_STAGE_TONES = {
+          preparing: 'neutral', drafted: 'neutral', submitted: 'accent', under_review: 'accent',
+          revision: 'warning', accepted: 'success', published: 'success', rejected: 'danger'
+        };
+        var REFRESH_INTERVAL_MS = 3000;
+
+        var CHEV = '<svg class="chev" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
+        var REFRESH_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>';
+        var GEAR_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+
+        function svgIcon(paths) {
+          return '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
+        }
+        var AGENT_ICONS = {
+          claude: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" fill="#D97757" fill-rule="nonzero"/></svg>`,
+          codex: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd"><path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"/></svg>`,
+          antigravity: `<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAABYlBMVEVHcEw5iPw2i/IziPztaDo3ifeJwGA6iPhkhug3ifjtVEg6ivgujO00h/8wivRztHQ0iftrgdLrhy41ifA0iPs+mMJNrp7rWEgwifjgryrcVmJ4wXDiUlmPeMCGxWK3w0FhprPZVmJato0pktxVjflCqKqjbqeLxWKQeL/opSZBp6z1Uj3Xuy01ifwwiPg1h/87if8wh/wvivRCiv4vi+8zktxNjPsvjek1ltEwj+Q5nMTwV0BDpK9Rg+hZifJ5e8tMq6C7ZHk+h/k2h/nOW2lXsJBAn7mGdrx1vG9dgd1Jh/SebZ3lU07meDlitoKuZo1kfszdWlOgvlBWk69wgttBhe/Ia14/iOTaZ01Cj87gpSxzfbOHdqeVcaxMh9O7uz90loxwiKFah77GelWfrVdToKGSe4uud2+kcIXlky6Sm22+qENyp37Mh0iHq2pfpo6tmVeuh2LSszGJhonJlkKWi3VeO12PAAAALXRSTlMARBro/o/8f/1lxVMt8q79vAf6/cv6i23YVBo4QcePmg6TzuC5S3QaM6re4bufpM1dAAADxklEQVRYhZ2X+T9iURTAXz2VVIQYxowxY4wxM7wShWwVSrIvlchStopR+P/n3O0t3tqcH933/d5zzj339sFxBjE40dOz3dbxwegbI/z09AEE221tsf9STJyC4IEIYh2t83+aTVEAht+t8l+aRPC4TVJoNYfBi4tms3b6+voIhjw2fG1JcAFRq9WwoJxv2wdB7GMrBcgE5e18Pr8fy7ZSxPgBRKVSe35+fmyUy2VsiMU+WU8A85UKCBpIcAKCbDZrOYURkkDlqfpcbSDDyUl+HxmspjB84HQ6nyCq1epbo3F3d0INVlNwyniIO2RYW0OGbkv8kNOZTnd1ddXr9cvLt5e3WzDEicHanRjGfB3zl5cvL7e39/fxeBwMFmvA/E79LwQIrmSGtX0rwzSUTqd3dtYBv7k5PLyCOEOGXWywUEP3MObXAUcCMBSvzs62qMFKDV0if4ji+rpYLIJhaxcbzPlxzK+uLi5ubBz2AS8z7MbXzGepX+L7+gqFAjLsIcM5TsL8Un9T8oVSqbS3t7dSTFGDqYDxCwtzc8DnmCGVOscGs4MckvjC3OzsbC6XWyqVNsFAFLs/zFog7Y/w+RwyLG1Khs9mLZDx8/PRaDSHFZugoAZjvlvOR6Mzvb29x8fHS0s4CWRInf80FIwp+RlqOMaGoxWkMG5Cv5Kfnp5KJpMJ0QCKlHETfsl5wKeQIJkARYYYQGHEj0j8DOGxAAyZDBja25HAqAlj8v0RHgqFiAAZlrHhyGXUAjUPIYiG5XZQGDWhT1F/iPKCMCk3tOs/rXbF/qGQz+9wu12dvDAZDCbCCSRACpuuwE3nj/C8h/3dFhCCwWA4HIlEkMGhK+iU56/4zI0F4Qwx6AogAbw/4t3KJRsxkBzsOrxXxqvOSm5wa9EQDjpAwHeqV11YgAyR7zqCUfEAfFrLAZZCJKJ9kHapgZoHZReLiHi01jmX2AC/doYu0aBdwyi7QSG9LvvENmiterUnQB50GsLaNTjEG6A/6zwzaBXJTlA9AlLYBGYYUa15WAJJfZ7jBphBvcsAK0BvzHB4BWRACtUKK4A34jnOzwzv9/GzBPQvOw67QA3vNvIyPmDMw2ERQTCsPMkA8NPoDdObISl8NAdFCh46gkZHyMImCEQh/7aX8gPmPLxbzCBl20l+RKwUwIpACrFfbsZr31JVeAVqoJfGy34E9F/bd+GhBgEPg53xGs+YXriYAU0NT/PXeUW0w8EM3Zyr9f3lOTg4fqq1+lm4icDHEd7kBmiFF58mz9n40IDL2r8yqiQCvN/+D+aPcPZ+RgT3AAAAAElFTkSuQmCC" width="16" height="16" alt="" style="display:block;border-radius:2px" />`,
+          cursor: `<img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAS1BMVEVHcExCQTsUEgvt7OxCQTtBQDpBQDpAPzlBQDpBQDoQDgUBAADx8PD39vbZ2NcmJR++vb03NjDp6OjQz82pp6aOjYtiYF56eXdHcEzH0xfqAAAAGXRSTlMAf///4SyH/r1G//////////////////8AvnwSGwAAAkBJREFUWIWll9GigiAMhkvoQAxE0er93/QMrETdRGO3uS+2MfbvcsnsftVaSrVjUmp9vV9Iu2vVe980jdkx/Nn7Xukt4yZ7P31QNPzM9/K29P9T/pDzF+LVX+6v++aUfzxGr3P/k+4JMRP+fvGPhHcUN8X7G4AduJoyKdn8GfDj2ABL9zLVnw0AYLRoD+AQpo/3QXvO/RWsQHPhySF8zCOdAQNqcOJtbujpVBjFRQBN56yYzY3kIWIMVyKFAA+bu6NZQabCX4kUADyDE2uztn1u48Ak6L3gl2dwnd8g9EWu/350lvJPjG0q5BKAwQvWPSHCa4mQeRUNPFvy9Lm5VmVxYB1ngPEdf/o8jm5+eBYA6Fx7xAJmggYMtoMDplzHAvY6Zz6o5QF4XfjO+STa7QFimge194hAKwoA6rpk/i9XBMR7z6XCQPy5CIjXheic+M1ojwHidSEeEdO7gydgUoElPA6IDbzqHCyhOAOYOicHtOIkANs3A8DDnQaIDJBKWANIJawATCWsAGQX9SfAu4QVgCCqAJ8S/gowTd4nPwCmJvgdgA+pOADoeMCwmvUkIA4WGhDfscyfGyzkaIsAk5VwNdoaVRquEfBtAnK4FsY7Aoz/3mFqvBcEBgK+yaUFRkHiBPg0AflQo8QpiCwEpHeMFlkGRVZB5oVUQm5YJam6LzRDfMd2hSYrdU2SumG0JalbENuuKLar5T4uHNwXhYXDvBeO6pWnfulKhLNrX5P71y+e9atv/fI9MYrrv9qs///mKknzam32nQAAAABJRU5ErkJggg==" width="16" height="16" alt="" style="display:block;border-radius:2px" />`,
+          copilot: `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path d="M7.998 15.035c-4.562 0-7.873-2.914-7.998-3.749V9.338c.085-.628.677-1.686 1.588-2.065.013-.07.024-.143.036-.218.029-.183.06-.384.126-.612-.201-.508-.254-1.084-.254-1.656 0-.87.128-1.769.693-2.484.579-.733 1.494-1.124 2.724-1.261 1.206-.134 2.262.034 2.944.765.05.053.096.108.139.165.044-.057.094-.112.143-.165.682-.731 1.738-.899 2.944-.765 1.23.137 2.145.528 2.724 1.261.566.715.693 1.614.693 2.484 0 .572-.053 1.148-.254 1.656.066.228.098.429.126.612.012.076.024.148.037.218.924.385 1.522 1.471 1.591 2.095v1.872c0 .766-3.351 3.795-8.002 3.795Zm0-1.485c2.28 0 4.584-1.11 5.002-1.433V7.862l-.023-.116c-.49.21-1.075.291-1.727.291-1.146 0-2.059-.327-2.71-.991A3.222 3.222 0 0 1 8 6.303a3.24 3.24 0 0 1-.544.743c-.65.664-1.563.991-2.71.991-.652 0-1.236-.081-1.727-.291l-.023.116v4.255c.419.323 2.722 1.433 5.002 1.433ZM6.762 2.83c-.193-.206-.637-.413-1.682-.297-1.019.113-1.479.404-1.713.7-.247.312-.369.789-.369 1.554 0 .793.129 1.171.308 1.371.162.181.519.379 1.442.379.853 0 1.339-.235 1.638-.54.315-.322.527-.827.617-1.553.117-.935-.037-1.395-.241-1.614Zm4.155-.297c-1.044-.116-1.488.091-1.681.297-.204.219-.359.679-.242 1.614.091.726.303 1.231.618 1.553.299.305.784.54 1.638.54.922 0 1.28-.198 1.442-.379.179-.2.308-.578.308-1.371 0-.765-.123-1.242-.37-1.554-.233-.296-.693-.587-1.713-.7Z"/><path d="M6.25 9.037a.75.75 0 0 1 .75.75v1.501a.75.75 0 0 1-1.5 0V9.787a.75.75 0 0 1 .75-.75Zm4.25.75v1.501a.75.75 0 0 1-1.5 0V9.787a.75.75 0 0 1 1.5 0Z"/></svg>`,
+          fallback: svgIcon('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>')
+        };
+        function capitalizeWords(text) {
+          return String(text || '').split(/[_\s]+/).filter(Boolean).map(function (part) {
+            return part.charAt(0).toUpperCase() + part.slice(1);
+          }).join(' ');
+        }
+        function agentIcon(agentName) {
+          return AGENT_ICONS[agentName] || AGENT_ICONS.fallback;
+        }
+        function formatRole(role) {
+          return capitalizeWords(role);
+        }
+
+        var state = {
+          loaded: false,
+          projectPath: null,
+          workspaceId: null,
+          projectKey: null,
+          projectName: null,
+          submission: null,
+          runs: [],
+          problems: [],
+          selectedRunId: readStored('scientistTwo.selectedRunId', null),
+          detail: null,
+          busy: null,
+          refreshing: false,
+          error: null,
+          notice: null,
+          lastUpdated: null,
+          tab: readStored('scientistTwo.tab', 'flow'),
+          view: 'dashboard',
+          problemPath: '',
+          adapter: 'orca',
+          runIdInput: '',
+          startAfterCreate: false,
+          note: '',
+          showSubmission: readStored('scientistTwo.showSubmission', '1') !== '0',
+          problemAgent: readStored('scientistTwo.problemAgent', 'claude'),
+          problemModel: readStored('scientistTwo.problemModel', ''),
+          problemEffort: readStored('scientistTwo.problemEffort', ''),
+          problemModels: { agent: null, loading: false, loaded: false, models: [], defaultModel: '', defaultEffort: '', error: null },
+          modelCatalog: null,
+          installedAgents: [],
+          agentCards: [],
+          addingAgent: false,
+          newAgentChoice: '',
+          cardSettingsId: null,
+          cardSettingsModel: '',
+          cardSettingsEffort: '',
+          selectedRoles: {},
+          roleAnchor: null,
+          cardOpen: readCardOpen()
+        };
+        var loadInFlight = false;
+        var pendingRefresh = false;
+        var pendingSelectedRunId = null;
+        var problemModelsLoad = null;
+        var problemModelsAgent = null;
+        var modelCatalogLoad = null;
+        var installedAgentsLoad = null;
+        var app = document.getElementById('app');
+
+        function safeGet(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
+        function safeSet(key, value) { try { window.localStorage.setItem(key, value); } catch (e) {} }
+        function readStored(key, fallback) {
+          var v = safeGet(key);
+          return v === null || v === undefined ? fallback : v;
+        }
+        function readCardOpen() {
+          try {
+            var raw = safeGet('scientistTwo.cardOpen');
+            if (!raw) return {};
+            var parsed = JSON.parse(raw);
+            return parsed && typeof parsed === 'object' ? parsed : {};
+          } catch (e) { return {}; }
+        }
+        function persistCardOpen() { safeSet('scientistTwo.cardOpen', JSON.stringify(state.cardOpen)); }
+
+        function esc(value) {
+          if (value === null || value === undefined) return '';
+          return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+        }
+        function fmtNum(value, digits) {
+          if (digits === undefined) digits = 4;
+          if (value === null || value === undefined || value === '') return '—';
+          if (typeof value === 'number') {
+            if (!Number.isFinite(value)) return '—';
+            return Number.isInteger(value) ? String(value) : value.toFixed(digits);
+          }
+          return String(value);
+        }
+        function fmtTime(date) {
+          function pad(n) { return String(n).padStart(2, '0'); }
+          return pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
+        }
+        function statusTone(status) {
+          if (status === 'completed') return 'success';
+          if (status === 'failed') return 'danger';
+          if (status === 'waiting_approval' || status === 'paused') return 'warning';
+          if (status === 'running' || status === 'cancelling') return 'accent';
+          return 'neutral';
+        }
+        var TASK_STATUS_META = {
+          starting: { tone: 'accent', label: '启动中', spin: true, icon: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>' },
+          running: { tone: 'accent', label: '运行中', spin: true, icon: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>' },
+          completed: { tone: 'success', label: '已完成', icon: '<path d="M20 6L9 17l-5-5"/>' },
+          failed: { tone: 'danger', label: '失败', icon: '<path d="M18 6L6 18M6 6l12 12"/>' },
+          cancelled: { tone: 'neutral', label: '已取消', icon: '<path d="M5 12h14"/>' },
+          paused: { tone: 'warning', label: '已暂停', icon: '<path d="M8 5v14M16 5v14"/>' },
+          waiting_approval: { tone: 'warning', label: '等待审批', icon: '<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="9"/>' }
+        };
+        function taskStatusMeta(status) {
+          if (TASK_STATUS_META[status]) return TASK_STATUS_META[status];
+          return {
+            tone: statusTone(status),
+            label: STATUS_LABELS[status] || status || '未知',
+            icon: '<circle cx="12" cy="12" r="4"/>'
+          };
+        }
+        function taskStatusIcon(meta) {
+          return '<svg class="task-status-glyph' + (meta.spin ? ' spin' : '') + '" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + meta.icon + '</svg>';
+        }
+        var ROLE_HUES = [205, 264, 152, 28, 322, 188, 45, 286, 112, 238];
+        function roleHue(role) {
+          var text = String(role || '');
+          var hash = 0;
+          for (var i = 0; i < text.length; i++) hash = ((hash << 5) - hash + text.charCodeAt(i)) | 0;
+          return ROLE_HUES[Math.abs(hash) % ROLE_HUES.length];
+        }
+        function fmtTaskTime(value) {
+          if (!value) return '';
+          var d = new Date(value);
+          if (isNaN(d.getTime())) return String(value);
+          function pad(n) { return String(n).padStart(2, '0'); }
+          return pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+        }
+        function fmtTaskDuration(startValue, endValue) {
+          if (!startValue || !endValue) return '';
+          var start = new Date(startValue).getTime();
+          var end = new Date(endValue).getTime();
+          if (isNaN(start) || isNaN(end) || end < start) return '';
+          var secs = Math.max(0, Math.round((end - start) / 1000));
+          if (secs < 60) return secs + 's';
+          var mins = Math.floor(secs / 60);
+          if (mins < 60) return mins + 'm' + (secs % 60 ? ' ' + (secs % 60) + 's' : '');
+          var hours = Math.floor(mins / 60);
+          return hours + 'h' + (mins % 60 ? ' ' + (mins % 60) + 'm' : '');
+        }
+        function renderTaskItem(t) {
+          var status = String(t.status || '');
+          var meta = taskStatusMeta(status);
+          var role = String(t.role || '');
+          var roleLabel = formatRole(role) || 'Unknown Role';
+          var agent = String(t.agent || '');
+          var agentLabel = agent ? capitalizeWords(agent) : '未分配';
+          var title = String(t.title || roleLabel);
+          var metaParts = [];
+          metaParts.push('<span class="task-agent" title="执行 Agent：' + esc(agentLabel) + '">' +
+            '<span class="agent-icon">' + agentIcon(agent || 'fallback') + '</span>' +
+            '<span>' + esc(agentLabel) + '</span></span>');
+          if (t.model) metaParts.push('<span class="task-model" title="模型：' + esc(t.model) + '">' + esc(t.model) + '</span>');
+          if (t.isolated) metaParts.push('<span class="task-tag" title="在隔离的 Orca worktree 中执行">隔离 worktree</span>');
+          if (t.attempts && Number(t.attempts) > 1) metaParts.push('<span class="task-tag" title="已尝试 ' + esc(t.attempts) + ' 次">重试 ×' + esc(t.attempts) + '</span>');
+          var duration = fmtTaskDuration(t.started_at, t.finished_at);
+          if (duration) metaParts.push('<span class="task-tag" title="任务耗时">耗时 ' + esc(duration) + '</span>');
+          var timeValue = t.finished_at || t.started_at || t.created_at;
+          if (timeValue) metaParts.push('<span class="task-time" title="' + esc(t.finished_at ? '完成时间' : '时间') + '">' + esc(fmtTaskTime(timeValue)) + '</span>');
+          var summaryHtml = t.summary ? '<div class="task-summary" title="' + esc(String(t.summary)) + '">' + esc(String(t.summary)) + '</div>' : '';
+          var errorHtml = t.error ? '<div class="task-error">' + esc(String(t.error)) + '</div>' : '';
+          var notesHtml = (summaryHtml || errorHtml) ? '<div class="task-notes">' + summaryHtml + errorHtml + '</div>' : '';
+          return '<div class="task-item">' +
+            '<div class="task-head">' +
+              '<span class="role-pill" style="--role-hue:' + roleHue(role) + '" title="角色：' + esc(roleLabel) + '">' + esc(roleLabel) + '</span>' +
+              '<span class="task-title" title="' + esc(title) + '">' + esc(title) + '</span>' +
+            '</div>' +
+            '<div class="task-meta">' + metaParts.join('') + '</div>' +
+            notesHtml +
+            '<span class="task-status tone-' + esc(meta.tone) + (meta.spin ? ' is-live' : '') + '" title="状态：' + esc(meta.label) + '" aria-label="状态：' + esc(meta.label) + '">' + taskStatusIcon(meta) + '</span>' +
+          '</div>';
+        }
+        function eventTone(name) {
+          var text = String(name || '').toLowerCase();
+          if (/fail|error|reject|cancel|exhaust|violation/.test(text)) return 'danger';
+          if (/complet|approv|pass|accept|success|done/.test(text)) return 'success';
+          if (/wait|gate|pause|retry|warn|timeout/.test(text)) return 'warning';
+          if (/creat|start|run|dispatch|launch|phase|progress|update|select|expand|seed/.test(text)) return 'accent';
+          return 'neutral';
+        }
+        function eventIconSvg(tone) {
+          if (tone === 'success') return '<path d="M20 6L9 17l-5-5"/>';
+          if (tone === 'danger') return '<path d="M18 6L6 18M6 6l12 12"/>';
+          if (tone === 'warning') return '<path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="9"/>';
+          if (tone === 'accent') return '<circle cx="12" cy="12" r="3"/>';
+          return '<circle cx="12" cy="12" r="3"/>';
+        }
+        function renderEventItem(e) {
+          var name = String(e.event || 'event');
+          var tone = eventTone(name);
+          var label = capitalizeWords(name.replace(/[._-]+/g, ' ')) || 'Event';
+          var time = fmtTaskTime(e.ts) || String(e.ts || '').replace('T', ' ').replace('Z', '');
+          var icon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + eventIconSvg(tone) + '</svg>';
+          var roleHtml = e.role ? '<span class="role-pill" style="--role-hue:' + roleHue(e.role) + '" title="角色：' + esc(formatRole(e.role)) + '">' + esc(formatRole(e.role)) + '</span>' : '';
+          return '<div class="event-item">' +
+            '<span class="event-icon tone-' + esc(tone) + '">' + icon + '</span>' +
+            '<div class="event-main">' +
+              '<div class="event-head"><div class="event-name">' + esc(label) + '</div>' + roleHtml + '</div>' +
+              (e.message ? '<div class="event-msg">' + esc(e.message) + '</div>' : '') +
+            '</div>' +
+            '<span class="event-time" title="' + esc(e.ts || '') + '">' + esc(time) + '</span>' +
+          '</div>';
+        }
+        function renderAuditItem(name, row) {
+          var passed = Boolean(row && row.passed);
+          var tone = passed ? 'success' : 'danger';
+          var icon = passed ? '<path d="M20 6L9 17l-5-5"/>' : '<path d="M18 6L6 18M6 6l12 12"/>';
+          var title = CHECK_LABELS[name] || (row && row.title) || name;
+          var desc = (row && row.title) || '';
+          return '<div class="audit-item">' +
+            '<span class="audit-status tone-' + tone + '">' +
+              '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icon + '</svg>' +
+            '</span>' +
+            '<div><div class="audit-title">' + esc(title) + '</div>' + (desc ? '<div class="audit-desc">' + esc(desc) + '</div>' : '') + '</div>' +
+          '</div>';
+        }
+        function renderArtifactRow(label, pathValue) {
+          return '<div class="artifact-row"><span class="artifact-label">' + esc(label) + '</span><code class="path">' + esc(pathValue) + '</code></div>';
+        }
+        function phaseTone(phase, index, currentIndex, status) {
+          if (status === 'completed' || index < currentIndex) return 'success';
+          if (index === currentIndex) return status === 'failed' ? 'danger' : 'accent';
+          return 'neutral';
+        }
+        function errText(error) {
+          if (!error) return '未知错误';
+          return String(error.message || error);
+        }
+        function isTyping() {
+          var el = document.activeElement;
+          if (!el || !app.contains(el)) return false;
+          var tag = el.tagName;
+          return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+        }
+        function badge(text, tone, plain) {
+          return '<span class="badge tone-' + esc(tone) + (plain ? ' plain' : '') + '">' + esc(text) + '</span>';
+        }
+        function kvRows(items) {
+          return '<div class="kv">' + items.map(function (item) {
+            var v = item.code ? '<code class="path">' + esc(item.value) + '</code>' : esc(item.value);
+            if (item.tone) v = '<span class="tone-' + esc(item.tone) + ' text-tone">' + v + '</span>';
+            return '<div class="k">' + esc(item.label) + '</div><div class="v">' + (v === '' ? '—' : v) + '</div>';
+          }).join('') + '</div>';
+        }
+        function statCard(opts) {
+          var valueHtml = opts.valueHtml !== undefined ? opts.valueHtml : esc(fmtNum(opts.value));
+          var sizeClass = opts.size ? ' ' + opts.size : '';
+          var compact = opts.compact ? ' compact' : '';
+          var statusHtml = opts.statusHtml || '';
+          return '<div class="stat-card tone-' + esc(opts.tone || 'neutral') + compact + '">' +
+            '<div class="stat-title">' + esc(opts.title) + '</div>' +
+            '<div class="stat-value-wrap"><div class="stat-value' + sizeClass + '">' + valueHtml + '</div></div>' +
+            '<div class="stat-status">' + statusHtml + '</div>' +
+            '</div>';
+        }
+        function card(id, title, desc, bodyHtml, opts) {
+          opts = opts || {};
+          var open = state.cardOpen[id] !== false;
+          return '<section class="card' + (open ? '' : ' collapsed') + '" data-card="' + esc(id) + '">' +
+            '<button type="button" class="card-head" data-card-toggle="' + esc(id) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+            CHEV +
+            '<span style="min-width:0">' +
+            '<div class="card-title">' + esc(title) + '</div>' +
+            (desc ? '<div class="card-desc">' + esc(desc) + '</div>' : '') +
+            '</span></button>' +
+            '<div class="card-body">' + bodyHtml + '</div>' +
+            '</section>';
+        }
+        function emptyBlock(title, desc) {
+          return '<div class="empty"><div class="e-title">' + esc(title) + '</div><div class="e-desc">' + esc(desc) + '</div></div>';
+        }
+        function callout(tone, title, bodyHtml) {
+          return '<div class="callout tone-' + esc(tone) + '">' +
+            (title ? '<div class="ct-title">' + esc(title) + '</div>' : '') +
+            bodyHtml + '</div>';
+        }
+
+        async function refreshList(preferredRun, silent) {
+          if (loadInFlight) {
+            if (preferredRun) pendingSelectedRunId = preferredRun;
+            pendingRefresh = true;
+            return;
+          }
+          loadInFlight = true;
+          var requestedRun = pendingSelectedRunId || preferredRun;
+          pendingSelectedRunId = null;
+          if (!silent) {
+            state.refreshing = true;
+            render();
+          }
+          try {
+            var res = await orca.plugin.request('runs.list', {});
+            var nextProjectPath = res.projectPath || null;
+            var projectChanged = state.projectPath !== nextProjectPath;
+            state.projectPath = nextProjectPath;
+            state.workspaceId = res.workspaceId || null;
+            state.projectKey = res.projectKey || null;
+            state.submission = res.submission || null;
+            state.projectName = res.projectName || (nextProjectPath ? nextProjectPath.split(/[\\/]/).filter(Boolean).pop() : null);
+            state.runs = Array.isArray(res.runs) ? res.runs : [];
+            state.problems = Array.isArray(res.problems) ? res.problems : [];
+            state.agentCards = Array.isArray(res.agentCards) ? res.agentCards : [];
+            if (projectChanged) {
+              state.error = null;
+              state.notice = null;
+              state.detail = null;
+              state.modelCatalog = null;
+              state.installedAgents = [];
+              state.installedAgentsLoaded = false;
+              state.installedAgentsError = null;
+            }
+            var current = requestedRun || state.selectedRunId;
+            var match = null;
+            if (current) {
+              for (var i = 0; i < state.runs.length; i++) {
+                if (state.runs[i].run_id === current) { match = current; break; }
+              }
+            }
+            var next = match || (state.runs.length ? state.runs[0].run_id : null);
+            state.selectedRunId = next;
+            if (next) safeSet('scientistTwo.selectedRunId', next);
+            var readyProblems = state.problems.filter(function (p) { return p.ready !== false; });
+            var problemExists = false;
+            for (var j = 0; j < readyProblems.length; j++) {
+              if (readyProblems[j].path === state.problemPath) { problemExists = true; break; }
+            }
+            if (projectChanged || !state.problemPath || !problemExists) {
+              state.problemPath = readyProblems.length ? readyProblems[0].path : '';
+            }
+            if (next) {
+              state.detail = await orca.plugin.request('run.detail', { runId: next });
+            } else {
+              state.detail = null;
+            }
+          } catch (e) {
+            if (!silent) state.error = '读取研究列表失败：' + errText(e);
+          } finally {
+            loadInFlight = false;
+            state.refreshing = false;
+            state.loaded = true;
+            state.lastUpdated = fmtTime(new Date());
+            if (draftProblemsList().length) {
+              setTimeout(function () { void ensureProblemModels(false); }, 0);
+            }
+            if ((!state.modelCatalog || state.modelCatalog.error) && !modelCatalogLoad) {
+              setTimeout(function () { void ensureModelCatalog(false); }, 0);
+            }
+            if (!state.installedAgentsLoaded && !installedAgentsLoad) {
+              setTimeout(function () { void ensureInstalledAgents(false); }, 0);
+            }
+            if (!(silent && isTyping())) render();
+            if (pendingRefresh) {
+              pendingRefresh = false;
+              setTimeout(function () { void refreshList(pendingSelectedRunId || undefined, true); }, 0);
+            }
+          }
+        }
+
+        async function refreshDetail(runId) {
+          try {
+            var d = await orca.plugin.request('run.detail', { runId: runId });
+            if (state.selectedRunId === runId) {
+              state.detail = d;
+              if (!isTyping()) render();
+            }
+          } catch (e) {
+            state.error = '读取运行详情失败：' + errText(e);
+            render();
+          }
+        }
+
+        async function selectRun(runId) {
+          if (!runId || runId === state.selectedRunId) return;
+          state.selectedRunId = runId;
+          safeSet('scientistTwo.selectedRunId', runId);
+          state.detail = null;
+          state.error = null;
+          state.notice = null;
+          render();
+          await refreshDetail(runId);
+        }
+
+        async function doControl(action, extra, successMessage) {
+          if (!state.detail) return;
+          state.busy = action;
+          state.error = null;
+          state.notice = null;
+          render();
+          var payload = Object.assign({ runId: state.detail.run.run_id, action: action }, extra || {});
+          Object.keys(payload).forEach(function (k) { if (payload[k] === undefined || payload[k] === '') delete payload[k]; });
+          try {
+            var res = await orca.plugin.request('run.control', payload);
+            if (!res.ok) {
+              state.error = res.message || '操作失败';
+            } else {
+              state.notice = successMessage || res.message || '操作成功';
+              if (res.detail) state.detail = res.detail;
+              if (action === 'approve' || action === 'resume') {
+                // A gate/pause stops the CLI process; relaunch the engine so the
+                // run actually continues after the control action.
+                var eng = await orca.plugin.request('run.engine', {
+                  runId: state.detail.run.run_id,
+                  projectPath: state.projectPath || undefined,
+                  workspaceId: state.workspaceId || undefined
+                });
+                if (eng.started) state.notice = state.notice + '；' + eng.message;
+                else state.error = eng.message || '无法自动启动终端继续运行';
+              }
+              await refreshList(state.selectedRunId, true);
+            }
+          } catch (e) {
+            state.error = errText(e);
+          } finally {
+            state.busy = null;
+            render();
+          }
+        }
+
+        async function reassignRoles(roles, agentName, model, effort) {
+          if (!roles || !roles.length) return;
+          if (!state.detail || !state.detail.run) return;
+          var cleanRoles = roles.filter(Boolean);
+          if (!cleanRoles.length) return;
+          var effortLabel = model && effort ? catalogEffortLabel(agentName, model, effort) : '';
+          var targetLabel = model
+            ? catalogModelLabel(agentName, model) + (effortLabel ? ' · ' + effortLabel : '') + '（' + capitalizeWords(agentName) + '）'
+            : capitalizeWords(agentName);
+          state.busy = 'reassign';
+          state.error = null;
+          state.notice = null;
+          state.selectedRoles = {};
+          state.roleAnchor = null;
+          render();
+          try {
+            var payload = { runId: state.detail.run.run_id, action: 'reassign', agent: agentName };
+            if (cleanRoles.length === 1) payload.role = cleanRoles[0];
+            else payload.roles = cleanRoles;
+            if (model) {
+              payload.model = model;
+              if (effort) payload.effort = effort;
+            } else payload.clearModel = true;
+            var res = await orca.plugin.request('run.control', payload);
+            if (!res || !res.ok) {
+              state.error = (res && res.message) || '改派失败';
+            } else {
+              state.notice = cleanRoles.length === 1
+                ? ('已将 ' + formatRole(cleanRoles[0]) + ' 改派到 ' + targetLabel)
+                : ('已将 ' + cleanRoles.length + ' 个角色改派到 ' + targetLabel);
+              if (res.detail) state.detail = res.detail;
+              await refreshList(state.selectedRunId, true);
+            }
+          } catch (e) { state.error = errText(e); }
+          finally { state.busy = null; render(); }
+        }
+        async function reassignRoleModel(role, agentName, model, effort) {
+          await reassignRoles([role], agentName, model, effort);
+        }
+        async function reassignRoleAgent(role, agentName) {
+          await reassignRoles([role], agentName, '', '');
+        }
+
+        function installedAgentList() {
+          // Orca's `agent installed` result is authoritative (installed + enabled).
+          return state.installedAgentsLoaded && Array.isArray(state.installedAgents) ? state.installedAgents : [];
+        }
+
+        function ensureInstalledAgents(force) {
+          if (!force && state.installedAgentsLoaded) return Promise.resolve(state.installedAgents);
+          if (!force && installedAgentsLoad) return installedAgentsLoad;
+          var agentPayload = {};
+          if (state.projectPath) agentPayload.projectPath = state.projectPath;
+          if (force) agentPayload.refresh = true;
+          var request = orca.plugin.request('agents.installed', agentPayload).then(function (res) {
+            if (res && res.ok === false) {
+              state.installedAgents = [];
+              state.installedAgentsLoaded = false;
+              state.installedAgentsError = res.message || '无法读取 Agent 列表';
+            } else {
+              state.installedAgents = res && Array.isArray(res.agents) ? res.agents : [];
+              state.installedAgentsLoaded = true;
+              state.installedAgentsError = null;
+            }
+          }).catch(function (e) {
+            state.installedAgents = [];
+            state.installedAgentsLoaded = false;
+            state.installedAgentsError = errText(e);
+          });
+          installedAgentsLoad = request;
+          var clear = function () { if (installedAgentsLoad === request) installedAgentsLoad = null; };
+          request.then(function () { clear(); render(); }, function () { clear(); render(); });
+          return request;
+        }
+
+        function currentAgentCards() {
+          if (Array.isArray(state.agentCards) && state.agentCards.length) return state.agentCards.map(function (c) { return Object.assign({}, c); });
+          return installedAgentList().map(function (item) {
+            return { id: 'base:' + item.id, agent: item.id, model: '' };
+          });
+        }
+
+        function buildAgentPickerOptions(selectedAgent) {
+          var agents = installedAgentList();
+          var html = agents.map(function (item) {
+            var label = (item.name || item.id) + (item.default ? '（Orca 默认）' : '');
+            return '<option value="' + esc(item.id) + '"' + (item.id === selectedAgent ? ' selected' : '') + '>' + esc(label) + '</option>';
+          }).join('');
+          return html || '<option value="">暂无可用 Agent</option>';
+        }
+
+        function buildCardModelOptions(agentName, currentModel) {
+          var entry = catalogEntry(agentName);
+          var models = entry && Array.isArray(entry.models) ? entry.models.slice() : [];
+          var html = '<option value=""' + (!currentModel ? ' selected' : '') + '>Agent 默认模型</option>';
+          if (currentModel && !models.some(function (m) { return (m.id || '') === currentModel; })) {
+            html += '<option value="' + esc(currentModel) + '" selected>' + esc(currentModel + '（当前）') + '</option>';
+          }
+          models.forEach(function (m) {
+            var id = m && m.id ? m.id : '';
+            if (!id) return;
+            var label = (m.label || id) + (m.isDefault ? '（默认）' : '');
+            html += '<option value="' + esc(id) + '"' + (id === currentModel ? ' selected' : '') + '>' + esc(label) + '</option>';
+          });
+          if (models.length === 0) {
+            html += '<option value="" disabled>该 Agent 未提供模型列表</option>';
+          }
+          return html;
+        }
+
+        async function addProjectAgentCard() {
+          if (state.busy) return;
+          var selectEl = document.querySelector('[data-field="newAgentChoice"]');
+          var agentId = selectEl ? selectEl.value : state.newAgentChoice;
+          if (!agentId) { state.error = '请选择要添加的 Agent'; render(); return; }
+          var cards = currentAgentCards();
+          var id = 'card:' + Date.now().toString(36) + ':' + Math.random().toString(36).slice(2, 7);
+          cards.push({ id: id, agent: agentId, model: '' });
+          state.busy = 'add-agent';
+          state.error = null;
+          state.notice = null;
+          render();
+          try {
+            var addPayload = { cards: cards };
+            if (state.projectKey) addPayload.projectKey = state.projectKey;
+            if (state.projectPath) addPayload.projectPath = state.projectPath;
+            var res = await orca.plugin.request('projects.agentCards.set', addPayload);
+            if (!res.ok) state.error = res.message || '添加 Agent 卡片失败';
+            else {
+              state.agentCards = Array.isArray(res.cards) ? res.cards : cards;
+              state.addingAgent = false;
+              state.newAgentChoice = '';
+              state.notice = '已添加 Agent 卡片：' + capitalizeWords(agentId);
+            }
+          } catch (e) { state.error = errText(e); }
+          finally { state.busy = null; render(); }
+        }
+
+        function applyRunRoleModel(runId, role, agentName, model, effort) {
+          var payload = { runId: runId, action: 'reassign', role: role, agent: agentName };
+          if (model) {
+            payload.model = model;
+            if (effort) payload.effort = effort;
+          } else payload.clearModel = true;
+          return orca.plugin.request('run.control', payload);
+        }
+
+        async function saveProjectCardSettings() {
+          if (state.busy) return;
+          var cards = currentAgentCards();
+          var card = null;
+          for (var i = 0; i < cards.length; i++) { if (cards[i].id === state.cardSettingsId) { card = cards[i]; break; } }
+          if (!card) { state.cardSettingsId = null; render(); return; }
+          var selectEl = document.querySelector('[data-field="cardSettingsModel"]');
+          var newModel = selectEl ? selectEl.value : state.cardSettingsModel;
+          newModel = newModel || '';
+          var newEffort = newModel ? effectiveCardEffort(card.agent, newModel, state.cardSettingsEffort) : '';
+          var oldModel = card.model || '';
+          var oldEffort = card.effort || '';
+          var changed = newModel !== oldModel || newEffort !== oldEffort;
+          var runId = state.detail && state.detail.run ? state.detail.run.run_id : null;
+          var zonesBefore = buildReassignZones((state.detail && state.detail.run && state.detail.run.agents) || {}, cards);
+          var zoneBefore = null;
+          for (var zi = 0; zi < zonesBefore.length; zi++) { if (zonesBefore[zi].cardId === card.id) { zoneBefore = zonesBefore[zi]; break; } }
+          var rolesInCard = zoneBefore ? zoneBefore.roles.slice() : [];
+          var updatedCards = cards.map(function (c) {
+            if (c.id !== card.id) return c;
+            var next = Object.assign({}, c, { model: newModel });
+            if (newModel && newEffort) next.effort = newEffort; else delete next.effort;
+            return next;
+          });
+          state.busy = 'card-settings';
+          state.error = null;
+          state.notice = null;
+          render();
+          try {
+            // Roles in this card are the source of truth for reassign zones. Update
+            // them first so the card's model/effort changes in place and no stale
+            // assignment produces a ghost implicit card.
+            var appliedRoles = [];
+            if (runId && changed && rolesInCard.length) {
+              var controlError = null;
+              for (var ri = 0; ri < rolesInCard.length; ri++) {
+                var upd = await applyRunRoleModel(runId, rolesInCard[ri], card.agent, newModel, newEffort);
+                if (!upd || !upd.ok) {
+                  controlError = (upd && upd.message) || '未知错误';
+                  break;
+                }
+                appliedRoles.push(rolesInCard[ri]);
+              }
+              if (controlError) {
+                for (var ai = 0; ai < appliedRoles.length; ai++) {
+                  try { await applyRunRoleModel(runId, appliedRoles[ai], card.agent, oldModel, oldEffort); } catch (e) {}
+                }
+                state.error = '更新角色模型失败，未保存卡片设置：' + controlError;
+                await refreshList(state.selectedRunId, true);
+                return;
+              }
+            }
+            var savePayload = { cards: updatedCards };
+            if (state.projectKey) savePayload.projectKey = state.projectKey;
+            if (state.projectPath) savePayload.projectPath = state.projectPath;
+            var res = await orca.plugin.request('projects.agentCards.set', savePayload);
+            if (!res || !res.ok) {
+              for (var bi = 0; bi < appliedRoles.length; bi++) {
+                try { await applyRunRoleModel(runId, appliedRoles[bi], card.agent, oldModel, oldEffort); } catch (e) {}
+              }
+              if (appliedRoles.length) await refreshList(state.selectedRunId, true);
+              state.error = (res && res.message) || '保存卡片设置失败';
+            } else {
+              state.agentCards = Array.isArray(res.cards) ? res.cards : updatedCards;
+              if (appliedRoles.length) await refreshList(state.selectedRunId, true);
+              state.cardSettingsId = null;
+              state.cardSettingsModel = '';
+              state.cardSettingsEffort = '';
+              var effortText = newEffort ? ' · ' + catalogEffortLabel(card.agent, newModel, newEffort) : '';
+              state.notice = '已设置 ' + capitalizeWords(card.agent) + ' 卡片模型：' + (newModel ? catalogModelLabel(card.agent, newModel) + effortText : 'Agent 默认模型');
+            }
+          } catch (e) { state.error = errText(e); }
+          finally { state.busy = null; render(); }
+        }
+
+        async function startEngine() {
+          if (!state.detail) return;
+          state.busy = 'engine';
+          state.error = null;
+          state.notice = null;
+          render();
+          try {
+            var res = await orca.plugin.request('run.engine', { runId: state.detail.run.run_id });
+            if (res.started) state.notice = res.message;
+            else state.error = res.message;
+          } catch (e) {
+            state.error = errText(e);
+          } finally {
+            state.busy = null;
+            render();
+          }
+        }
+
+        async function startRun() {
+          if (state.busy) return;
+          if (!state.projectPath) {
+            state.error = '未检测到 Orca 工作区';
+            render();
+            return;
+          }
+          if (!state.problemPath) {
+            state.error = '该项目没有可用的 problem.json';
+            render();
+            return;
+          }
+          state.busy = 'create-run';
+          state.error = null;
+          state.notice = null;
+          render();
+          try {
+            var payload = { problemPath: state.problemPath, adapter: state.adapter };
+            if (state.projectPath) payload.projectPath = state.projectPath;
+            if (String(state.runIdInput || '').trim()) payload.runId = String(state.runIdInput).trim();
+            var res = await orca.plugin.request('run.create', payload);
+            if (!res.ok) {
+              state.error = res.message || '创建研究运行失败';
+            } else {
+              state.notice = res.message || '已创建研究运行';
+              var newId = res.detail && res.detail.run ? res.detail.run.run_id : null;
+              state.runIdInput = '';
+              if (state.startAfterCreate && newId) {
+                var eng = await orca.plugin.request('run.engine', {
+                  runId: newId,
+                  projectPath: state.projectPath || undefined,
+                  workspaceId: state.workspaceId || undefined
+                });
+                if (eng.started) state.notice = state.notice + '；' + eng.message;
+                else state.error = eng.message || '无法启动终端';
+              }
+              await refreshList(newId || undefined, true);
+            }
+          } catch (e) {
+            state.error = errText(e);
+          } finally {
+            state.busy = null;
+            render();
+          }
+        }
+
+        function readyProblemsList() {
+          return (Array.isArray(state.problems) ? state.problems : []).filter(function (p) { return p.ready !== false; });
+        }
+
+        function draftProblemsList() {
+          return (Array.isArray(state.problems) ? state.problems : []).filter(function (p) { return p.ready === false; });
+        }
+
+        function ensureProblemModels(force) {
+          var agent = state.problemAgent || 'claude';
+          if (!force && state.problemModels && state.problemModels.loaded && state.problemModels.agent === agent) return Promise.resolve();
+          if (!force && problemModelsLoad && problemModelsAgent === agent) return problemModelsLoad;
+          problemModelsAgent = agent;
+          state.problemModels = { agent: agent, loading: true, loaded: false, models: [], defaultModel: '', defaultEffort: '', error: null };
+          if (!isTyping()) render();
+          var problemModelPayload = { agent: agent };
+          if (state.projectPath) problemModelPayload.projectPath = state.projectPath;
+          var request = orca.plugin.request('problems.agentModels', problemModelPayload).then(function (res) {
+            if ((state.problemAgent || 'claude') !== agent) return;
+            var models = res && Array.isArray(res.models) ? res.models : [];
+            var defaultModel = res && res.defaultModel ? res.defaultModel : '';
+            if (!defaultModel) {
+              var def = null;
+              for (var i = 0; i < models.length; i++) { if (models[i].isDefault) { def = models[i]; break; } }
+              defaultModel = def ? def.id : (models.length ? models[0].id : '');
+            }
+            state.problemModels = {
+              agent: agent,
+              loading: false,
+              loaded: true,
+              models: models,
+              defaultModel: defaultModel,
+              defaultEffort: res && res.defaultEffort ? res.defaultEffort : '',
+              error: res && res.ok === false ? (res.message || '无法读取模型列表') : null
+            };
+            var chosen = null;
+            for (var j = 0; j < models.length; j++) { if (models[j].id === state.problemModel) { chosen = models[j]; break; } }
+            if (!chosen) {
+              state.problemModel = '';
+              safeSet('scientistTwo.problemModel', '');
+            }
+            if (chosen) {
+              var efforts = Array.isArray(chosen.efforts) ? chosen.efforts : [];
+              var validEffort = false;
+              for (var k = 0; k < efforts.length; k++) { if (efforts[k].value === state.problemEffort) { validEffort = true; break; } }
+              if (!validEffort) {
+                state.problemEffort = chosen.defaultEffort || (efforts.length ? efforts[0].value : '');
+                safeSet('scientistTwo.problemEffort', state.problemEffort);
+              }
+            } else {
+              state.problemEffort = '';
+              safeSet('scientistTwo.problemEffort', '');
+            }
+            render();
+          }).catch(function (e) {
+            if ((state.problemAgent || 'claude') !== agent) return;
+            state.problemModels = { agent: agent, loading: false, loaded: true, models: [], defaultModel: '', defaultEffort: '', error: errText(e) };
+            render();
+          });
+          problemModelsLoad = request;
+          var clear = function () { if (problemModelsLoad === request) { problemModelsLoad = null; problemModelsAgent = null; } };
+          request.then(clear, clear);
+          return request;
+        }
+
+        async function createEmptyProblem() {
+          if (state.busy) return;
+          state.busy = 'create-problem';
+          state.error = null;
+          state.notice = null;
+          render();
+          try {
+            var res = await orca.plugin.request('problems.create', { mode: 'empty' });
+            if (!res.ok) {
+              state.error = res.message || '创建空问题包失败';
+            } else {
+              state.notice = res.message || '已创建空问题包并初始化工作区';
+              if (res.problems) state.problems = res.problems;
+              state.problemPath = '';
+              await refreshList(undefined, true);
+            }
+          } catch (e) {
+            state.error = errText(e);
+          } finally {
+            state.busy = null;
+            render();
+          }
+        }
+
+        async function launchProblemAgent() {
+          if (state.busy) return;
+          var drafts = draftProblemsList();
+          var draft = drafts.length ? drafts[0] : null;
+          if (!draft) {
+            state.error = '未找到待完善的问题包';
+            render();
+            return;
+          }
+          state.busy = 'launch-agent';
+          state.error = null;
+          state.notice = null;
+          render();
+          try {
+            var launchPayload = {
+              agent: state.problemAgent || 'claude',
+              problemPath: draft.path,
+              projectPath: state.projectPath || undefined
+            };
+            if (state.problemModel) launchPayload.model = state.problemModel;
+            if (state.problemModel && state.problemEffort) launchPayload.effort = state.problemEffort;
+            var res = await orca.plugin.request('problems.launchAgent', launchPayload);
+            if (!res.started) {
+              state.error = (res.message || '无法启动 Agent') + '；你也可以直接在 Orca 中打开新对话，让它补全 ' + draft.relative + '。';
+            } else {
+              state.notice = res.message || '已按 Orca 的 Chat | CLI 设置打开新对话并自动发送引导提示词；Agent 会主动向你提问，请直接回答它的问题。';
+            }
+          } catch (e) {
+            state.error = errText(e);
+          } finally {
+            state.busy = null;
+            render();
+          }
+        }
+
+        async function seedExampleProblem() {
+          if (state.busy) return;
+          state.busy = 'seed-problem';
+          state.error = null;
+          state.notice = null;
+          render();
+          try {
+            var res = await orca.plugin.request('problems.create', { mode: 'example' });
+            if (!res.ok) {
+              state.error = res.message || '复制示例问题包失败';
+            } else {
+              state.notice = res.message || '已复制示例问题包并初始化工作区';
+              if (res.problems) state.problems = res.problems;
+              if (res.problem && res.problem.path) state.problemPath = res.problem.path;
+              await refreshList(undefined, true);
+            }
+          } catch (e) {
+            state.error = errText(e);
+          } finally {
+            state.busy = null;
+            render();
+          }
+        }
+
+        function renderWorkspaceGuideCard() {
+          var busy = Boolean(state.busy);
+          var body = '<div class="stack">' +
+            '<div class="callout tone-accent">' +
+              '<div class="ct-title">项目尚未初始化科研工作区</div>' +
+              '<div class="small">研究运行需要问题包：项目根目录下的 <code class="path">problem.json</code> 与 <code class="path">problem.md</code>。先创建一个空问题包并初始化工作区（生成 <code class="path">problem.json</code>、<code class="path">problem.md</code>，以及 <code class="path">scientist_two/</code> 引擎与 <code class="path">prompts/</code> 提示词），然后与 Agent 对话，由 Agent 根据你的想法帮你填写问题包。</div>' +
+            '</div>' +
+            '<div class="row">' +
+              '<button type="button" class="btn primary" data-action="create-empty-problem"' + (busy ? ' disabled' : '') + '>' + (state.busy === 'create-problem' ? '正在创建空问题包…' : '创建空问题包并初始化工作区') + '</button>' +
+              '<button type="button" class="btn" data-action="seed-example-problem"' + (busy ? ' disabled' : '') + '>' + (state.busy === 'seed-problem' ? '正在复制…' : '复制内置示例问题包') + '</button>' +
+            '</div>' +
+            '<span class="small muted">空问题包只包含模板与 Agent 填写指引（title 与 research_question 留空），随后由 Agent 在对话中补全；也可以直接复制内置 Bandits (FVTG-CP) 示例问题包快速体验。</span>' +
+          '</div>';
+          return card('workspace-init', '创建问题包（初始化工作区）', '研究运行需要问题包。创建一个空问题包并初始化工作区，再与 Agent 对话让 Agent 帮你填写。', body);
+        }
+
+        function renderDraftProblemCard(problem) {
+          var busy = Boolean(state.busy);
+          var currentAgent = AGENT_OPTIONS.indexOf(state.problemAgent) >= 0 ? state.problemAgent : 'claude';
+          var agentOptions = AGENT_OPTIONS.map(function (agentName) {
+            return '<option value="' + esc(agentName) + '"' + (agentName === currentAgent ? ' selected' : '') + '>' + esc(capitalizeWords(agentName)) + '</option>';
+          }).join('');
+          var catalog = state.problemModels && state.problemModels.agent === currentAgent ? state.problemModels : null;
+          var models = catalog && Array.isArray(catalog.models) ? catalog.models : [];
+          var currentModel = '';
+          var chosenModel = null;
+          for (var mi = 0; mi < models.length; mi++) {
+            if (models[mi].id === state.problemModel) {
+              currentModel = state.problemModel;
+              chosenModel = models[mi];
+              break;
+            }
+          }
+          var modelOptions = '<option value="">跟随 Orca 默认</option>' + models.map(function (m) {
+            var label = (m.label || m.id) + (m.isDefault ? '（Orca 默认）' : '');
+            return '<option value="' + esc(m.id) + '"' + (m.id === currentModel ? ' selected' : '') + '>' + esc(label) + '</option>';
+          }).join('');
+          var modelDisabled = Boolean(catalog && catalog.loading);
+          var efforts = chosenModel && Array.isArray(chosenModel.efforts) ? chosenModel.efforts : [];
+          var effortOptions = '';
+          var effortDisabled = true;
+          var currentEffort = '';
+          if (!chosenModel) {
+            effortOptions = '<option value="">跟随模型默认</option>';
+          } else if (!efforts.length) {
+            effortOptions = '<option value="">该模型没有可选思考深度</option>';
+          } else {
+            effortDisabled = false;
+            for (var ei = 0; ei < efforts.length; ei++) {
+              if (efforts[ei].value === state.problemEffort) { currentEffort = state.problemEffort; break; }
+            }
+            if (!currentEffort) {
+              var modelDefault = chosenModel.defaultEffort || '';
+              var hasDefault = false;
+              for (var di = 0; di < efforts.length; di++) { if (efforts[di].value === modelDefault) { hasDefault = true; break; } }
+              currentEffort = hasDefault ? modelDefault : efforts[0].value;
+            }
+            effortOptions = efforts.map(function (e) {
+              return '<option value="' + esc(e.value) + '"' + (e.value === currentEffort ? ' selected' : '') + '>' + esc(e.label || e.value) + '</option>';
+            }).join('');
+          }
+          if (catalog && catalog.loading) effortOptions = '<option value="">正在读取模型…</option>';
+          var modelHint = '';
+          if (catalog && catalog.loading) modelHint = '正在读取该 Agent 的模型列表…';
+          else if (catalog && catalog.error) modelHint = '无法读取模型列表，将跟随 Orca 默认：' + catalog.error;
+          else if (catalog && catalog.loaded && !models.length) modelHint = '该 Agent 暂未提供模型列表，将跟随 Orca 默认。';
+          else if (!chosenModel) modelHint = '不指定模型与思考深度时，完全跟随 Orca 默认设置。';
+          else modelHint = '模型与思考深度会通过 orca agent launch 的 --model / --effort 传入。';
+          var rel = problem && problem.relative ? problem.relative : 'problem.json';
+          var body = '<div class="stack">' +
+            '<div class="callout tone-accent">' +
+              '<div class="ct-title">空问题包已创建，等待 Agent 补全</div>' +
+              '<div class="small">问题包位置：<code class="path">' + esc(rel) + '</code>。请与 Agent 对话，让它先阅读同目录下 <code class="path">problem.md</code> 中的“Agent 填写指引”，再通过提问补全 <code class="path">problem.json</code>（至少填写非空的 title 与 research_question）。补全后本卡片会自动变为“开始研究运行”。</div>' +
+            '</div>' +
+            '<div class="grid-2">' +
+              '<label class="field"><span>选择用于填写问题包的 Agent</span><select data-field="problemAgent">' + agentOptions + '</select></label>' +
+              '<label class="field"><span>模型</span><select data-field="problemModel"' + (modelDisabled ? ' disabled' : '') + '>' + modelOptions + '</select></label>' +
+              '<label class="field"><span>思考深度</span><select data-field="problemEffort"' + (effortDisabled ? ' disabled' : '') + '>' + effortOptions + '</select></label>' +
+            '</div>' +
+            (modelHint ? '<span class="small muted">' + esc(modelHint) + '</span>' : '') +
+            '<div class="row">' +
+              '<button type="button" class="btn primary" data-action="launch-problem-agent"' + (busy ? ' disabled' : '') + '>' + (state.busy === 'launch-agent' ? '正在启动 Agent…' : '启动 Agent 对话填写问题包') + '</button>' +
+            '</div>' +
+            '<span class="small muted">点击后会按你在 Orca 中的 Chat | CLI 设置（聊天窗口或终端）打开所选 Agent，并自动发送预设的引导提示词；Agent 会主动向你提问，你只需回答它的问题即可。也可以自行打开 Orca 的 Agent 对话，让它读取并补全该问题包。</span>' +
+          '</div>';
+          return card('workspace-init', '完善问题包（与 Agent 对话）', '空问题包已创建。点击下方按钮，Agent 会主动向你提问并帮你补全问题包；完善后即可开始研究运行。', body);
+        }
+
+        function renderPanelSettingsCard() {
+          var body = '<div class="stack">' +
+            '<label class="checkbox-row"><input type="checkbox" data-field="showSubmission"' + (state.showSubmission ? ' checked' : '') + ' /> 在侧边栏主页面显示“投稿进度跟踪”卡片</label>' +
+            '<span class="small muted">关闭后侧边栏主页面不再显示投稿进度跟踪；可随时回到设置页重新开启，Dashboard 的投稿汇总统计不受影响。</span>' +
+            '</div>';
+          return card('panel-settings', '面板显示', '选择侧边栏主页面显示的内容卡片。', body);
+        }
+
+        function renderStartRunCard() {
+          var problems = readyProblemsList();
+          var problemOptions = problems.length
+            ? problems.map(function (p) {
+              return '<option value="' + esc(p.path) + '"' + (p.path === state.problemPath ? ' selected' : '') + '>' +
+                esc(p.title + '（' + p.relative + '）') + '</option>';
+            }).join('')
+            : '<option value="">未找到 problem.json</option>';
+          var adapterOptions = ADAPTER_OPTIONS.map(function (a) {
+            return '<option value="' + esc(a.value) + '"' + (a.value === state.adapter ? ' selected' : '') + '>' + esc(a.label) + '</option>';
+          }).join('');
+          var disabled = !problems.length || !state.projectPath || Boolean(state.busy);
+          var body = '<div class="stack">' +
+            '<label class="field"><span>问题包</span><select data-field="problem"' + (problems.length ? '' : ' disabled') + '>' + problemOptions + '</select></label>' +
+            '<div class="grid-2">' +
+            '<label class="field"><span>执行适配器</span><select data-field="adapter">' + adapterOptions + '</select></label>' +
+            '<label class="field"><span>运行 ID（可选）</span><input type="text" data-field="runId" value="' + esc(state.runIdInput) + '" placeholder="留空自动生成" /></label>' +
+            '</div>' +
+            '<label class="checkbox-row"><input type="checkbox" data-field="startAfterCreate"' + (state.startAfterCreate ? ' checked' : '') + ' /> 创建后在 Orca 终端启动运行</label>' +
+            '<div class="row"><button type="button" class="btn primary" data-action="create"' + (disabled ? ' disabled' : '') + '>' +
+            (state.busy === 'create-run' ? '正在创建…' : '开始研究运行') + '</button>' +
+            '<span class="small muted">使用 orca 适配器时，每个角色任务会启动选定的 Orca 代理；编码任务自动使用隔离 worktree。</span></div>' +
+            '</div>';
+          return card('start-run', '开始研究运行', '在当前项目中基于问题包创建新的研究运行。', body);
+        }
+
+        async function saveSubmission(patch, successMessage) {
+          if (!state.projectKey || state.busy) return;
+          state.busy = 'submission';
+          state.error = null;
+          state.notice = null;
+          render();
+          try {
+            var payload = Object.assign({ projectKey: state.projectKey }, patch);
+            var res = await orca.plugin.request('submissions.set', payload);
+            if (!res.ok) {
+              state.error = res.message || '保存投稿进度失败';
+            } else {
+              state.submission = res.submission || null;
+              if (successMessage) state.notice = successMessage;
+            }
+          } catch (e) {
+            state.error = errText(e);
+          } finally {
+            state.busy = null;
+            render();
+          }
+        }
+
+        function renderSubmissionTrackerCard() {
+          var sub = state.submission || null;
+          var stage = sub && sub.stage ? sub.stage : '';
+          var rejected = stage === 'rejected';
+          var stageIndex = -1;
+          for (var i = 0; i < SUBMISSION_STAGES.length; i++) {
+            if (SUBMISSION_STAGES[i].id === stage) { stageIndex = i; break; }
+          }
+          var stageLabel = sub && stage ? (SUBMISSION_STAGE_LABELS[stage] || stage) : '未开始';
+          var stageTone = sub && stage ? (SUBMISSION_STAGE_TONES[stage] || 'neutral') : 'neutral';
+          var disabledAttr = state.busy ? ' disabled' : '';
+          var stepsHtml = SUBMISSION_STAGES.map(function (s, idx) {
+            var cls = 'step';
+            var dot = String(idx + 1);
+            if (!rejected) {
+              if (idx < stageIndex) { cls += ' done'; dot = '✓'; }
+              else if (idx === stageIndex) { cls += ' current'; }
+            }
+            return '<button type="button" class="' + cls + '" data-sub-stage="' + esc(state.projectKey || '') + '" data-sub-stage-value="' + esc(s.id) + '" title="设为“' + esc(s.label) + '”"' + disabledAttr + '>' +
+              '<span class="step-dot">' + dot + '</span><span class="step-label">' + esc(s.label) + '</span></button>';
+          }).join('');
+          var updatedText = sub && sub.updated_at
+            ? ('最近更新：' + esc(String(sub.updated_at).replace('T', ' ').slice(0, 16).replace('Z', '')))
+            : '点击阶段即可开始跟踪本项目的投稿进度';
+          var actionBtn = rejected
+            ? '<button type="button" class="btn" data-action="sub-restart"' + disabledAttr + '>重新开始投稿</button>'
+            : '<button type="button" class="btn danger" data-action="sub-reject"' + disabledAttr + '>标记为被拒</button>';
+          var clearBtn = sub
+            ? '<button type="button" class="btn ghost" data-action="sub-clear"' + disabledAttr + '>清除记录</button>'
+            : '';
+          var body = '<div class="stack">' +
+            '<div class="sub-actions"><div class="row">' + badge(stageLabel, stageTone) + '<span class="small muted">' + updatedText + '</span></div>' +
+            '<div class="row">' + clearBtn + actionBtn + '</div></div>' +
+            '<div class="stepper" role="group" aria-label="投稿进度">' + stepsHtml + '</div>' +
+            '<div class="sub-fields">' +
+              '<label class="field"><span>投稿目标（期刊 / 会议）</span><input type="text" data-sub-field="venue" data-sub-key="' + esc(state.projectKey || '') + '" value="' + esc(sub ? sub.venue : '') + '" placeholder="例如 NeurIPS / Nature"' + disabledAttr + ' /></label>' +
+              '<label class="field"><span>稿件标题</span><input type="text" data-sub-field="title" data-sub-key="' + esc(state.projectKey || '') + '" value="' + esc(sub ? sub.title : '') + '" placeholder="可选"' + disabledAttr + ' /></label>' +
+              '<label class="field"><span>备注（投稿系统 / 审稿意见 / 重要节点）</span><input type="text" data-sub-field="note" data-sub-key="' + esc(state.projectKey || '') + '" value="' + esc(sub ? sub.note : '') + '" placeholder="可选"' + disabledAttr + ' /></label>' +
+            '</div>' +
+            '</div>';
+          return card('submission-tracker', '投稿进度跟踪', '跟踪本项目的投稿全生命周期（与研究运行进度无关）；点击阶段即可保存，Dashboard 只显示汇总统计。', body);
+        }
+
+        function ensureModelCatalog(force) {
+          if (!force && state.modelCatalog && !state.modelCatalog.loading && !state.modelCatalog.error) return Promise.resolve(state.modelCatalog);
+          if (!force && modelCatalogLoad) return modelCatalogLoad;
+          state.modelCatalog = { agents: [], loading: true, error: null };
+          var modelPayload = {};
+          if (state.projectPath) modelPayload.projectPath = state.projectPath;
+          if (force) modelPayload.refresh = true;
+          var request = orca.plugin.request('agents.modelCatalog', modelPayload).then(function (res) {
+            state.modelCatalog = {
+              agents: res && Array.isArray(res.agents) ? res.agents : [],
+              loading: false,
+              error: res && res.ok === false ? (res.message || '无法读取模型列表') : null
+            };
+          }).catch(function (e) {
+            state.modelCatalog = { agents: [], loading: false, error: errText(e) };
+          });
+          modelCatalogLoad = request;
+          var clear = function () { if (modelCatalogLoad === request) modelCatalogLoad = null; };
+          request.then(function () { clear(); render(); }, function () { clear(); render(); });
+          return request;
+        }
+
+        function catalogAgents() {
+          return state.modelCatalog && Array.isArray(state.modelCatalog.agents) ? state.modelCatalog.agents : [];
+        }
+
+        function catalogEntry(agentName) {
+          var agents = catalogAgents();
+          for (var i = 0; i < agents.length; i++) {
+            if (agents[i] && agents[i].agent === agentName) return agents[i];
+          }
+          return null;
+        }
+
+        function catalogDefaultModel(agentName) {
+          var entry = catalogEntry(agentName);
+          if (!entry) return '';
+          if (entry.defaultModel) return entry.defaultModel;
+          var models = Array.isArray(entry.models) ? entry.models : [];
+          for (var i = 0; i < models.length; i++) { if (models[i].isDefault && models[i].id) return models[i].id; }
+          return models.length && models[0].id ? models[0].id : '';
+        }
+
+        function catalogModelLabel(agentName, modelId) {
+          var entry = catalogEntry(agentName);
+          var models = entry && Array.isArray(entry.models) ? entry.models : [];
+          for (var i = 0; i < models.length; i++) {
+            if ((models[i].id || '') === (modelId || '')) return models[i].label || models[i].id || (capitalizeWords(agentName) + ' 默认');
+          }
+          return modelId || (capitalizeWords(agentName) + ' 默认');
+        }
+
+        function catalogModelEntry(agentName, modelId) {
+          if (!modelId) return null;
+          var entry = catalogEntry(agentName);
+          var models = entry && Array.isArray(entry.models) ? entry.models : [];
+          for (var i = 0; i < models.length; i++) {
+            if ((models[i].id || '') === modelId) return models[i];
+          }
+          return null;
+        }
+
+        function catalogEffortLabel(agentName, modelId, effortValue) {
+          if (!effortValue) return '';
+          var model = catalogModelEntry(agentName, modelId);
+          var efforts = model && Array.isArray(model.efforts) ? model.efforts : [];
+          for (var i = 0; i < efforts.length; i++) {
+            if ((efforts[i].value || '') === effortValue) return efforts[i].label || effortValue;
+          }
+          return effortValue;
+        }
+
+        function effectiveCardEffort(agentName, modelId, effortValue) {
+          if (!modelId) return '';
+          var model = catalogModelEntry(agentName, modelId);
+          var efforts = model && Array.isArray(model.efforts) ? model.efforts : [];
+          if (!efforts.length) return '';
+          if (effortValue && efforts.some(function (e) { return (e.value || '') === effortValue; })) return effortValue;
+          if (model.defaultEffort && efforts.some(function (e) { return (e.value || '') === model.defaultEffort; })) return model.defaultEffort;
+          return efforts[0].value || '';
+        }
+
+        function encodeModelChoice(agentName, modelId) {
+          return encodeURIComponent(String(agentName || '')) + '|' + encodeURIComponent(String(modelId || ''));
+        }
+
+        function decodeModelChoice(raw) {
+          var text = String(raw === undefined || raw === null ? '' : raw);
+          if (text === '__default__') return { clear: true, agent: '', model: '' };
+          var idx = text.indexOf('|');
+          if (idx < 0) return { clear: false, agent: '', model: '' };
+          try {
+            return { clear: false, agent: decodeURIComponent(text.slice(0, idx)), model: decodeURIComponent(text.slice(idx + 1)) };
+          } catch (e) {
+            return { clear: false, agent: '', model: '' };
+          }
+        }
+
+        function buildModelSelectOptions(currentAgent, currentModel, opts) {
+          opts = opts || {};
+          var selectedAgent = currentAgent || '';
+          var selectedModel = currentModel || catalogDefaultModel(selectedAgent);
+          var agents = catalogAgents();
+          var byAgent = {};
+          agents.forEach(function (entry) { if (entry && entry.agent) byAgent[entry.agent] = entry; });
+          var order = AGENT_OPTIONS.filter(function (a) { return Boolean(byAgent[a]); });
+          agents.forEach(function (entry) { if (entry && entry.agent && order.indexOf(entry.agent) < 0) order.push(entry.agent); });
+          if (selectedAgent && order.indexOf(selectedAgent) < 0) order.push(selectedAgent);
+          if (!order.length) order = AGENT_OPTIONS.slice();
+          var html = '';
+          if (opts.includeDefault) {
+            var currentLabel = selectedAgent
+              ? (capitalizeWords(selectedAgent) + ' · ' + catalogModelLabel(selectedAgent, selectedModel))
+              : '—';
+            html += '<option value="__default__"' + (opts.isDefault ? ' selected' : '') + '>跟随问题包默认（当前：' + esc(currentLabel) + '）</option>';
+          }
+          order.forEach(function (agentName) {
+            var entry = byAgent[agentName];
+            var models = entry && Array.isArray(entry.models) ? entry.models.slice() : [];
+            if (!models.length) models = [{ id: '', label: 'Agent 默认', isDefault: true, efforts: [] }];
+            if (selectedAgent === agentName && selectedModel && !models.some(function (m) { return (m.id || '') === selectedModel; })) {
+              models.unshift({ id: selectedModel, label: selectedModel + '（当前）', isDefault: false, efforts: [] });
+            }
+            var inner = models.map(function (m) {
+              var id = m.id || '';
+              var selected = !opts.isDefault && selectedAgent === agentName && (id === (selectedModel || ''));
+              var label = (m.label || id || 'Agent 默认') + (m.isDefault ? '（默认）' : '');
+              return '<option value="' + esc(encodeModelChoice(agentName, id)) + '"' + (selected ? ' selected' : '') + '>' + esc(label) + '</option>';
+            }).join('');
+            html += '<optgroup label="' + esc(capitalizeWords(agentName)) + '">' + inner + '</optgroup>';
+          });
+          return html;
+        }
+
+        function buildReassignZones(baseAgents, cards) {
+          var agents = baseAgents || {};
+          var roleOrder = ROLE_OPTIONS.slice();
+          Object.keys(agents).forEach(function (role) { if (roleOrder.indexOf(role) < 0) roleOrder.push(role); });
+          var assignments = {};
+          roleOrder.forEach(function (role) {
+            var entry = agents[role] || {};
+            assignments[role] = { agent: entry.agent || 'antigravity', model: entry.model || '', effort: entry.effort || '' };
+          });
+          var zones = [];
+          var byKey = {};
+          function addZone(card) {
+            var key = card.id || ('implicit:' + encodeModelChoice(card.agent, card.model || '') + '|' + encodeURIComponent(card.effort || ''));
+            if (byKey[key]) return byKey[key];
+            var zone = {
+              key: key,
+              cardId: card.id || null,
+              implicit: !card.id,
+              agent: card.agent,
+              model: card.model || '',
+              effort: card.effort || '',
+              label: card.label || '',
+              roles: []
+            };
+            zones.push(zone); byKey[key] = zone;
+            return zone;
+          }
+          (Array.isArray(cards) ? cards : []).forEach(function (card) {
+            if (card && card.agent) addZone(card);
+          });
+          roleOrder.forEach(function (role) {
+            var a = assignments[role];
+            var match = null;
+            for (var i = 0; i < zones.length; i++) {
+              if (zones[i].agent === a.agent && (zones[i].model || '') === (a.model || '') && (zones[i].effort || '') === (a.effort || '')) { match = zones[i]; break; }
+            }
+            if (!match) match = addZone({ agent: a.agent, model: a.model || '', effort: a.effort || '' });
+            match.roles.push(role);
+          });
+          return zones;
+        }
+
+        function renderReassignZones(zones) {
+          return zones.map(function (zone) {
+            var modelLabel = zone.model
+              ? (catalogModelLabel(zone.agent, zone.model) + (zone.effort ? ' · ' + catalogEffortLabel(zone.agent, zone.model, zone.effort) : ''))
+              : '默认模型';
+            var chips = zone.roles.map(function (role) {
+              var currentLabel = capitalizeWords(zone.agent) + ' · ' + modelLabel;
+              var selected = Boolean(state.selectedRoles && state.selectedRoles[role]);
+              return '<div class="role-chip' + (selected ? ' selected' : '') + '" draggable="true" role="option" aria-selected="' + (selected ? 'true' : 'false') + '" data-role-drag="' + esc(role) + '" data-current-zone="' + esc(zone.key) + '" title="单击选择，Ctrl/⌘ 增选，Shift 范围选择；拖动到其他 Agent 卡片即可批量改派（当前：' + esc(currentLabel) + '）">' + esc(formatRole(role)) + '</div>';
+            }).join('');
+            var gear = zone.cardId
+              ? '<button type="button" class="agent-zone-gear" data-action="card-settings" data-card-id="' + esc(zone.cardId) + '" title="设置该 Agent 卡片使用的模型与思考深度" aria-label="设置模型">' + GEAR_ICON + '</button>'
+              : '';
+            return '<div class="agent-zone" data-drop-zone="' + esc(zone.key) + '" data-drop-kind="card" data-drop-agent="' + esc(zone.agent) + '" data-drop-model="' + esc(zone.model || '') + '" data-drop-effort="' + esc(zone.effort || '') + '">' +
+              gear +
+              '<div class="agent-zone-head"><span class="agent-icon">' + agentIcon(zone.agent) + '</span><span class="agent-name" title="' + esc(capitalizeWords(zone.agent)) + '">' + esc(capitalizeWords(zone.agent)) + '</span></div>' +
+              '<div class="agent-zone-model" title="' + esc(modelLabel) + '">' + esc(modelLabel) + '</div>' +
+              '<span class="agent-count">' + zone.roles.length + '</span>' +
+              '<div class="role-list">' + (chips || '<div class="agent-zone-empty">拖动角色到这里</div>') + '</div>' +
+              '</div>';
+          }).join('');
+        }
+
+        function renderAddAgentModal() {
+          if (!state.addingAgent) return '';
+          var options = buildAgentPickerOptions(state.newAgentChoice);
+          var note = state.installedAgentsError
+            ? ('Agent 列表读取失败：' + state.installedAgentsError)
+            : 'Agent 列表按 Orca `agent installed` 规则读取；可以重复添加同一个 Agent。';
+          return '<div class="rc-modal-overlay" data-rc-modal-overlay="1">' +
+            '<div class="rc-modal-box" role="dialog" aria-modal="true" aria-label="添加 Agent">' +
+            '<div class="rc-modal-title">添加 Agent</div>' +
+            '<div class="rc-modal-desc">选择要添加到卡片区的 Agent；添加后点击卡片左上角设置按钮可配置该卡片的模型与思考深度。</div>' +
+            '<label class="field"><span>Agent</span><select data-field="newAgentChoice">' + options + '</select></label>' +
+            '<div class="small muted" style="margin-top:6px">' + esc(note) + '</div>' +
+            '<div class="rc-modal-actions">' +
+            '<button type="button" class="btn ghost" data-action="add-agent-cancel">取消</button>' +
+            '<button type="button" class="btn primary" data-action="add-agent-confirm"' + (state.busy ? ' disabled' : '') + '>添加</button>' +
+            '</div></div></div>';
+        }
+
+        function renderCardSettingsModal(cards) {
+          if (!state.cardSettingsId) return '';
+          var card = null;
+          for (var i = 0; i < cards.length; i++) { if (cards[i].id === state.cardSettingsId) { card = cards[i]; break; } }
+          if (!card) return '';
+          var currentModel = state.cardSettingsModel || '';
+          var modelOptions = buildCardModelOptions(card.agent, currentModel);
+          var model = catalogModelEntry(card.agent, currentModel);
+          var efforts = model && Array.isArray(model.efforts) ? model.efforts : [];
+          var effortHtml = '';
+          if (!currentModel) {
+            effortHtml = '<div class="small muted" style="margin-top:10px">选择具体模型后可设置思考深度；选择“Agent 默认模型”时不传思考深度。</div>';
+          } else if (!efforts.length) {
+            effortHtml = '<div class="small muted" style="margin-top:10px">该模型没有可选思考深度。</div>';
+          } else {
+            var effortValue = effectiveCardEffort(card.agent, currentModel, state.cardSettingsEffort);
+            var effortIdx = 0;
+            for (var ei = 0; ei < efforts.length; ei++) { if ((efforts[ei].value || '') === effortValue) { effortIdx = ei; break; } }
+            var effort = efforts[effortIdx];
+            var pct = efforts.length > 1 ? Math.round(effortIdx * 100 / (efforts.length - 1)) : 100;
+            var ticks = efforts.map(function (e, idx) {
+              return '<span data-effort-tick="' + idx + '"' + (idx === effortIdx ? ' class="active"' : '') + '>' + esc(e.label || e.value) + '</span>';
+            }).join('');
+            effortHtml = '<div class="effort-box">' +
+              '<div class="row-between"><span class="small muted">思考深度</span><span class="effort-current" data-effort-label>' + esc(effort.label || effort.value) + '</span></div>' +
+              '<input type="range" class="effort-range" data-field="cardSettingsEffort" min="0" max="' + (efforts.length - 1) + '" step="1" value="' + effortIdx + '" style="--effort-pct:' + pct + '%" aria-label="思考深度" />' +
+              '<div class="effort-stops">' + ticks + '</div>' +
+              '<div class="small muted" data-effort-desc style="margin-top:5px">' + esc(effort.description || '') + '</div>' +
+              '</div>';
+          }
+          return '<div class="rc-modal-overlay" data-rc-modal-overlay="1">' +
+            '<div class="rc-modal-box" role="dialog" aria-modal="true" aria-label="设置卡片模型">' +
+            '<div class="rc-modal-title">设置 ' + esc(capitalizeWords(card.agent)) + ' 卡片模型</div>' +
+            '<div class="rc-modal-desc">该卡片中的角色将使用所选模型与思考深度；模型与思考深度会通过 Orca 的 `--model` / `--effort` 传入。</div>' +
+            '<label class="field"><span>模型</span><select data-field="cardSettingsModel">' + modelOptions + '</select></label>' +
+            effortHtml +
+            '<div class="rc-modal-actions">' +
+            '<button type="button" class="btn ghost" data-action="card-settings-cancel">取消</button>' +
+            '<button type="button" class="btn primary" data-action="card-settings-save"' + (state.busy ? ' disabled' : '') + '>保存</button>' +
+            '</div></div></div>';
+        }
+
+        function renderReassignCard(run) {
+          var cards = currentAgentCards();
+          var zones = buildReassignZones((run && run.agents) || {}, cards);
+          var allRoles = [];
+          zones.forEach(function (zone) { zone.roles.forEach(function (role) { if (allRoles.indexOf(role) < 0) allRoles.push(role); }); });
+          pruneRoleSelection(allRoles);
+          var selectedCount = selectedRoleNamesFromList(allRoles).length;
+          var zonesHtml = renderReassignZones(zones);
+          var hintParts = [];
+          if (state.installedAgentsError) hintParts.push('Agent 列表读取失败：' + state.installedAgentsError);
+          if (state.modelCatalog && state.modelCatalog.error) hintParts.push('模型列表读取失败：' + state.modelCatalog.error);
+          hintParts.push('单击角色可选中，Ctrl/⌘ 点击增选，Shift 点击按顺序范围选择，也可在卡片空白处按住鼠标拖动框选；拖动任意已选角色到其他 Agent 卡片即可批量改派。同一 Agent 可重复添加多张卡片，点击卡片左上角设置按钮可设置该卡片使用的模型与思考深度。项目内改派优先于全局设置，松手后自动保存并作用于后续任务。');
+          return card('settings-reassign', '跨代理分工与改派', '按 Agent 卡片展示角色；支持单击、Ctrl/⌘ 增选、Shift 范围选择、鼠标框选与批量拖动改派。项目内分工优先级高于 Dashboard 的全局分工；只影响尚未派发的后续任务，已派发的 Orca 代理不会被中断。',
+            '<div class="stack">' +
+            '<div class="row-between">' +
+              '<div class="reassign-hint">选择角色后拖到其他 Agent 卡片即可改派。</div>' +
+              '<button type="button" class="btn" data-action="add-agent-toggle"' + (state.busy ? ' disabled' : '') + '>＋ 添加 Agent</button>' +
+            '</div>' +
+            '<div class="role-select-bar" role="toolbar" aria-label="角色选择">' +
+              '<span class="reassign-hint">单击选择 · Ctrl/⌘ 增选 · Shift 范围选择 · 空白处拖动框选 · 拖动已选角色批量改派</span>' +
+              '<span data-role-selection-info>' + (selectedCount ? '<span class="role-select-badge">已选 ' + selectedCount + ' 个角色</span>' : '') + '</span>' +
+              '<span data-role-selection-actions' + (selectedCount ? '' : ' style="display:none"') + '><button type="button" class="btn ghost" data-action="clear-role-selection"' + (state.busy ? ' disabled' : '') + '>清除选择</button></span>' +
+            '</div>' +
+            '<div class="agent-zones" role="listbox" aria-multiselectable="true">' + zonesHtml + '</div>' +
+            '<div class="reassign-hint">' + esc(hintParts.join('；')) + '</div>' +
+            '</div>' + renderAddAgentModal() + renderCardSettingsModal(cards));
+        }
+
+        function render() {
+          if (!state.loaded) {
+            app.innerHTML = '<div class="loading">正在加载研究记录…</div>';
+            return;
+          }
+          var scrollY = window.scrollY || 0;
+          var focusedId = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-field') : null;
+          var d = state.detail;
+          var html = [];
+
+          html.push('<header class="panel-header">');
+          html.push('<div><div class="title-row"><h1>科研工作台</h1>');
+          if (state.projectName) {
+            html.push('<div class="project-ident">' +
+              '<div class="project-name" title="' + esc(state.projectName) + '">' + esc(state.projectName) + '</div>' +
+              (state.projectPath ? '<div class="project-address" title="' + esc(state.projectPath) + '">' + esc(state.projectPath) + '</div>' : '') +
+              '</div>');
+          }
+          html.push('</div>');
+          html.push('<div class="live"><span class="live-dot"></span>' +
+            (state.refreshing ? '正在刷新…' : ('自动刷新 · 更新于 ' + esc(state.lastUpdated || '—'))) + '</div></div>');
+          html.push('<div class="header-actions">');
+          html.push('<button type="button" class="icon-btn" data-action="refresh" title="立即刷新" aria-label="刷新"' +
+            (state.refreshing ? ' disabled' : '') + '>' + REFRESH_ICON + '</button>');
+          html.push('<button type="button" class="icon-btn' + (state.view === 'settings' ? ' active' : '') + '" data-action="settings" title="' + (state.view === 'settings' ? '返回' : '设置') + '" aria-label="' + (state.view === 'settings' ? '返回' : '设置') + '">' + GEAR_ICON + '</button>');
+          html.push('</div>');
+          html.push('</header>');
+
+          if (state.busy) {
+            html.push('<div class="busy-bar"><span class="spinner"></span>正在执行操作…</div>');
+          }
+          if (state.error) {
+            html.push('<div class="banner tone-danger">' + esc(state.error) + '</div>');
+          }
+          if (state.notice) {
+            html.push('<div class="banner tone-accent">' + esc(state.notice) + '</div>');
+          }
+
+          var hasRuns = state.runs.length > 0;
+          var hasProblems = readyProblemsList().length > 0;
+          var draftProblems = draftProblemsList();
+          var hasDraft = draftProblems.length > 0;
+
+          if (state.view === 'settings') {
+            html.push('<div class="settings-head"><span class="settings-title">设置</span></div>');
+            html.push(renderPanelSettingsCard());
+            if (d) {
+              html.push(renderReassignCard(d.run || {}));
+            } else {
+              var reassignHint = !state.projectPath
+                ? '未检测到 Orca 工作区，请先在 Orca 中打开一个项目。'
+                : hasRuns
+                  ? '当前没有选中的研究运行；请返回主页面选择一个运行。'
+                  : hasProblems
+                    ? '请返回主页面，在“开始研究运行”中创建第一个研究运行。'
+                    : hasDraft
+                      ? '请返回主页面，与 Agent 对话完善空问题包后即可开始研究运行。'
+                      : '请返回主页面，先创建空问题包（初始化工作区）并与 Agent 对话完善问题包。';
+              html.push('<div class="card" style="margin-bottom:10px">' + emptyBlock('没有可设置的角色分工', reassignHint) + '</div>');
+            }
+            html.push('<div class="card"><div class="card-body" style="padding:10px 12px"><div class="small muted">项目内分工优先于 Dashboard 的全局分工。插件级设置（Python 命令、CLI 模块名）可在 Orca「设置 → 插件 → ResearchCopilot」中修改。</div></div></div>');
+            app.innerHTML = html.join('');
+            window.scrollTo(0, scrollY);
+            return;
+          }
+
+          if (!state.projectPath) {
+            html.push('<div class="card" style="margin-bottom:10px">' +
+              emptyBlock('未检测到 Orca 工作区', '请先在 Orca 中打开一个项目。') + '</div>');
+          } else if (!hasRuns) {
+            if (hasProblems) html.push(renderStartRunCard());
+            else if (hasDraft) html.push(renderDraftProblemCard(draftProblems[0]));
+            else html.push(renderWorkspaceGuideCard());
+          }
+          if (state.showSubmission) html.push(renderSubmissionTrackerCard());
+
+          if (hasRuns) {
+            var runOptions = state.runs.map(function (r) {
+              return '<option value="' + esc(r.run_id) + '"' + (r.run_id === state.selectedRunId ? ' selected' : '') + '>' +
+                esc((r.title || r.run_id) + ' · ' + (STATUS_LABELS[r.status] || r.status)) + '</option>';
+            }).join('');
+            html.push('<div class="field" style="margin-bottom:10px"><span>研究运行</span>' +
+              '<select data-field="run">' + runOptions + '</select></div>');
+          }
+
+          if (!hasRuns && state.projectPath) {
+            var emptyRunDesc = hasProblems
+              ? '使用上方“开始研究运行”创建第一个研究运行；创建后面板会自动显示。'
+              : hasDraft
+                ? '上方空问题包正在等待 Agent 补全；问题包完善后即可开始研究运行。'
+                : '请先在上方创建空问题包并初始化工作区，然后与 Agent 对话让 Agent 填写问题包；完善后即可开始研究运行。';
+            html.push('<div class="card" style="margin-bottom:10px">' +
+              emptyBlock('还没有研究运行', emptyRunDesc) + '</div>');
+          }
+
+          if (d) {
+            var run = d.run || {};
+            var summary = d.summary || {};
+            var progress = d.progress || {};
+            var tasks = Array.isArray(d.tasks) ? d.tasks : [];
+            var events = Array.isArray(d.events) ? d.events : [];
+            var phaseIndex = PHASES.indexOf(run.phase);
+            var progressPercent = Math.max(0, Math.round(((phaseIndex + 1) / PHASES.length) * 100));
+            var activeTasks = tasks.filter(function (t) { return t.status === 'running' || t.status === 'starting'; });
+            var gate = summary.pending_gate || null;
+            var terminal = ['completed', 'failed', 'cancelled'].indexOf(run.status) >= 0;
+            var best = progress.best_idea || null;
+            var baselineMetrics = (progress.baseline && progress.baseline.full_metrics) || null;
+            var bestMetrics = (best && best.full_metrics) || null;
+            var bestOverall = (bestMetrics && bestMetrics.overall) || null;
+            var baseOverall = (baselineMetrics && baselineMetrics.overall) || null;
+            var integrity = progress.integrity || {};
+            var report = integrity.report || null;
+            var drafting = progress.drafting || {};
+            var ablation = progress.ablation || {};
+            var finalInfo = progress.final || null;
+            var ablationPlans = Array.isArray(ablation.plans) ? ablation.plans : [];
+            var ablationResults = ablation.results || {};
+            var limitationsTone = progress.limitations_sufficient ? 'success' : 'warning';
+            var ideasTone = (summary.successful_ideas || 0) > 0 ? 'success' : 'neutral';
+            var roundTone = statusTone(run.status);
+            var metaDecision = summary.meta_decision || (drafting.meta && drafting.meta.decision) || null;
+            var metaTone = metaDecision === 'ACCEPT' ? 'success' : (metaDecision === 'REFINE' || metaDecision === 'REJECT') ? 'danger' : metaDecision ? 'warning' : 'neutral';
+            var auditTone = report ? (report.passed ? 'success' : 'danger') : 'neutral';
+            var reviewScore = summary.review_score !== null && summary.review_score !== undefined ? summary.review_score : ((drafting.reviews && drafting.reviews.length) ? drafting.reviews[drafting.reviews.length - 1].score : null);
+
+            // Overview
+            var overviewBody = [];
+            overviewBody.push('<div class="row" style="margin-bottom:8px">');
+            overviewBody.push(badge(STATUS_LABELS[run.status] || run.status, statusTone(run.status)));
+            overviewBody.push(badge(PHASE_LABELS[run.phase] || run.phase, 'accent'));
+            if (run.adapter) overviewBody.push(badge(run.adapter, 'neutral', true));
+            if (summary.active_tasks) overviewBody.push(badge(summary.active_tasks + ' 个任务运行中', 'warning'));
+            if (reviewScore !== null && reviewScore !== undefined) overviewBody.push(badge('评审 ' + fmtNum(reviewScore, 1), reviewScore >= 8 ? 'success' : 'warning'));
+            if (metaDecision) overviewBody.push(badge(metaDecision, metaTone));
+            overviewBody.push('</div>');
+            var liveProgress = !terminal && (run.status === 'running' || run.status === 'initialized');
+            overviewBody.push('<div class="progress' + (liveProgress ? ' is-live' : '') + '" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + progressPercent + '"><div style="width:' + progressPercent + '%"></div></div>');
+            overviewBody.push('<div class="row" style="margin-bottom:6px">');
+            if (!terminal) {
+              overviewBody.push('<button type="button" class="btn" data-action="' + (run.status === 'paused' ? 'resume' : 'pause') + '"' + (state.busy ? ' disabled' : '') + '>' +
+                (run.status === 'paused' ? '继续' : '暂停') + '</button>');
+              overviewBody.push('<button type="button" class="btn primary" data-action="engine"' + (state.busy ? ' disabled' : '') + '>在终端推进</button>');
+            }
+            if (!terminal && run.status !== 'cancelled') {
+              overviewBody.push('<button type="button" class="btn danger" data-action="cancel"' + (state.busy ? ' disabled' : '') + '>取消运行</button>');
+            }
+            if (terminal && run.status !== 'completed') {
+              overviewBody.push('<button type="button" class="btn primary" data-action="resume"' + (state.busy ? ' disabled' : '') + ' title="保留当前进度，重新拉起流程并继续执行">继续</button>');
+            }
+            if (terminal && finalInfo && finalInfo.report_path) overviewBody.push(badge('最终报告已生成', 'success'));
+            overviewBody.push('</div>');
+            if (terminal && run.status !== 'completed') {
+              overviewBody.push('<div class="small muted" style="margin-top:2px;margin-bottom:6px">流程已终止；点击“继续”会从当前阶段恢复，并自动重新派发失败/取消的任务（若已产生结果文件则直接接着处理）。</div>');
+            }
+            if (run.error) {
+              overviewBody.push(callout('danger', '运行错误', '<div class="small">' + esc(run.error) + '</div>'));
+            }
+            if (gate) {
+              overviewBody.push('<div style="margin-top:6px">' + callout('warning', '等待人工确认：' + gate.id,
+                '<div class="stack">' +
+                '<div class="small">' + esc(gate.message || '请确认后继续') + '</div>' +
+                '<input type="text" data-field="note" value="' + esc(state.note) + '" placeholder="审批/拒绝备注（可选）" />' +
+                '<div class="row">' +
+                '<button type="button" class="btn success" data-action="approve"' + (state.busy ? ' disabled' : '') + '>批准并继续</button>' +
+                '<button type="button" class="btn danger" data-action="reject"' + (state.busy ? ' disabled' : '') + '>拒绝并终止</button>' +
+                '</div></div>')) + '</div>';
+            }
+            html.push(card('overview', run.title || run.run_id, run.research_question || '', overviewBody.join('')));
+
+            // KPI stat cards (non-collapsible, centered, bottom status, number color matches status)
+            html.push('<div class="stat-grid">');
+            html.push(statCard({
+              title: '局限', tone: limitationsTone,
+              value: summary.limitations || 0,
+              statusHtml: badge(progress.limitations_sufficient ? '已核验' : '待核验', limitationsTone)
+            }));
+            html.push(statCard({
+              title: '想法', tone: ideasTone,
+              value: summary.ideas || 0,
+              statusHtml: badge('成功 ' + (summary.successful_ideas || 0), ideasTone)
+            }));
+            html.push(statCard({
+              title: '实验轮次', tone: roundTone,
+              value: summary.round || 0,
+              statusHtml: badge(STATUS_LABELS[run.status] || run.status, roundTone)
+            }));
+            html.push(statCard({
+              title: '评审与审计', tone: metaTone,
+              valueHtml: '<div class="stat-value-row"><div class="stat-value">' + esc(fmtNum(reviewScore, 1)) + '</div>' + badge(metaDecision || '未元评审', metaTone) + '</div>',
+              statusHtml: '<span class="muted">完整性审计</span><span class="tone-' + auditTone + ' text-tone" style="font-weight:600">' +
+                (report ? esc(report.passed_count + '/' + report.total) : '—') + '</span>' + badge(report ? (report.passed ? '全部通过' : '未通过') : '未进行', auditTone)
+            }));
+            html.push('</div>');
+
+            // Tabs
+            html.push('<div class="tabs" role="tablist">');
+            [['flow', '流程'], ['tasks', '任务'], ['evidence', '证据'], ['audit', '审计']].forEach(function (tabDef) {
+              html.push('<button type="button" class="tab' + (state.tab === tabDef[0] ? ' active' : '') + '" role="tab" data-tab="' + tabDef[0] + '" aria-selected="' + (state.tab === tabDef[0]) + '">' + tabDef[1] + '</button>');
+            });
+            html.push('</div>');
+
+            if (state.tab === 'flow') {
+              var phaseBadges = PHASES.map(function (phase, idx) {
+                return badge(PHASE_LABELS[phase], phaseTone(phase, idx, phaseIndex, run.status));
+              }).join('');
+              html.push(card('flow-phases', '研究阶段', '', '<div class="stack">' +
+                '<div class="pill-row">' + phaseBadges + '</div>' +
+                kvRows([
+                  { label: '当前阶段', value: PHASE_LABELS[run.phase] || run.phase },
+                  { label: '实验轮次', value: summary.round || 0 },
+                  { label: '当前最优', value: summary.best_idea || '尚未选出', code: Boolean(summary.best_idea) },
+                  { label: '元评审', value: metaDecision || '未进行' },
+                  { label: '完整性审计', value: report ? (report.passed ? '4/4 通过' : '未通过') : '未进行', tone: report ? (report.passed ? 'success' : 'danger') : null }
+                ]) + '</div>'));
+
+              var activeHtml = activeTasks.length
+                ? '<div class="list task-list">' + activeTasks.map(renderTaskItem).join('') + '</div>'
+                : '<div class="small muted">当前没有运行中的任务。</div>';
+              html.push(card('flow-active', '正在执行的任务', activeTasks.length + ' 个活动任务', activeHtml));
+
+              var eventHtml = events.length
+                ? '<div class="list event-list">' + events.slice(-10).reverse().map(renderEventItem).join('') + '</div>'
+                : '<div class="small muted">暂无事件记录。</div>';
+              html.push(card('flow-events', '最近事件', events.length ? '最近 ' + Math.min(10, events.length) + ' 条（新 → 旧）' : '', eventHtml));
+            } else if (state.tab === 'tasks') {
+              var completedCount = tasks.filter(function (t) { return t.status === 'completed'; }).length;
+              var failedCount = tasks.filter(function (t) { return t.status === 'failed'; }).length;
+              var taskVals = [
+                badge('共 ' + tasks.length + ' 条', 'neutral', true),
+                badge('运行中 ' + activeTasks.length, 'accent'),
+                badge('完成 ' + completedCount, 'success'),
+                badge('失败 ' + failedCount, failedCount ? 'danger' : 'neutral')
+              ].join('');
+              var taskHtml = tasks.length
+                ? '<div class="list task-list">' + tasks.slice(-30).reverse().map(renderTaskItem).join('') + '</div>'
+                : '<div class="small muted">暂无任务记录，任务派发后会显示在这里。</div>';
+              html.push('<div class="row" style="margin-bottom:8px">' + taskVals + '</div>');
+              html.push(card('tasks-list', '任务记录', '最近 ' + Math.min(30, tasks.length) + ' 条（新 → 旧）', taskHtml));
+            } else if (state.tab === 'evidence') {
+              var bestBody = '';
+              if (best) {
+                var comps = Array.isArray(best.components) && best.components.length
+                  ? '<div class="pill-row">' + best.components.map(function (c) {
+                      return '<span class="role-pill" style="--role-hue:' + roleHue(String(c)) + '">' + esc(String(c)) + '</span>';
+                    }).join('') + '</div>'
+                  : '';
+                bestBody = '<div class="stack">' +
+                  '<div class="row">' + badge(best.id || '', 'neutral', true) + badge(best.source || 'idea', 'accent') + badge('新颖性 ' + (best.novelty_score !== null && best.novelty_score !== undefined ? best.novelty_score : '—'), 'success') + '</div>' +
+                  '<div class="evidence-sketch">' + esc(best.method_sketch || '') + '</div>' + comps + '</div>';
+                html.push(card('evidence-best', String(best.title || '最优想法'), String(best.hypothesis || ''), bestBody));
+              } else {
+                html.push('<div class="card" style="margin-bottom:10px">' + emptyBlock('尚未选出最优想法', '完成基线复现与想法实验后，这里会显示被验证的假设与指标。') + '</div>');
+              }
+              if (bestOverall) {
+                html.push('<div class="section-label">全集指标对比（候选 vs 基线）</div>');
+                html.push('<div class="stat-grid evidence">');
+                html.push(statCard({
+                  title: '覆盖率（目标 0.95）', tone: 'accent', size: 'md',
+                  value: fmtNum(bestOverall.coverage, 4),
+                  statusHtml: '<span class="muted">基线 ' + esc(fmtNum(baseOverall && baseOverall.coverage, 4)) + '</span>'
+                }));
+                html.push(statCard({
+                  title: '平均宽度', tone: 'accent', size: 'md',
+                  value: fmtNum(bestOverall.avg_width, 4),
+                  statusHtml: '<span class="muted">基线 ' + esc(fmtNum(baseOverall && baseOverall.avg_width, 4)) + '</span>'
+                }));
+                html.push(statCard({
+                  title: '最长连续未覆盖', tone: 'accent',
+                  value: fmtNum(bestOverall.longest_error_run, 4),
+                  statusHtml: '<span class="muted">基线 ' + esc(fmtNum(baseOverall && baseOverall.longest_error_run, 4)) + '</span>'
+                }));
+                html.push('</div>');
+              }
+              if (ablationPlans.length) {
+                html.push('<div class="section-label">消融实验（full benchmark）</div>');
+                html.push('<div class="grid-cards">');
+                ablationPlans.forEach(function (plan) {
+                  var planId = String(plan.id);
+                  var row = ablationResults[planId] || {};
+                  var m = (row.metrics && row.metrics.overall) || {};
+                  var stateRow = (ablation.plan_states && ablation.plan_states[planId]) || {};
+                  var st = stateRow.status || (row.metrics ? 'done' : 'pending');
+                  var stTone = st === 'done' ? 'success' : st === 'running' ? 'accent' : 'neutral';
+                  var stLabel = st === 'done' ? '已完成' : st === 'running' ? '运行中' : '待执行';
+                  html.push('<div class="card" style="margin-bottom:0"><div class="card-body" style="padding:10px">' +
+                    '<div class="row-between" style="margin-bottom:2px"><div class="card-title" style="font-size:12px">' + esc(plan.name || plan.id) + '</div>' + badge(stLabel, stTone) + '</div>' +
+                    (plan.component ? '<div class="card-desc">' + esc(plan.component) + '</div>' : '') +
+                    '<div style="height:6px"></div>' +
+                    kvRows([
+                      { label: 'Coverage', value: fmtNum(m.coverage, 4) },
+                      { label: 'Avg width', value: fmtNum(m.avg_width, 4) },
+                      { label: 'Longest run', value: fmtNum(m.longest_error_run, 4) }
+                    ]) + '</div></div>');
+                });
+                html.push('</div>');
+              }
+              var artifactRows = [];
+              if (best && best.codebase_path) artifactRows.push(renderArtifactRow('代码', best.codebase_path));
+              if (drafting.draft && drafting.draft.manuscript_path) artifactRows.push(renderArtifactRow('稿件', drafting.draft.manuscript_path));
+              if (finalInfo && finalInfo.report_path) artifactRows.push(renderArtifactRow('最终报告', finalInfo.report_path));
+              if (finalInfo && finalInfo.paper_path) artifactRows.push(renderArtifactRow('最终论文', finalInfo.paper_path));
+              if (!artifactRows.length) artifactRows.push('<div class="small muted">运行进行中，产出物会随阶段推进更新。</div>');
+              html.push(card('evidence-artifacts', '产出物', '', '<div class="stack">' + artifactRows.join('') + '</div>'));
+            } else if (state.tab === 'audit') {
+              if (report) {
+                var auditChecks = report.checks || {};
+                var auditKeys = Object.keys(auditChecks);
+                var auditPassed = report.passed_count !== undefined ? report.passed_count : auditKeys.filter(function (k) { return auditChecks[k] && auditChecks[k].passed; }).length;
+                var auditTotal = report.total !== undefined ? report.total : auditKeys.length;
+                var heroTone = report.passed ? 'success' : 'danger';
+                html.push('<div class="audit-hero tone-' + heroTone + '">' +
+                  '<div class="audit-hero-main">' +
+                    '<div class="audit-hero-title">' + (report.passed ? 'CoE 完整性审计通过' : 'CoE 完整性审计未通过') + '</div>' +
+                    '<div class="audit-hero-desc">' + esc(report.summary || '') + '</div>' +
+                  '</div>' +
+                  '<div class="audit-score">' + esc(auditPassed) + '<small>/ ' + esc(auditTotal) + '</small></div>' +
+                '</div>');
+                if (auditKeys.length) {
+                  html.push('<div class="audit-list">' + auditKeys.map(function (name) { return renderAuditItem(name, auditChecks[name] || {}); }).join('') + '</div>');
+                }
+              } else {
+                html.push('<div class="card" style="margin-bottom:10px">' + emptyBlock('尚未执行完整性审计', '写作评审完成后会自动运行：分数复现、规范合规、参考文献核验、方法-代码对齐。') + '</div>');
+              }
+            }
+
+          }
+
+          app.innerHTML = html.join('');
+          window.scrollTo(0, scrollY);
+          if (focusedId) {
+            var focusEl = app.querySelector('[data-field="' + focusedId + '"]');
+            if (focusEl) {
+              try { focusEl.focus(); } catch (e) {}
+            }
+          }
+        }
+
+        document.addEventListener('click', function (event) {
+          var target = event.target;
+          if (!target || !target.closest) return;
+          if (target.getAttribute && target.getAttribute('data-rc-modal-overlay') === '1' && !state.busy) {
+            state.addingAgent = false;
+            state.cardSettingsId = null;
+            state.cardSettingsModel = '';
+            state.cardSettingsEffort = '';
+            render();
+            return;
+          }
+          var roleChipEl = target.closest('.role-chip[data-role-drag]');
+          if (roleChipEl) {
+            if (ignoreNextRoleClick) { ignoreNextRoleClick = false; return; }
+            handleRoleChipClick(roleChipEl, event);
+            return;
+          }
+          var toggle = target.closest('[data-card-toggle]');
+          if (toggle) {
+            var id = toggle.getAttribute('data-card-toggle');
+            var cardEl = toggle.closest('.card');
+            var nextOpen = state.cardOpen[id] === false ? true : false;
+            state.cardOpen[id] = nextOpen;
+            persistCardOpen();
+            if (cardEl) cardEl.classList.toggle('collapsed', !nextOpen);
+            toggle.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
+            return;
+          }
+          var tabBtn = target.closest('[data-tab]');
+          if (tabBtn) {
+            state.tab = tabBtn.getAttribute('data-tab');
+            safeSet('scientistTwo.tab', state.tab);
+            render();
+            return;
+          }
+          var stageBtn = target.closest('[data-sub-stage-value]');
+          if (stageBtn && !stageBtn.disabled) {
+            var stageKey = stageBtn.getAttribute('data-sub-stage');
+            var stageVal = stageBtn.getAttribute('data-sub-stage-value');
+            if (stageKey === state.projectKey && (!state.submission || state.submission.stage !== stageVal)) {
+              void saveSubmission({ stage: stageVal }, '已更新投稿进度：' + (SUBMISSION_STAGE_LABELS[stageVal] || stageVal));
+            }
+            return;
+          }
+          var actionBtn = target.closest('[data-action]');
+          if (!actionBtn || actionBtn.disabled) return;
+          var action = actionBtn.getAttribute('data-action');
+          if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; if (state.view === 'settings') { void ensureModelCatalog(false); void ensureInstalledAgents(false); } render(); window.scrollTo(0, 0); return; }
+          if (action === 'refresh') { void refreshList(state.selectedRunId || undefined, false); return; }
+          if (action === 'pause' || action === 'resume' || action === 'cancel') { void doControl(action); return; }
+          if (action === 'approve' || action === 'reject') { void doControl(action, { note: state.note || undefined }); return; }
+          if (action === 'clear-role-selection') { state.selectedRoles = {}; state.roleAnchor = null; render(); return; }
+          if (action === 'add-agent-toggle') { state.addingAgent = true; state.newAgentChoice = ''; void ensureInstalledAgents(!state.installedAgentsLoaded || !state.installedAgents.length); render(); return; }
+          if (action === 'add-agent-confirm') { void addProjectAgentCard(); return; }
+          if (action === 'add-agent-cancel') { state.addingAgent = false; render(); return; }
+          if (action === 'card-settings') {
+            var cardId = actionBtn.getAttribute('data-card-id');
+            var cardList = currentAgentCards();
+            var card = null;
+            for (var ci = 0; ci < cardList.length; ci++) { if (cardList[ci].id === cardId) { card = cardList[ci]; break; } }
+            if (card) {
+              state.cardSettingsId = card.id;
+              state.cardSettingsModel = card.model || '';
+              state.cardSettingsEffort = card.effort || '';
+              void ensureModelCatalog(false);
+              render();
+            }
+            return;
+          }
+          if (action === 'card-settings-save') { void saveProjectCardSettings(); return; }
+          if (action === 'card-settings-cancel') { state.cardSettingsId = null; state.cardSettingsModel = ''; state.cardSettingsEffort = ''; render(); return; }
+          if (action === 'engine') { void startEngine(); return; }
+          if (action === 'create') { void startRun(); return; }
+          if (action === 'create-empty-problem') { void createEmptyProblem(); return; }
+          if (action === 'launch-problem-agent') { void launchProblemAgent(); return; }
+          if (action === 'seed-example-problem') { void seedExampleProblem(); return; }
+          if (action === 'sub-reject') { void saveSubmission({ stage: 'rejected' }, '已标记为被拒'); return; }
+          if (action === 'sub-restart') { void saveSubmission({ stage: 'preparing' }, '已重新开始投稿流程'); return; }
+          if (action === 'sub-clear') { void saveSubmission({ stage: null }, '已清除投稿跟踪'); return; }
+        });
+
+        document.addEventListener('change', function (event) {
+          var target = event.target;
+          if (!target || !target.getAttribute) return;
+          var subField = target.getAttribute('data-sub-field');
+          if (subField) {
+            var subKey = target.getAttribute('data-sub-key');
+            var subPatch = {};
+            subPatch[subField] = target.value;
+            try { target.blur(); } catch (e) {}
+            if (subKey === state.projectKey) void saveSubmission(subPatch);
+            return;
+          }
+          var field = target.getAttribute('data-field');
+          if (field === 'newAgentChoice') {
+            state.newAgentChoice = target.value || '';
+            return;
+          }
+          if (field === 'cardSettingsModel') {
+            state.cardSettingsModel = target.value || '';
+            var cardList = currentAgentCards();
+            var card = null;
+            for (var ci = 0; ci < cardList.length; ci++) { if (cardList[ci].id === state.cardSettingsId) { card = cardList[ci]; break; } }
+            state.cardSettingsEffort = card ? effectiveCardEffort(card.agent, state.cardSettingsModel, '') : '';
+            render();
+            return;
+          }
+          if (field === 'run') {
+            try { target.blur(); } catch (e) {}
+            void selectRun(target.value);
+          } else if (field === 'problem') {
+            state.problemPath = target.value;
+            try { target.blur(); } catch (e) {}
+          } else if (field === 'adapter') {
+            state.adapter = target.value;
+            try { target.blur(); } catch (e) {}
+          } else if (field === 'startAfterCreate') {
+            state.startAfterCreate = Boolean(target.checked);
+            try { target.blur(); } catch (e) {}
+          } else if (field === 'problemAgent') {
+            state.problemAgent = target.value || 'claude';
+            safeSet('scientistTwo.problemAgent', state.problemAgent);
+            state.problemModel = '';
+            safeSet('scientistTwo.problemModel', '');
+            state.problemEffort = '';
+            safeSet('scientistTwo.problemEffort', '');
+            try { target.blur(); } catch (e) {}
+            void ensureProblemModels(true);
+          } else if (field === 'problemModel') {
+            state.problemModel = target.value || '';
+            safeSet('scientistTwo.problemModel', state.problemModel);
+            var chosenModel = null;
+            var available = state.problemModels && Array.isArray(state.problemModels.models) ? state.problemModels.models : [];
+            for (var ai = 0; ai < available.length; ai++) {
+              if (available[ai].id === state.problemModel) { chosenModel = available[ai]; break; }
+            }
+            if (chosenModel) {
+              var effortList = Array.isArray(chosenModel.efforts) ? chosenModel.efforts : [];
+              state.problemEffort = chosenModel.defaultEffort || (effortList.length ? effortList[0].value : '');
+            } else {
+              state.problemEffort = '';
+            }
+            safeSet('scientistTwo.problemEffort', state.problemEffort);
+            try { target.blur(); } catch (e) {}
+            render();
+          } else if (field === 'problemEffort') {
+            state.problemEffort = target.value || '';
+            safeSet('scientistTwo.problemEffort', state.problemEffort);
+            try { target.blur(); } catch (e) {}
+          } else if (field === 'showSubmission') {
+            state.showSubmission = Boolean(target.checked);
+            safeSet('scientistTwo.showSubmission', state.showSubmission ? '1' : '0');
+            try { target.blur(); } catch (e) {}
+            render();
+          }
+        });
+
+        document.addEventListener('input', function (event) {
+          var target = event.target;
+          if (!target || !target.getAttribute) return;
+          var field = target.getAttribute('data-field');
+          if (field === 'note') state.note = target.value;
+          else if (field === 'runId') state.runIdInput = target.value;
+          else if (field === 'cardSettingsEffort') {
+            var cardList = currentAgentCards();
+            var card = null;
+            for (var ci = 0; ci < cardList.length; ci++) { if (cardList[ci].id === state.cardSettingsId) { card = cardList[ci]; break; } }
+            if (!card) return;
+            var model = catalogModelEntry(card.agent, state.cardSettingsModel);
+            var efforts = model && Array.isArray(model.efforts) ? model.efforts : [];
+            var idx = Number(target.value) || 0;
+            var effort = efforts[idx];
+            if (!effort) return;
+            state.cardSettingsEffort = effort.value || '';
+            var pct = efforts.length > 1 ? Math.round(idx * 100 / (efforts.length - 1)) : 100;
+            target.style.setProperty('--effort-pct', pct + '%');
+            var modal = target.closest('.rc-modal-box');
+            if (modal) {
+              var activeVal = effort.value || '';
+              var labelEl = modal.querySelector('[data-effort-label]');
+              if (labelEl) labelEl.textContent = effort.label || effort.value || '';
+              var descEl = modal.querySelector('[data-effort-desc]');
+              if (descEl) descEl.textContent = effort.description || '';
+              var ticks = modal.querySelectorAll('[data-effort-tick]');
+              for (var ti = 0; ti < ticks.length; ti++) {
+                var tv = efforts[Number(ticks[ti].getAttribute('data-effort-tick')) || 0];
+                ticks[ti].classList.toggle('active', Boolean(tv && tv.value === activeVal));
+              }
+            }
+          }
+        });
+
+        var ignoreNextRoleClick = false;
+        var dragState = { roles: [], fromZones: {}, overZone: null, ghost: null };
+
+        function roleChipList() {
+          return Array.prototype.slice.call(document.querySelectorAll('.role-chip[data-role-drag]'));
+        }
+        function selectedRoleNamesFromList(allRoles) {
+          var allowed = {};
+          (allRoles || []).forEach(function (role) { allowed[role] = true; });
+          var out = [];
+          roleChipList().forEach(function (el) {
+            var role = el.getAttribute('data-role-drag');
+            if (role && allowed[role] && state.selectedRoles && state.selectedRoles[role] && out.indexOf(role) < 0) out.push(role);
+          });
+          Object.keys(state.selectedRoles || {}).forEach(function (role) {
+            if (allowed[role] && state.selectedRoles[role] && out.indexOf(role) < 0) out.push(role);
+          });
+          return out;
+        }
+        function pruneRoleSelection(allRoles) {
+          var allowed = {};
+          (allRoles || []).forEach(function (role) { allowed[role] = true; });
+          var next = {};
+          Object.keys(state.selectedRoles || {}).forEach(function (role) {
+            if (allowed[role] && state.selectedRoles[role]) next[role] = true;
+          });
+          state.selectedRoles = next;
+          if (state.roleAnchor && !allowed[state.roleAnchor]) state.roleAnchor = null;
+        }
+        function selectedRoleNamesFromDom() {
+          var out = [];
+          roleChipList().forEach(function (el) {
+            var role = el.getAttribute('data-role-drag');
+            if (role && state.selectedRoles && state.selectedRoles[role] && out.indexOf(role) < 0) out.push(role);
+          });
+          return out;
+        }
+        function updateRoleSelectionDom() {
+          roleChipList().forEach(function (el) {
+            var role = el.getAttribute('data-role-drag');
+            var on = Boolean(state.selectedRoles && state.selectedRoles[role]);
+            el.classList.toggle('selected', on);
+            el.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          var count = selectedRoleNamesFromDom().length;
+          var info = document.querySelector('[data-role-selection-info]');
+          if (info) info.innerHTML = count ? '<span class="role-select-badge">已选 ' + count + ' 个角色</span>' : '';
+          var actions = document.querySelector('[data-role-selection-actions]');
+          if (actions) actions.style.display = count ? '' : 'none';
+        }
+        function handleRoleChipClick(chip, event) {
+          var role = chip.getAttribute('data-role-drag');
+          if (!role) return;
+          var names = roleChipList().map(function (el) { return el.getAttribute('data-role-drag'); });
+          var idx = names.indexOf(role);
+          if (idx < 0) return;
+          var additive = Boolean(event.ctrlKey || event.metaKey);
+          var range = Boolean(event.shiftKey);
+          if (range) {
+            var anchorIdx = names.indexOf(state.roleAnchor);
+            if (anchorIdx < 0) {
+              state.selectedRoles = {};
+              state.selectedRoles[role] = true;
+              state.roleAnchor = role;
+            } else {
+              var lo = Math.min(anchorIdx, idx);
+              var hi = Math.max(anchorIdx, idx);
+              for (var i = lo; i <= hi; i++) state.selectedRoles[names[i]] = true;
+            }
+          } else if (additive) {
+            if (state.selectedRoles[role]) delete state.selectedRoles[role];
+            else state.selectedRoles[role] = true;
+            state.roleAnchor = role;
+          } else {
+            state.selectedRoles = {};
+            state.selectedRoles[role] = true;
+            state.roleAnchor = role;
+          }
+          render();
+        }
+
+        var roleMarquee = { active: false, moved: false, startX: 0, startY: 0, base: {}, additive: false, live: {}, el: null };
+        document.addEventListener('mousedown', function (event) {
+          if (event.button !== 0 || state.busy) return;
+          var target = event.target;
+          if (!target || !target.closest) return;
+          if (!target.closest('.agent-zones')) return;
+          if (target.closest('.role-chip, button, input, select, textarea, a, label')) return;
+          roleMarquee.active = true;
+          roleMarquee.moved = false;
+          roleMarquee.startX = event.clientX;
+          roleMarquee.startY = event.clientY;
+          roleMarquee.additive = Boolean(event.ctrlKey || event.metaKey || event.shiftKey);
+          roleMarquee.base = {};
+          if (roleMarquee.additive) {
+            Object.keys(state.selectedRoles || {}).forEach(function (role) {
+              if (state.selectedRoles[role]) roleMarquee.base[role] = true;
+            });
+          }
+          roleMarquee.live = Object.assign({}, roleMarquee.base);
+          event.preventDefault();
+        });
+        document.addEventListener('mousemove', function (event) {
+          if (!roleMarquee.active) return;
+          var dx = event.clientX - roleMarquee.startX;
+          var dy = event.clientY - roleMarquee.startY;
+          if (!roleMarquee.moved && Math.sqrt(dx * dx + dy * dy) < 4) return;
+          roleMarquee.moved = true;
+          var left = Math.min(roleMarquee.startX, event.clientX);
+          var top = Math.min(roleMarquee.startY, event.clientY);
+          var width = Math.abs(dx);
+          var height = Math.abs(dy);
+          if (!roleMarquee.el) {
+            roleMarquee.el = document.createElement('div');
+            roleMarquee.el.className = 'role-marquee';
+            document.body.appendChild(roleMarquee.el);
+          }
+          roleMarquee.el.style.left = left + 'px';
+          roleMarquee.el.style.top = top + 'px';
+          roleMarquee.el.style.width = width + 'px';
+          roleMarquee.el.style.height = height + 'px';
+          var live = {};
+          Object.keys(roleMarquee.base).forEach(function (role) { live[role] = true; });
+          roleChipList().forEach(function (el) {
+            var rect = el.getBoundingClientRect();
+            var hit = rect.left < left + width && rect.right > left && rect.top < top + height && rect.bottom > top;
+            var role = el.getAttribute('data-role-drag');
+            if (hit && role) live[role] = true;
+            el.classList.toggle('selected', Boolean(role && live[role]));
+            el.setAttribute('aria-selected', role && live[role] ? 'true' : 'false');
+          });
+          roleMarquee.live = live;
+        });
+        document.addEventListener('mouseup', function () {
+          if (!roleMarquee.active) return;
+          var moved = roleMarquee.moved;
+          var live = roleMarquee.live;
+          if (roleMarquee.el) { roleMarquee.el.remove(); roleMarquee.el = null; }
+          roleMarquee.active = false;
+          roleMarquee.moved = false;
+          if (moved) {
+            state.selectedRoles = live;
+            var first = null;
+            roleChipList().forEach(function (el) {
+              var role = el.getAttribute('data-role-drag');
+              if (!first && role && live[role]) first = role;
+            });
+            state.roleAnchor = first;
+            render();
+          } else if (!roleMarquee.additive && Object.keys(state.selectedRoles || {}).length) {
+            state.selectedRoles = {};
+            state.roleAnchor = null;
+            render();
+          }
+        });
+
+        function dragGhostText(roles) {
+          return roles.length > 1 ? ('拖动 ' + roles.length + ' 个角色') : formatRole(roles[0] || '');
+        }
+        function cleanupRoleDrag() {
+          var dragging = document.querySelectorAll('.role-chip.dragging');
+          for (var i = 0; i < dragging.length; i++) dragging[i].classList.remove('dragging');
+          if (dragState.overZone) dragState.overZone.classList.remove('drag-over');
+          if (dragState.ghost && dragState.ghost.parentNode) dragState.ghost.parentNode.removeChild(dragState.ghost);
+          dragState.overZone = null;
+          dragState.roles = [];
+          dragState.fromZones = {};
+          dragState.ghost = null;
+        }
+
+        document.addEventListener('dragstart', function (event) {
+          var target = event.target;
+          var chip = target && target.closest ? target.closest('.role-chip[data-role-drag]') : null;
+          if (!chip) return;
+          if (state.busy) { event.preventDefault(); return; }
+          var role = chip.getAttribute('data-role-drag');
+          if (!state.selectedRoles[role]) {
+            state.selectedRoles = {};
+            state.selectedRoles[role] = true;
+            state.roleAnchor = role;
+            updateRoleSelectionDom();
+          }
+          var roles = selectedRoleNamesFromDom();
+          if (!roles.length) roles = [role];
+          dragState.roles = roles;
+          dragState.fromZones = {};
+          var chipByRole = {};
+          roleChipList().forEach(function (el) { chipByRole[el.getAttribute('data-role-drag')] = el; });
+          roles.forEach(function (r) {
+            var el = chipByRole[r];
+            if (el) {
+              dragState.fromZones[r] = el.getAttribute('data-current-zone');
+              el.classList.add('dragging');
+            }
+          });
+          ignoreNextRoleClick = true;
+          try {
+            event.dataTransfer.effectAllowed = 'move';
+            event.dataTransfer.setData('text/plain', roles.join(','));
+            var ghost = document.createElement('div');
+            ghost.className = 'role-drag-ghost';
+            ghost.textContent = dragGhostText(roles);
+            document.body.appendChild(ghost);
+            dragState.ghost = ghost;
+            event.dataTransfer.setDragImage(ghost, 14, 14);
+          } catch (e) {}
+        });
+
+        document.addEventListener('dragover', function (event) {
+          if (!dragState.roles.length) return;
+          var target = event.target;
+          var zone = target && target.closest ? target.closest('[data-drop-zone]') : null;
+          if (!zone) return;
+          event.preventDefault();
+          try { event.dataTransfer.dropEffect = 'move'; } catch (e) {}
+          if (dragState.overZone && dragState.overZone !== zone) dragState.overZone.classList.remove('drag-over');
+          dragState.overZone = zone;
+          zone.classList.add('drag-over');
+        });
+
+        document.addEventListener('dragleave', function (event) {
+          var zone = dragState.overZone;
+          if (!zone) return;
+          if (!event.relatedTarget || !zone.contains(event.relatedTarget)) {
+            zone.classList.remove('drag-over');
+            dragState.overZone = null;
+          }
+        });
+
+        document.addEventListener('drop', function (event) {
+          if (!dragState.roles.length) return;
+          var target = event.target;
+          var zone = target && target.closest ? target.closest('[data-drop-zone]') : null;
+          if (!zone) return;
+          event.preventDefault();
+          var roles = dragState.roles.slice();
+          var fromZones = Object.assign({}, dragState.fromZones);
+          var zoneKey = zone.getAttribute('data-drop-zone');
+          var agentName = zone.getAttribute('data-drop-agent');
+          var modelName = zone.getAttribute('data-drop-model') || '';
+          var effortName = zone.getAttribute('data-drop-effort') || '';
+          cleanupRoleDrag();
+          if (!roles.length || !agentName) return;
+          var moveRoles = roles.filter(function (role) { return fromZones[role] !== zoneKey; });
+          if (!moveRoles.length) return;
+          if (modelName) void reassignRoles(moveRoles, agentName, modelName, effortName);
+          else void reassignRoles(moveRoles, agentName, '', '');
+        });
+
+        document.addEventListener('dragend', function () {
+          cleanupRoleDrag();
+          window.setTimeout(function () { ignoreNextRoleClick = false; }, 150);
+        });
+
+        function init() {
+          try {
+            if (orca && orca.plugin && orca.plugin.on) {
+              orca.plugin.on('runs.changed', function () {
+                void refreshList(state.selectedRunId || undefined, true);
+              });
+              orca.plugin.on('submissions.changed', function () {
+                void refreshList(state.selectedRunId || undefined, true);
+              });
+            }
+          } catch (e) {}
+          try {
+            if (orca && orca.on) {
+              orca.on('workspace.changed', function () {
+                void refreshList(undefined, true);
+              });
+            }
+          } catch (e) {}
+          void refreshList(undefined, false);
+          setInterval(function () {
+            if (document.visibilityState === 'hidden') return;
+            if (state.busy || state.refreshing || !state.loaded) return;
+            void refreshList(state.selectedRunId || undefined, true);
+          }, REFRESH_INTERVAL_MS);
+        }
+
+        init();
+      })();
+    </script>
+  </body>
+</html>

@@ -11,19 +11,33 @@ from .store import RunStore
 
 def _check_passed(role: str, data: dict[str, Any]) -> bool:
     if role == "validation_filter":
-        return bool(data.get("compliant")) and data.get("protocol_unchanged") is not False
+        return data.get("compliant") is True and data.get("protocol_unchanged") is True
     if role == "reference_verifier":
         hallucinations = data.get("hallucinated") or []
         refs = data.get("verified_references") or []
-        all_ok = bool(data.get("all_verified")) and not hallucinations
-        # If verified_references list exists, every entry must be marked verified.
+        all_ok = (
+            data.get("all_verified") is True
+            and not hallucinations
+            and bool(refs)
+            and not data.get("engine_reference_mismatches")
+        )
+        # Every reported reference entry must be marked verified.
         if refs and any(not r.get("verified", False) for r in refs if isinstance(r, dict)):
             all_ok = False
         return all_ok
     if role == "code_auditor":
-        return bool(data.get("aligned")) and not data.get("discrepancies")
+        return data.get("aligned") is True and not data.get("discrepancies")
     if role == "score_verifier":
-        return bool(data.get("reproduced")) and not data.get("mismatches")
+        if data.get("reproduced") is not True or data.get("mismatches") or data.get("engine_mismatches"):
+            return False
+        reported = data.get("reported_metrics")
+        reproduced = data.get("reproduced_metrics")
+        if not isinstance(reported, dict) or not isinstance(reproduced, dict):
+            return False
+        tolerance = data.get("tolerance", 0.01)
+        if not isinstance(tolerance, (int, float)) or isinstance(tolerance, bool):
+            tolerance = 0.01
+        return not compare_metric_dicts(reported, reproduced, tolerance=float(tolerance))
     return False
 
 
@@ -73,9 +87,21 @@ def write_integrity_report(store: RunStore, run_id: str, report: dict[str, Any])
     return str(final_path)
 
 
+def _comparable_metrics(obj: dict[str, Any]) -> dict[str, Any]:
+    """Use the headline ``overall`` block when present, otherwise compare flat fields."""
+    if not isinstance(obj, dict):
+        return {}
+    overall = obj.get("overall")
+    if isinstance(overall, dict):
+        return overall
+    return obj
+
+
 def compare_metric_dicts(reported: dict[str, Any], reproduced: dict[str, Any], tolerance: float = 0.01) -> list[dict[str, Any]]:
-    """Compare flat numeric metrics; returns a list of mismatch descriptions."""
+    """Compare headline numeric metrics; returns a list of mismatch descriptions."""
     mismatches: list[dict[str, Any]] = []
+    reported = _comparable_metrics(reported)
+    reproduced = _comparable_metrics(reproduced)
     for key, value in (reported or {}).items():
         if not isinstance(value, (int, float)) or isinstance(value, bool):
             continue

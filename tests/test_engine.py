@@ -110,6 +110,80 @@ class FullPipelineTests(EngineTestBase):
         self.assertTrue(final["state"]["final"]["report_path"])
 
 
+class ManualResumeTests(EngineTestBase):
+    def _make_failed_run(self, run_id: str, *, with_result: bool):
+        store, problem, config, adapter, run = setup_run(self.tmp, MockAdapter, run_id=run_id)
+        engine = self.make_engine(adapter)
+        self.assertEqual(engine.step(), "running")
+        run = store.load_run(run_id)
+        task_id = run["active_tasks"][0]
+        task = store.load_task(run_id, task_id)
+        if with_result:
+            store.write_result(run_id, task_id, adapter.respond(task, run))
+        task["status"] = "failed"
+        task["error"] = "simulated worker failure"
+        task["finished_at"] = "2026-12-19T16:18:12Z"
+        store.save_task(run_id, task)
+        run["active_tasks"].remove(task_id)
+        engine._finalize_run("failed", outcome="task_failed", error=f"{task['role']} ({task_id}): simulated worker failure")
+        self.assertEqual(store.load_run(run_id)["status"], "failed")
+        return store, engine, task_id
+
+    def test_resume_consumes_late_result_file_and_finishes(self) -> None:
+        store, engine, task_id = self._make_failed_run("resume-result", with_result=True)
+        self.assertEqual(engine.resume_after_stop(), "running")
+        run = store.load_run("resume-result")
+        self.assertEqual(run["status"], "running")
+        self.assertNotIn("final", run["state"])
+        self.assertIsNone(run["error"])
+        self.assertIn(task_id, run["active_tasks"])
+        task = store.load_task("resume-result", task_id)
+        self.assertEqual(task["status"], "running")
+        self.assertEqual(task["resumed_action"], "result_pending")
+        self.assertEqual(task["resume_count"], 1)
+        self.assertIn(task_id, run["control"]["decisions"][-1]["recovered_tasks"])
+        events = [e["event"] for e in store.read_events("resume-result")]
+        self.assertIn("task.resumed", events)
+        self.assertIn("run.resumed", events)
+        # Next steps consume the existing result and finish the full pipeline.
+        self.assertEqual(engine.run_until_stop(max_steps=300), "completed")
+
+    def test_resume_redispatches_failed_task_without_result(self) -> None:
+        store, engine, task_id = self._make_failed_run("resume-retry", with_result=False)
+        self.assertEqual(engine.resume_after_stop(), "running")
+        task = store.load_task("resume-retry", task_id)
+        self.assertEqual(task["status"], "running")
+        self.assertEqual(task["resumed_action"], "redispatched")
+        self.assertEqual((task.get("orca") or {}).get("backend"), "mock")
+        run = store.load_run("resume-retry")
+        self.assertIn(task_id, run["active_tasks"])
+        self.assertEqual(engine.run_until_stop(max_steps=300), "completed")
+
+    def test_resume_cancelled_run_redispatches_cancelled_tasks(self) -> None:
+        store, problem, config, adapter, run = setup_run(self.tmp, MockAdapter, run_id="resume-cancel")
+        engine = self.make_engine(adapter)
+        self.assertEqual(engine.step(), "running")
+        run = store.load_run("resume-cancel")
+        task_id = run["active_tasks"][0]
+        store.apply_control("resume-cancel", "cancel", note="accidental")
+        self.assertEqual(engine.step(), "cancelled")
+        self.assertEqual(store.load_task("resume-cancel", task_id)["status"], "cancelled")
+        self.assertEqual(engine.resume_after_stop(), "running")
+        saved = store.load_run("resume-cancel")
+        self.assertEqual(saved["status"], "running")
+        self.assertFalse(saved["control"]["cancel_requested"])
+        self.assertIn(task_id, saved["active_tasks"])
+        self.assertEqual(store.load_task("resume-cancel", task_id)["status"], "running")
+        self.assertEqual(engine.run_until_stop(max_steps=300), "completed")
+
+    def test_resume_rejects_non_terminal_run(self) -> None:
+        store, problem, config, adapter, run = setup_run(self.tmp, MockAdapter, run_id="resume-invalid")
+        engine = self.make_engine(adapter)
+        self.assertEqual(engine.step(), "running")
+        with self.assertRaises(ValueError):
+            engine.resume_after_stop()
+
+
 class GateAndControlTests(EngineTestBase):
     def test_gate_approval_flow(self) -> None:
         store, problem, config, adapter, run = setup_run(
@@ -264,6 +338,14 @@ class RepairAdapter(MockAdapter):
         self.repair_results = []
 
     def _role_validation_filter(self, ctx, task, run_id):
+        if (task.get("context") or {}).get("purpose") == "experiment_compliance":
+            return {
+                "compliant": True,
+                "violations": [],
+                "checks": [{"name": "evaluation protocol unchanged", "passed": True}],
+                "protocol_unchanged": True,
+                "protocol_hash": "mock-protocol-v1",
+            }
         self.validation_calls += 1
         if self.validation_calls == 1:
             return {
@@ -284,6 +366,7 @@ class RepairAdapter(MockAdapter):
                 "reproduce_command": "python -m repaired --full",
                 "changed_files": ["method.py"],
                 "protocol_unchanged": True,
+                "protocol_hash": "mock-protocol-v1",
                 "notes": "Reverted protocol change and fixed reproduction.",
             }
         return super()._role_fullset_engineering(ctx, task, run_id)
@@ -330,7 +413,7 @@ class MetaRefineAdapter(MockAdapter):
         self.meta_calls += 1
         if self.meta_calls == 1:
             return {
-                "decision": "REJECT",
+                "decision": "REFINE",
                 "score": 5.0,
                 "meta_critique": "Refine the core hypothesis to strengthen the contribution.",
                 "required_changes": ["improve idea"],
@@ -344,7 +427,7 @@ class MetaRefineAdapter(MockAdapter):
 
 
 class MetaRefinementTests(EngineTestBase):
-    def test_review_rebuttal_meta_reject_triggers_idea_refinement_cycle(self) -> None:
+    def test_review_rebuttal_meta_refine_triggers_idea_refinement_cycle(self) -> None:
         store, problem, config, adapter, run = setup_run(
             self.tmp,
             MetaRefineAdapter,

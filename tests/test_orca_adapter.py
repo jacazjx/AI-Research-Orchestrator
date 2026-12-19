@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -35,6 +36,16 @@ class OrcaAdapterTest(unittest.TestCase):
         os.environ.pop("FAKE_ORCA_MODE", None)
         os.environ.pop("FAKE_ORCA_FAIL_RUNCREATE", None)
         os.environ.pop("FAKE_ORCA_WORKER_STATE", None)
+        for key in (
+            "FAKE_ORCA_LAUNCH_SURFACE",
+            "FAKE_ORCA_TERMINAL_STATUS",
+            "FAKE_ORCA_AGENT_STATE",
+            "FAKE_ORCA_CONTINUATION_SEARCH",
+            "FAKE_ORCA_CONTINUATION_STATE",
+            "FAKE_ORCA_CONTINUATION_AGENT",
+            "FAKE_ORCA_READ_TEXT",
+        ):
+            os.environ.pop(key, None)
         problem_path = make_problem(self.tmp)
         self.problem = load_problem(problem_path)
         self.config = build_run_config(self.problem, adapter="orca", project_root=self.project)
@@ -134,7 +145,7 @@ class OrcaAdapterTest(unittest.TestCase):
 
     def test_missing_result_fails_after_agent_done_grace(self) -> None:
         os.environ["FAKE_ORCA_MODE"] = "noresult"
-        adapter = self.make_adapter(settled_grace_seconds=0.0)
+        adapter = self.make_adapter(settled_grace_seconds=0.0, handoff_grace_seconds=0.0)
         task, prompt_file, result_file, prompt_text = self.make_task(isolated=False)
         meta = adapter.start(task, self.run, prompt_text)
         task["orca"] = meta
@@ -179,6 +190,184 @@ class OrcaAdapterTest(unittest.TestCase):
         result_file.write_text(json.dumps({"status": "ok", "summary": "done", "data": {"x": 1}}), encoding="utf-8")
         poll = adapter.poll(task, self.run)
         self.assertEqual(poll.state, "completed")
+
+    def test_surface_option_is_passed_to_agent_launch(self) -> None:
+        adapter = self.make_adapter(surface="terminal")
+        task, prompt_file, result_file, prompt_text = self.make_task(isolated=False)
+        adapter.start(task, self.run, prompt_text)
+        log = self.read_log()
+        self.assertEqual(log[-1][:2], ["agent", "launch"])
+        idx = log[-1].index("--surface")
+        self.assertEqual(log[-1][idx + 1], "terminal")
+
+    def test_parse_structured_launch_derives_session_from_handle(self) -> None:
+        adapter = self.make_adapter()
+        parsed = adapter._parse_launch(
+            {
+                "ok": True,
+                "result": {
+                    "outcome": {
+                        "kind": "structured",
+                        "handle": "structured-agent-session-41b1a8ef-c676-454b-811f-bb2e5a09f638",
+                    },
+                    "prompt": {"outcome": "sent"},
+                },
+            }
+        )
+        self.assertEqual(parsed["session_id"], "orca_session_id:41b1a8ef-c676-454b-811f-bb2e5a09f638")
+        self.assertEqual(parsed["outcome_kind"], "structured")
+        self.assertEqual(parsed["handle"], "structured-agent-session-41b1a8ef-c676-454b-811f-bb2e5a09f638")
+
+    def test_retry_reuses_isolated_worktree(self) -> None:
+        adapter = self.make_adapter()
+        task, prompt_file, result_file, prompt_text = self.make_task(isolated=True)
+        meta = adapter.start(task, self.run, prompt_text)
+        task["orca"] = meta
+        task["workspace"] = meta["workspace"]
+        result_file.unlink(missing_ok=True)
+        retry_meta = adapter.retry(task, self.run, prompt_text)
+        self.assertTrue(retry_meta.get("reused_workspace"))
+        log = self.read_log()
+        self.assertEqual(sum(1 for row in log if row[:2] == ["worktree", "create"]), 1)
+        launches = [row for row in log if row[:2] == ["agent", "launch"]]
+        self.assertEqual(len(launches), 2)
+        idx = launches[1].index("--worktree")
+        self.assertEqual(launches[1][idx + 1], f"path:{meta['workspace']['path']}")
+
+    def test_isolated_worktree_seeds_prior_codebase(self) -> None:
+        prior = self.tmp / "prior-worktree"
+        (prior / "pkg").mkdir(parents=True)
+        (prior / "pkg" / "impl.py").write_text("prior candidate implementation\n", encoding="utf-8")
+        adapter = self.make_adapter()
+        task, prompt_file, result_file, prompt_text = self.make_task(isolated=True)
+        task["context"]["source_codebase_path"] = str(prior)
+        meta = adapter.start(task, self.run, prompt_text)
+        wt_path = Path(meta["workspace"]["path"])
+        self.assertEqual((wt_path / "pkg" / "impl.py").read_text(encoding="utf-8"), "prior candidate implementation\n")
+        self.assertEqual(meta["worktree"].get("seeded_from"), str(prior.resolve()))
+        # Main project sync still ran alongside source seeding.
+        self.assertTrue((wt_path / "tracked.txt").exists())
+        self.assertTrue((wt_path / "untracked.txt").exists())
+
+    def test_terminal_surface_exit_without_result_is_detected(self) -> None:
+        os.environ["FAKE_ORCA_LAUNCH_SURFACE"] = "terminal"
+        os.environ["FAKE_ORCA_MODE"] = "noresult"
+        os.environ["FAKE_ORCA_TERMINAL_STATUS"] = "exited"
+        adapter = self.make_adapter(settled_grace_seconds=0.0, handoff_grace_seconds=0.0)
+        task, prompt_file, result_file, prompt_text = self.make_task(isolated=False)
+        meta = adapter.start(task, self.run, prompt_text)
+        self.assertEqual(meta["outcome_kind"], "terminal")
+        self.assertIsNone(meta["session_id"])
+        self.assertEqual(meta["handle"], "term-1")
+        self.assertEqual(meta["pane_key"], "pane-term-1")
+        task["orca"] = meta
+        first = adapter.poll(task, self.run)
+        self.assertEqual(first.state, "running")
+        second = adapter.poll(task, self.run)
+        self.assertEqual(second.state, "failed")
+        self.assertIn("terminal exited without writing result file", second.error or "")
+        self.assertIn("fake terminal log line", second.log)
+
+    def test_terminal_exit_follows_orca_continuation_session(self) -> None:
+        os.environ["FAKE_ORCA_LAUNCH_SURFACE"] = "terminal"
+        os.environ["FAKE_ORCA_MODE"] = "noresult"
+        os.environ["FAKE_ORCA_TERMINAL_STATUS"] = "exited"
+        os.environ["FAKE_ORCA_CONTINUATION_SEARCH"] = "1"
+        os.environ["FAKE_ORCA_CONTINUATION_STATE"] = "working"
+        adapter = self.make_adapter(
+            settled_grace_seconds=0.0,
+            handoff_grace_seconds=120.0,
+            continuation_probe_seconds=0.0,
+        )
+        task, prompt_file, result_file, prompt_text = self.make_task(isolated=False)
+        meta = adapter.start(task, self.run, prompt_text)
+        task["orca"] = meta
+        first = adapter.poll(task, self.run)
+        self.assertEqual(first.state, "running")
+        self.assertEqual(task["orca"].get("continuation_session_id"), "cont-1")
+        self.assertTrue(first.raw.get("handoff"))
+        # The handoff is found by searching for the terminal's Orca pane key.
+        log = self.read_log()
+        self.assertTrue(any(row[:2] == ["search", "pane-term-1"] for row in log), log)
+
+        second = adapter.poll(task, self.run)
+        self.assertEqual(second.state, "running")
+        self.assertEqual(second.raw.get("continuation_state"), "working")
+
+        result_file.write_text(json.dumps({"status": "ok", "summary": "done", "data": {"x": 1}}), encoding="utf-8")
+        third = adapter.poll(task, self.run)
+        self.assertEqual(third.state, "completed")
+        self.assertEqual(third.result["summary"], "done")
+
+    def test_structured_chat_handoff_follows_continuation_session(self) -> None:
+        os.environ["FAKE_ORCA_MODE"] = "noresult"
+        os.environ["FAKE_ORCA_AGENT_STATE"] = "done"
+        os.environ["FAKE_ORCA_CONTINUATION_SEARCH"] = "1"
+        os.environ["FAKE_ORCA_CONTINUATION_STATE"] = "working"
+        adapter = self.make_adapter(
+            settled_grace_seconds=0.0,
+            handoff_grace_seconds=120.0,
+            continuation_probe_seconds=0.0,
+        )
+        task, prompt_file, result_file, prompt_text = self.make_task(isolated=False)
+        meta = adapter.start(task, self.run, prompt_text)
+        self.assertEqual(meta["outcome_kind"], "structured")
+        task["orca"] = meta
+        first = adapter.poll(task, self.run)
+        self.assertEqual(first.state, "running")
+        self.assertEqual(task["orca"].get("continuation_session_id"), "cont-1")
+        # Without a pane key, the unique result filename locates the handoff.
+        log = self.read_log()
+        self.assertTrue(any(row[:2] == ["search", result_file.name] for row in log), log)
+        result_file.write_text(json.dumps({"status": "ok", "summary": "chat handoff done", "data": {}}), encoding="utf-8")
+        second = adapter.poll(task, self.run)
+        self.assertEqual(second.state, "completed")
+
+    def test_continuation_done_without_result_fails_after_handoff_grace(self) -> None:
+        os.environ["FAKE_ORCA_LAUNCH_SURFACE"] = "terminal"
+        os.environ["FAKE_ORCA_MODE"] = "noresult"
+        os.environ["FAKE_ORCA_TERMINAL_STATUS"] = "exited"
+        os.environ["FAKE_ORCA_CONTINUATION_SEARCH"] = "1"
+        os.environ["FAKE_ORCA_CONTINUATION_STATE"] = "working"
+        adapter = self.make_adapter(
+            settled_grace_seconds=0.0,
+            handoff_grace_seconds=0.05,
+            continuation_probe_seconds=0.0,
+        )
+        task, prompt_file, result_file, prompt_text = self.make_task(isolated=False)
+        meta = adapter.start(task, self.run, prompt_text)
+        task["orca"] = meta
+        first = adapter.poll(task, self.run)
+        self.assertEqual(first.state, "running")
+        self.assertEqual(meta.get("continuation_session_id"), "cont-1")
+        os.environ["FAKE_ORCA_CONTINUATION_STATE"] = "done"
+        waiting = adapter.poll(task, self.run)
+        self.assertEqual(waiting.state, "running")
+        time.sleep(0.07)
+        failed = adapter.poll(task, self.run)
+        self.assertEqual(failed.state, "failed")
+        self.assertIn("continuation agent", failed.error or "")
+        self.assertIn("fake transcript log line", failed.log)
+
+    def test_continuation_found_via_agent_list_fallback(self) -> None:
+        os.environ["FAKE_ORCA_LAUNCH_SURFACE"] = "terminal"
+        os.environ["FAKE_ORCA_MODE"] = "noresult"
+        os.environ["FAKE_ORCA_TERMINAL_STATUS"] = "exited"
+        os.environ["FAKE_ORCA_CONTINUATION_STATE"] = "working"
+        adapter = self.make_adapter(
+            settled_grace_seconds=0.0,
+            handoff_grace_seconds=120.0,
+            continuation_probe_seconds=0.0,
+        )
+        task, prompt_file, result_file, prompt_text = self.make_task(isolated=False)
+        # Agent-list fallback verifies the candidate session's first prompt.
+        os.environ["FAKE_ORCA_READ_TEXT"] = f"... {result_file.name} ... Orca pane: pane-term-1"
+        meta = adapter.start(task, self.run, prompt_text)
+        task["orca"] = meta
+        poll = adapter.poll(task, self.run)
+        self.assertEqual(poll.state, "running")
+        self.assertEqual(meta.get("continuation_session_id"), "cont-1")
+        self.assertEqual((meta.get("continuation_session") or {}).get("source"), "agent_list")
 
     def test_orchestration_backend_falls_back_to_agent(self) -> None:
         os.environ["FAKE_ORCA_FAIL_RUNCREATE"] = "1"

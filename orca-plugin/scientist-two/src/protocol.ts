@@ -1,4 +1,4 @@
-// Shared panel <-> worker contract for the ScientistTwo Orca console.
+// Shared panel <-> worker contract for the ResearchCopilot Orca console.
 export {}
 
 export type RunSummary = {
@@ -60,6 +60,46 @@ export type ProblemInfo = {
   title: string
   path: string
   relative: string
+  ready?: boolean
+}
+
+export type ProjectRow = {
+  key: string
+  id: string
+  name: string
+  kind: string
+  hostId: string
+  path: string
+  hidden: boolean
+  tag: 'research' | 'other' | null
+  isResearch: boolean
+  workspaceId: string | null
+  workspaceName: string | null
+  workspaceCount: number
+  local: boolean
+  runs: RunSummary[]
+  problems: ProblemInfo[]
+}
+
+export type AgentMap = Record<string, { agent: string; model?: string | null; effort?: string | null }>
+export type AgentCard = { id: string; agent: string; model: string; effort?: string; label?: string }
+
+export type AgentModelEffortOption = { value: string; label: string; description?: string }
+export type AgentModelOption = {
+  id: string
+  label: string
+  description?: string
+  isDefault: boolean
+  defaultEffort?: string
+  efforts: AgentModelEffortOption[]
+}
+export type AgentModelCatalog = {
+  ok: boolean
+  agent: string
+  models: AgentModelOption[]
+  defaultModel: string
+  defaultEffort: string
+  message?: string
 }
 
 export type RunDetail = {
@@ -75,7 +115,7 @@ export type RunDetail = {
     control?: Record<string, unknown>
     gates?: string[]
     budgets?: Record<string, unknown>
-    agents?: Record<string, { agent?: string; model?: string | null }>
+    agents?: AgentMap
     adapter?: string | null
     project_root?: string | null
     created_at?: string
@@ -106,12 +146,77 @@ export type ControlOutcome = {
   detail?: RunDetail | null
 }
 
+export type ProjectGroup = {
+  id: string
+  name: string
+}
+
+export type SubmissionStage =
+  | 'preparing'
+  | 'drafted'
+  | 'submitted'
+  | 'under_review'
+  | 'revision'
+  | 'accepted'
+  | 'published'
+  | 'rejected'
+
+export type SubmissionHistoryEntry = {
+  ts: string
+  stage: SubmissionStage
+}
+
+export type SubmissionRow = {
+  projectKey: string
+  stage: SubmissionStage
+  venue: string
+  title: string
+  note: string
+  created_at?: string
+  updated_at: string
+  history?: SubmissionHistoryEntry[]
+}
+
+export type Personalization = {
+  background: string
+  accent: string
+  cardOpacity: number
+}
+
+export type ProjectListResult = {
+  projects: ProjectRow[]
+  tags: Record<string, string>
+  order: string[]
+  pinned: Record<string, string[]>
+  groups: ProjectGroup[]
+  memberships: Record<string, string>
+  archived: string[]
+  submissions: Record<string, SubmissionRow>
+  personalization: Personalization
+  personalizationPath: string
+  globalAgents: AgentMap
+  globalOverrides: Record<string, { agent?: string; model?: string | null }>
+  globalAgentCards?: AgentCard[]
+  globalPath: string
+  defaultParentDir: string
+  updatedAt: string
+}
+
 declare module 'orca' {
   interface PluginRequests {
     /** List research runs and available problem packs in the focused workspace. */
     'runs.list': {
       input: Record<string, never>
-      output: { projectPath: string | null; runs: RunSummary[]; problems: ProblemInfo[] }
+      output: {
+        projectPath: string | null
+        projectName: string | null
+        workspaceId: string | null
+        projectKey: string | null
+        submission: SubmissionRow | null
+        runs: RunSummary[]
+        problems: ProblemInfo[]
+        agentCards?: AgentCard[]
+      }
     }
     /** Full detail for one run (phases, tasks, events, evidence, audit). */
     'run.detail': {
@@ -124,25 +229,210 @@ declare module 'orca' {
         runId: string
         action: ControlAction
         role?: string
+        roles?: string[]
         agent?: string
+        model?: string
+        effort?: string
+        clearModel?: boolean
         note?: string
         key?: string
         value?: string
       }
       output: ControlOutcome
     }
-    /** Launch `scientist-two run <runId>` in an Orca terminal of the focused workspace. */
+    /** Launch `scientist-two run <runId>` in an Orca terminal of the targeted/focused workspace. */
     'run.engine': {
-      input: { runId: string }
+      input: { runId: string; projectPath?: string; workspaceId?: string }
       output: { started: boolean; command?: string; message: string }
     }
-    /** Create a new research run from a problem pack. */
+    /** Create a new research run from a problem pack in the focused or named project. */
     'run.create': {
-      input: { problemPath: string; adapter: string; runId?: string }
+      input: { problemPath: string; adapter: string; runId?: string; projectPath?: string }
       output: ControlOutcome
+    }
+    /** Create an empty problem pack template (or copy the bundled example) and initialize the workspace. */
+    'problems.create': {
+      input: {
+        mode: 'empty' | 'example'
+        projectPath?: string
+      }
+      output: {
+        ok: boolean
+        message: string
+        problem?: ProblemInfo
+        problems?: ProblemInfo[]
+      }
+    }
+    /** List the models and reasoning-effort levels an Orca agent supports. */
+    'problems.agentModels': {
+      input: { agent: string; projectPath?: string }
+      output: AgentModelCatalog
+    }
+    /** Launch an Orca agent (Chat or CLI per the user's Orca setting) to fill the empty problem pack. */
+    'problems.launchAgent': {
+      input: { agent: string; problemPath: string; projectPath?: string; model?: string; effort?: string }
+      output: { started: boolean; message: string; terminalId?: string; sessionId?: string; surface?: 'chat' | 'terminal' }
+    }
+    /** List all Orca projects with tags, runs, problems and global agent defaults. */
+    'projects.list': {
+      input: Record<string, never>
+      output: ProjectListResult
+    }
+    /** Tag a project as a research project, another project, or clear its tag. */
+    'projects.tag': {
+      input: { projectKey: string; tag: 'research' | 'other' | null }
+      output: { ok: boolean; message: string; tags?: Record<string, string> }
+    }
+    /** Open a project's workspace in Orca's normal project view. */
+    'projects.open': {
+      input: { projectKey?: string; workspaceId?: string }
+      output: { ok: boolean; message: string; workspaceId?: string }
+    }
+    /** Create a folder project in the dashboard, seed the example pack and tag it research. */
+    'projects.createResearch': {
+      input: { name?: string; parentDir?: string; projectDir?: string; seedExample?: boolean }
+      output: { ok: boolean; message: string; projectDir?: string; projectKey?: string | null }
+    }
+    /** Save Dashboard project layout: card order, per-group pinning, custom groups and archive. */
+    'projects.layout.set': {
+      input: {
+        order?: string[]
+        pinned?: Record<string, string[]> | string[]
+        groups?: ProjectGroup[]
+        memberships?: Record<string, string>
+        archived?: string[]
+      }
+      output: {
+        ok: boolean
+        message: string
+        order?: string[]
+        pinned?: Record<string, string[]>
+        groups?: ProjectGroup[]
+        memberships?: Record<string, string>
+        archived?: string[]
+      }
+    }
+    /** Open the operating system's folder picker for the new-project dialog. */
+    'dialog.pickFolder': {
+      input: { title?: string; defaultPath?: string }
+      output: { picked: boolean; path?: string; message?: string }
+    }
+    /** Update submission-lifecycle tracking for one project (stage / venue / title / note). */
+    'submissions.set': {
+      input: {
+        projectKey: string
+        stage?: SubmissionStage | null
+        venue?: string
+        title?: string
+        note?: string
+      }
+      output: {
+        ok: boolean
+        message: string
+        submission?: SubmissionRow | null
+        submissions?: Record<string, SubmissionRow>
+      }
+    }
+    /** Update Dashboard personalization (page background, accent color, card opacity). */
+    'personalization.set': {
+      input: { background?: string | null; accent?: string | null; cardOpacity?: number | null }
+      output: {
+        ok: boolean
+        message: string
+        personalization?: Personalization
+        path?: string
+      }
+    }
+    /** Restore Dashboard personalization to the built-in defaults. */
+    'personalization.reset': {
+      input: Record<string, never>
+      output: {
+        ok: boolean
+        message: string
+        personalization?: Personalization
+        path?: string
+      }
+    }
+    /** List installed Agents with their model and reasoning-effort catalogs. */
+    'agents.modelCatalog': {
+      input: { projectPath?: string; refresh?: boolean }
+      output: {
+        ok: boolean
+        agents: Array<{
+          agent: string
+          models: AgentModelOption[]
+          defaultModel: string
+          defaultEffort: string
+          message?: string
+        }>
+        message?: string
+      }
+    }
+    /** List enabled installed Agents using Orca's installed-agent rules. */
+    'agents.installed': {
+      input: { projectPath?: string; refresh?: boolean }
+      output: {
+        ok: boolean
+        agents: Array<{ id: string; name: string; default: boolean }>
+        message?: string
+      }
+    }
+    /** Persist the Agent cards shown in one project's reassignment panel. */
+    'projects.agentCards.set': {
+      input: { projectKey?: string; projectPath?: string; cards: AgentCard[] }
+      output: { ok: boolean; message: string; cards: AgentCard[] }
+    }
+    /** Persist the global Agent cards and optionally update roles assigned to a changed card. */
+    'global.agentCards.set': {
+      input: {
+        cards: AgentCard[]
+        roleUpdates?: Array<{ role: string; agent: string; model?: string; effort?: string }>
+      }
+      output: {
+        ok: boolean
+        message: string
+        cards: AgentCard[]
+        agents?: AgentMap
+        overrides?: Record<string, { agent?: string; model?: string | null }>
+      }
+    }
+    /** Read the global cross-agent assignment defaults. */
+    'global.agents.get': {
+      input: Record<string, never>
+      output: {
+        agents: AgentMap
+        overrides: Record<string, { agent?: string; model?: string | null }>
+        agentCards?: AgentCard[]
+        path: string
+        baseAgents: AgentMap
+      }
+    }
+    /** Update one role's global model assignment (project-level settings still win). */
+    'global.agents.set': {
+      input: { role: string; agent?: string; model?: string; effort?: string; clear?: boolean }
+      output: {
+        ok: boolean
+        message: string
+        agents?: AgentMap
+        overrides?: Record<string, { agent?: string; model?: string | null }>
+      }
+    }
+    /** Clear all global Agent assignments back to the built-in defaults. */
+    'global.agents.reset': {
+      input: Record<string, never>
+      output: {
+        ok: boolean
+        message: string
+        agents?: AgentMap
+        overrides?: Record<string, { agent?: string; model?: string | null }>
+      }
     }
   }
   interface PluginPanelEvents {
     'runs.changed': { runId?: string; reason: string }
+    'projects.changed': { reason: string; projectKey?: string; projectPath?: string }
+    'submissions.changed': { reason: string; projectKey?: string }
+    'personalization.changed': { reason: string }
+    'global.changed': { reason: string; role?: string; agent?: string; model?: string }
   }
 }

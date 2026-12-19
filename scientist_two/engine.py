@@ -14,7 +14,9 @@ from pathlib import Path
 from typing import Any
 
 from . import prompts
-from .integrity import evaluate_integrity_checks, write_integrity_report
+from .config import load_global_agent_overrides, resolve_agent_entry
+from .integrity import _check_passed as _integrity_check_passed
+from .integrity import compare_metric_dicts, evaluate_integrity_checks, write_integrity_report
 from .models import compact_json, metric_value, new_id, slugify, utcnow
 from .roles import ROLE_SPECS
 from .store import RunStore
@@ -51,6 +53,14 @@ class Engine:
         """
         self.reload()
         if self.run["status"] in {"completed", "failed", "cancelled"}:
+            # reject / idle cancel controls mark the run terminal directly; ensure
+            # the final report and summary are still written on the next step.
+            if self.run["status"] == "cancelled" and not self.run.get("state", {}).get("final"):
+                self._finalize_run(
+                    "cancelled",
+                    outcome=self.run.get("outcome") or "cancelled",
+                    error=self.run.get("error") or (self.run.get("control") or {}).get("cancel_reason"),
+                )
             return self.run["status"]
 
         control = self.run["control"]
@@ -60,6 +70,9 @@ class Engine:
                 self.run_id,
                 {"event": "run.started", "phase": self.run.get("phase"), "message": "run started"},
             )
+            # Persist immediately so polls/UI/panels see running (and the event
+            # is not appended again on every step while tasks are in flight).
+            self.store.save_run(self.run)
         if control.get("cancel_requested"):
             self._cancel_active_tasks()
             self._finalize_run("cancelled", outcome="cancelled", error=control.get("cancel_reason"))
@@ -106,6 +119,121 @@ class Engine:
                 if not getattr(self.adapter, "synchronous", False):
                     time.sleep(min(interval, 0.2))
         return last_status
+
+    def resume_after_stop(self) -> str:
+        """Manually resume a failed or cancelled run from its persisted state.
+
+        - Clears the terminal status/final snapshot and returns to ``running``.
+        - Failed/cancelled tasks are put back in flight:
+          * if a valid result file already exists (e.g. produced by an Orca
+            continuation/handoff agent after the coordinator gave up), the task is
+            polled again and its result is consumed;
+          * otherwise the task is re-dispatched through ``adapter.retry`` (reusing
+            an isolated worktree when the adapter supports it).
+        - Other still-active tasks are left untouched and continue to be polled.
+        """
+        self.reload()
+        previous_status = str(self.run.get("status") or "")
+        if previous_status not in {"failed", "cancelled"}:
+            raise ValueError(f"run is not resumable (status={previous_status})")
+        previous_error = self.run.get("error")
+        state = self.run.setdefault("state", {})
+        state.pop("final", None)
+        control = self.run.setdefault("control", {})
+        control["paused"] = False
+        control["cancel_requested"] = False
+        control["cancel_reason"] = None
+        self.run["status"] = "running"
+        self.run["outcome"] = None
+        self.run["error"] = None
+        self.run["finished_at"] = None
+        active = self.run.setdefault("active_tasks", [])
+        recovered: list[str] = []
+        resumed_events: list[dict[str, Any]] = []
+        for task in self.store.list_tasks(self.run_id):
+            task_status = str(task.get("status") or "")
+            if task_status not in {"failed", "cancelled"}:
+                continue
+            task_id = str(task.get("id") or "")
+            if not task_id:
+                continue
+            role = str(task.get("role") or "")
+            previous_task_error = task.get("error")
+            task.pop("result", None)
+            task["error"] = None
+            task["finished_at"] = None
+            task["last_poll_at"] = None
+            task["started_at"] = utcnow()
+            task["resume_count"] = int(task.get("resume_count") or 0) + 1
+            if self.store.read_result(self.run_id, task_id) is not None:
+                # A result file appeared after the run stopped (for example an
+                # Orca "continue with another agent" handoff finished later).
+                task["status"] = "running"
+                task["resumed_action"] = "result_pending"
+            else:
+                prompt_path = self.store.prompt_file(self.run_id, task_id)
+                prompt_text = prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else ""
+                try:
+                    meta = self.adapter.retry(task, self.run, prompt_text)
+                except Exception as exc:
+                    task["status"] = "failed"
+                    task["error"] = f"manual resume failed to restart task: {exc}"
+                    task["finished_at"] = utcnow()
+                    self.store.save_task(self.run_id, task)
+                    self.run["status"] = "failed"
+                    self.run["outcome"] = "task_failed"
+                    self.run["error"] = f"{role} ({task_id}): {task['error']}"
+                    self.store.save_run(self.run)
+                    raise ValueError(self.run["error"]) from exc
+                task["orca"] = meta or {}
+                if isinstance(meta, dict) and meta.get("workspace"):
+                    task["workspace"] = meta["workspace"]
+                task["status"] = "running"
+                task["resumed_action"] = "redispatched"
+            self.store.save_task(self.run_id, task)
+            if task_id not in active:
+                active.append(task_id)
+            recovered.append(task_id)
+            resumed_events.append(
+                {
+                    "event": "task.resumed",
+                    "phase": self.run.get("phase"),
+                    "task_id": task_id,
+                    "role": role,
+                    "message": f"resuming {role} ({task['resumed_action']})",
+                    "data": {
+                        "action": task["resumed_action"],
+                        "previous_status": task_status,
+                        "previous_error": previous_task_error,
+                    },
+                }
+            )
+        now = utcnow()
+        control.setdefault("decisions", []).append(
+            {
+                "at": now,
+                "action": "resume",
+                "previous_status": previous_status,
+                "recovered_tasks": recovered,
+            }
+        )
+        self.store.save_run(self.run)
+        for event in resumed_events:
+            self.store.append_event(self.run_id, event)
+        self.store.append_event(
+            self.run_id,
+            {
+                "event": "run.resumed",
+                "phase": self.run.get("phase"),
+                "message": "run resumed manually",
+                "data": {
+                    "previous_status": previous_status,
+                    "previous_error": previous_error,
+                    "recovered_tasks": recovered,
+                },
+            },
+        )
+        return "running"
 
     # ================================================================== polling
     def _poll_active(self) -> None:
@@ -216,7 +344,23 @@ class Engine:
                 pass
             task["status"] = "running"
             task["attempts"] = attempts + 1
+            task["started_at"] = utcnow()
+            task["last_poll_at"] = None
+            task["orca"] = None
+            prompt_text = prompt_path.read_text(encoding="utf-8") if prompt_path.exists() else ""
             self.store.save_task(self.run_id, task)
+            # Re-dispatch the same task (reusing the isolated worktree when
+            # possible) so the worker actually sees the updated prompt and
+            # writes a corrected result instead of failing as "missing result".
+            try:
+                meta = self.adapter.retry(task, self.run, prompt_text)
+                task["orca"] = meta or {}
+                if isinstance(meta, dict) and meta.get("workspace"):
+                    task["workspace"] = meta["workspace"]
+                task["status"] = "running"
+                self.store.save_task(self.run_id, task)
+            except Exception as exc:
+                self._handle_task_failure(task, f"failed to restart after validation error: {exc}")
         else:
             self._handle_task_failure(task, f"invalid result after {attempts} attempt(s): {error}")
 
@@ -277,7 +421,13 @@ class Engine:
     def _dispatch_one(self, definition: dict[str, Any]) -> dict[str, Any]:
         role = definition["role"]
         spec = ROLE_SPECS[role]
-        agent_cfg = (self.run["config"].get("agents") or {}).get(role) or {}
+        config = self.run["config"]
+        base_cfg = (config.get("agents") or {}).get(role) or {}
+        # Global Dashboard settings apply to every project, but an explicit
+        # reassignment stored inside this run/project takes priority.
+        global_cfg = load_global_agent_overrides().get(role) or {}
+        project_cfg = (config.get("agent_overrides") or {}).get(role) or {}
+        agent_cfg = resolve_agent_entry(base_cfg, global_cfg, project_cfg)
         agent = agent_cfg.get("agent") or self.problem.get("default_agent", "claude")
         model = agent_cfg.get("model")
         effort = agent_cfg.get("effort")
@@ -320,8 +470,13 @@ class Engine:
         }
         prompt_text = prompts.build_prompt(self.problem, self.run, task, task["result_file"])
         self.store.write_prompt(self.run_id, task_id, prompt_text)
-        # Set timeout on task for adapters that inspect it.
-        task["timeout_seconds"] = int(spec.get("timeout", 3600))
+        # Set timeout on task for adapters that inspect it. A non-zero
+        # active_task_timeout_seconds budget overrides the per-role default.
+        timeout_seconds = int(spec.get("timeout", 3600))
+        budget_timeout = int(self.run["config"]["budgets"].get("active_task_timeout_seconds", 0) or 0)
+        if budget_timeout > 0:
+            timeout_seconds = budget_timeout
+        task["timeout_seconds"] = timeout_seconds
         self.store.save_task(self.run_id, task)
         self.run["task_ids"].append(task_id)
         self.run["active_tasks"].append(task_id)
@@ -511,19 +666,28 @@ class Engine:
         )
 
     # ------------------------------------------------------------------ ideas
+    def _seed_ideas(self) -> list[dict[str, Any]]:
+        return [i for i in (self.run["state"].get("ideas") or []) if i.get("source") == "seed"]
+
     def _advance_ideas(self) -> str:
         st = self.run["state"]
+        budgets = self.run["config"]["budgets"]
+        target_pool = max(1, int(budgets.get("seed_pool_size", 6)))
         if not st.get("idea_generation_done"):
+            # Reference workflow: score an initial idea, then expand the seed
+            # pool using novelty feedback until N_seed ideas exist.
             self._dispatch_batch(
                 [
                     {
                         "role": "idea_generator",
-                        "short": "seeds",
-                        "title": "生成初始候选想法",
+                        "short": "seed-initial",
+                        "title": "生成初始种子想法",
                         "context": {
-                            "n": int(self.run["config"]["budgets"].get("seed_pool_size", 6)),
+                            "stage": "initial",
+                            "n": 1,
+                            "n_seed": target_pool,
                             "limitations": st.get("limitations", []),
-                            "existing_ideas": st.get("ideas", []),
+                            "existing_ideas": [],
                         },
                     }
                 ]
@@ -536,12 +700,58 @@ class Engine:
                         "role": "novelty_checker",
                         "short": "novelty",
                         "title": "文献检索与新颖性评分",
-                        "context": {"ideas": st.get("ideas", [])},
+                        "context": {
+                            "stage": "initial" if not st.get("seed_expansion_rounds") else "expansion",
+                            "ideas": st.get("ideas", []),
+                            "existing_ideas": st.get("ideas", []),
+                        },
                     }
                 ]
             )
             return "running"
-        if self._check_gate("after_ideas", f"已生成 {len(st.get('ideas', []))} 个种子想法并按新颖性排序，批准后复现基线", {"ideas": [{"title": i.get("title"), "novelty_score": i.get("novelty_score")} for i in st.get("ideas", [])]}):
+        if not st.get("seed_expansion_done"):
+            seed_count = len(self._seed_ideas())
+            expansions = int(st.get("seed_expansion_rounds", 0))
+            if seed_count >= target_pool or expansions >= 2:
+                st["seed_expansion_done"] = True
+                return "transition"
+            st["seed_expansion_rounds"] = expansions + 1
+            seen = [
+                {
+                    "title": i.get("title"),
+                    "hypothesis": i.get("hypothesis"),
+                    "novelty_score": i.get("novelty_score"),
+                    "novelty": i.get("novelty"),
+                }
+                for i in self._seed_ideas()
+            ]
+            self._dispatch_batch(
+                [
+                    {
+                        "role": "idea_generator",
+                        "short": f"seed-expand-{expansions + 1}",
+                        "title": f"按新颖性反馈扩充种子想法池（第 {expansions + 1} 次扩充）",
+                        "context": {
+                            "stage": "expansion",
+                            "n": max(1, target_pool - seed_count),
+                            "n_seed": target_pool,
+                            "limitations": st.get("limitations", []),
+                            "existing_ideas": seen,
+                            "novelty_feedback": [
+                                {
+                                    "title": row.get("title"),
+                                    "novelty_score": row.get("novelty_score"),
+                                    "closest_works": (row.get("novelty") or {}).get("closest_works", []),
+                                    "rationale": (row.get("novelty") or {}).get("rationale", ""),
+                                }
+                                for row in seen
+                            ],
+                        },
+                    }
+                ]
+            )
+            return "running"
+        if self._check_gate("after_ideas", f"已生成 {len(self._seed_ideas())} 个种子想法并按新颖性排序，批准后复现基线", {"ideas": [{"title": i.get("title"), "novelty_score": i.get("novelty_score")} for i in st.get("ideas", [])]}):
             return "waiting_approval"
         return self._set_phase("baseline", "seed ideas ranked; reproducing baseline")
 
@@ -564,12 +774,43 @@ class Engine:
 
     def _on_idea_generator(self, task: dict[str, Any], data: dict[str, Any]) -> None:
         st = self.run["state"]
+        ctx = task.get("context") or {}
+        stage = ctx.get("stage") or "initial"
+        existing_titles = {
+            str(i.get("title", "")).strip().lower()
+            for i in st.get("ideas", [])
+            if isinstance(i, dict)
+        }
+        added = 0
         for raw in data.get("ideas", []):
+            if not isinstance(raw, dict):
+                continue
+            title_key = str(raw.get("title", "")).strip().lower()
+            if title_key and title_key in existing_titles:
+                continue
             self._add_idea(raw, source="seed")
-        st["idea_generation_done"] = True
+            if title_key:
+                existing_titles.add(title_key)
+            added += 1
+        if stage == "expansion":
+            st["seed_last_expansion_added"] = added
+            if added == 0:
+                st["seed_expansion_done"] = True
+            else:
+                # New ideas must pass through the novelty checker before the
+                # next expansion decision / ranking gate.
+                st["novelty_checked"] = False
+        else:
+            st["idea_generation_done"] = True
         self.store.append_event(
             self.run_id,
-            {"event": "ideas.generated", "phase": self.run["phase"], "task_id": task["id"], "message": f"generated {len(data.get('ideas', []))} seed ideas"},
+            {
+                "event": "ideas.generated",
+                "phase": self.run["phase"],
+                "task_id": task["id"],
+                "message": f"generated {added} seed ideas ({stage})",
+                "data": {"stage": stage, "added": added, "total_seed": len(self._seed_ideas())},
+            },
         )
 
     def _on_novelty_checker(self, task: dict[str, Any], data: dict[str, Any]) -> None:
@@ -633,10 +874,15 @@ class Engine:
 
     def _on_baseline_coding(self, task: dict[str, Any], data: dict[str, Any]) -> None:
         st = self.run["state"]
+        issue = self._protocol_issue(data)
+        if issue:
+            self._finalize_run("failed", outcome="baseline_protocol_violation", error=f"baseline coding violated protocol: {issue}")
+            return
         base = dict(data)
         base["status"] = "completed"
         base["task_id"] = task["id"]
         base["completed_at"] = utcnow()
+        base["workspace"] = task.get("workspace")
         st["baseline"] = base
         self.store.append_event(
             self.run_id,
@@ -743,6 +989,7 @@ class Engine:
                             "purpose": "experiment_subset",
                             "idea": idea,
                             "baseline": st.get("baseline"),
+                            "source_codebase_path": (st.get("baseline") or {}).get("codebase_path"),
                             "benchmarks": self.problem.get("benchmarks", {}),
                             "constraints": self.problem.get("constraints", []),
                         },
@@ -774,6 +1021,7 @@ class Engine:
                             "idea": idea,
                             "baseline": st.get("baseline"),
                             "candidate": cand.get("subset"),
+                            "source_codebase_path": (cand.get("subset") or {}).get("codebase_path"),
                             "feedback": cand.get("subset_feedback", ""),
                             "engineering_round": cand.get("subset_eng_rounds", 0) + 1,
                         },
@@ -790,6 +1038,7 @@ class Engine:
                             "idea": idea,
                             "baseline_full": (st.get("baseline") or {}).get("full_metrics"),
                             "subset_result": cand.get("subset"),
+                            "source_codebase_path": (cand.get("subset") or {}).get("codebase_path"),
                             "benchmarks": self.problem.get("benchmarks", {}),
                             "constraints": self.problem.get("constraints", []),
                         },
@@ -822,8 +1071,30 @@ class Engine:
                             "idea": idea,
                             "baseline_full": (st.get("baseline") or {}).get("full_metrics"),
                             "candidate": cand.get("full"),
+                            "source_codebase_path": (cand.get("full") or {}).get("codebase_path"),
                             "feedback": cand.get("full_feedback", ""),
                             "engineering_round": cand.get("fullset_eng_rounds", 0) + 1,
+                        },
+                    }
+                )
+            elif stage == "compliance_check":
+                full = cand.get("full") or {}
+                candidate_view = {**idea, **full}
+                defs.append(
+                    {
+                        "role": "validation_filter",
+                        "short": f"compliance-{idea.get('id')}",
+                        "title": f"实验后规范合规校验：{idea.get('title')}",
+                        "context": {
+                            "purpose": "experiment_compliance",
+                            "idea": idea,
+                            "candidate": full,
+                            "best_idea": candidate_view,
+                            "baseline": st.get("baseline"),
+                            "constraints": self.problem.get("constraints", []),
+                            "baseline_protocol_hash": (st.get("baseline") or {}).get("protocol_hash"),
+                            "protocol_hash": full.get("protocol_hash") or (cand.get("subset") or {}).get("protocol_hash"),
+                            "run_dir": str(self.store.run_dir(self.run_id)),
                         },
                     }
                 )
@@ -858,8 +1129,12 @@ class Engine:
         ]
         evolved.sort(key=lambda i: (-float(i.get("novelty_score") or 0.0), i.get("id", "")))
         n_total = int(budgets.get("candidates_per_round", 2))
+        top_k = int(budgets.get("top_k_seed_ideas", 4))
         if st.get("round", 1) <= 1:
-            picked = seeds[:n_total]
+            if top_k > 0:
+                picked = seeds[: min(n_total, top_k)]
+            else:
+                picked = seeds[:n_total]
         else:
             n_seed = int(budgets.get("seeds_per_round", 1))
             n_evolved = int(budgets.get("evolved_candidates_per_round", 1))
@@ -920,6 +1195,45 @@ class Engine:
         traces = []
         for idea_id, cand in (st.get("candidates") or {}).items():
             idea = self._idea_by_id(idea_id) or {}
+            task_history: list[dict[str, Any]] = []
+            failure_logs: list[dict[str, Any]] = []
+            for task_id in self.run.get("task_ids", []):
+                try:
+                    task = self.store.load_task(self.run_id, task_id)
+                except (FileNotFoundError, OSError):
+                    continue
+                task_idea_id = ((task.get("context") or {}).get("idea") or {}).get("id")
+                if task_idea_id != idea_id:
+                    continue
+                task_history.append(
+                    {
+                        "task_id": task_id,
+                        "role": task.get("role"),
+                        "status": task.get("status"),
+                        "attempts": task.get("attempts", 1),
+                        "error": task.get("error") or task.get("last_error"),
+                        "summary": (task.get("result") or {}).get("summary") if isinstance(task.get("result"), dict) else None,
+                    }
+                )
+                tail = ""
+                try:
+                    log_path = self.store.log_file(self.run_id, task_id)
+                    if log_path.exists():
+                        tail = log_path.read_text(encoding="utf-8", errors="replace")[-2000:]
+                except OSError:
+                    tail = ""
+                if not tail:
+                    tail = str(task.get("error") or task.get("last_error") or "")
+                if tail:
+                    failure_logs.append(
+                        {
+                            "task_id": task_id,
+                            "role": task.get("role"),
+                            "status": task.get("status"),
+                            "error": task.get("error") or task.get("last_error"),
+                            "log_tail": tail,
+                        }
+                    )
             traces.append(
                 {
                     "idea_id": idea_id,
@@ -933,6 +1247,9 @@ class Engine:
                     "full_metrics": (cand.get("full") or {}).get("full_metrics"),
                     "full_decision": cand.get("full_decision"),
                     "full_feedback": cand.get("full_feedback"),
+                    "protocol_violation": cand.get("protocol_violation"),
+                    "task_history": task_history,
+                    "failure_logs": failure_logs,
                 }
             )
         return traces
@@ -959,6 +1276,10 @@ class Engine:
         cand = self._candidate(idea_id)
         if not cand:
             return
+        issue = self._protocol_issue(data)
+        if issue:
+            self._drop_candidate_for_protocol(cand, idea_id, "subset_coding", issue, task)
+            return
         cand["subset"] = dict(data)
         cand["subset"]["workspace"] = task.get("workspace")
         cand["stage"] = "subset_critic"
@@ -972,6 +1293,10 @@ class Engine:
         idea_id = ctx.get("idea", {}).get("id")
         cand = self._candidate(idea_id)
         if not cand:
+            return
+        issue = self._protocol_issue(data)
+        if issue:
+            self._drop_candidate_for_protocol(cand, idea_id, "subset_engineering", issue, task)
             return
         cand["subset_eng_rounds"] = int(cand.get("subset_eng_rounds", 0)) + 1
         merged = dict(cand.get("subset") or {})
@@ -1024,6 +1349,10 @@ class Engine:
         cand = self._candidate(idea_id)
         if not cand:
             return
+        issue = self._protocol_issue(data)
+        if issue:
+            self._drop_candidate_for_protocol(cand, idea_id, "fullset_coding", issue, task)
+            return
         cand["full"] = dict(data)
         cand["full"]["workspace"] = task.get("workspace")
         cand["stage"] = "fullset_critic"
@@ -1040,6 +1369,10 @@ class Engine:
             cand = self._candidate(idea_id)
             if not cand:
                 return
+            issue = self._protocol_issue(data)
+            if issue:
+                self._drop_candidate_for_protocol(cand, idea_id, "fullset_engineering", issue, task)
+                return
             cand["fullset_eng_rounds"] = int(cand.get("fullset_eng_rounds", 0)) + 1
             merged = dict(cand.get("full") or {})
             merged.update(data)
@@ -1049,12 +1382,30 @@ class Engine:
             cand["stage"] = "fullset_critic"
             return
         if purpose == "ablation_refinement":
+            issue = self._protocol_issue(data)
+            if issue:
+                abl = self.run["state"]["ablation"]
+                abl["stage"] = "done"
+                self.store.append_event(
+                    self.run_id,
+                    {"event": "ablation.refinement_rejected", "phase": self.run["phase"], "task_id": task["id"], "message": f"ablation refinement violated protocol: {issue}"},
+                )
+                return
             abl = self.run["state"]["ablation"]
             abl["candidate_revision"] = data
             abl["candidate_revision"]["workspace"] = task.get("workspace")
             abl["stage"] = "need_compare"
             return
         if purpose == "meta_refinement":
+            issue = self._protocol_issue(data)
+            if issue:
+                drafting = self.run["state"]["drafting"]
+                drafting["stage"] = "done_previous"
+                self.store.append_event(
+                    self.run_id,
+                    {"event": "meta.refinement_rejected", "phase": self.run["phase"], "task_id": task["id"], "message": f"meta refinement violated protocol: {issue}"},
+                )
+                return
             drafting = self.run["state"]["drafting"]
             drafting["meta_candidate"] = data
             drafting["meta_candidate"]["workspace"] = task.get("workspace")
@@ -1062,6 +1413,15 @@ class Engine:
             return
         if purpose == "integrity_repair":
             ig = self.run["state"]["integrity"]
+            issue = self._protocol_issue(data)
+            if issue:
+                ig.setdefault("repair_results", []).append({"role": task["role"], "purpose": purpose, "summary": "rejected: " + issue})
+                self.store.append_event(
+                    self.run_id,
+                    {"event": "integrity.repair_rejected", "phase": self.run["phase"], "task_id": task["id"], "message": f"integrity repair violated protocol: {issue}"},
+                )
+                self._repair_task_done()
+                return
             ig["repair_candidate"] = data
             ig["repair_candidate"]["workspace"] = task.get("workspace")
             best = dict(self.run["state"].get("best_idea") or {})
@@ -1098,15 +1458,11 @@ class Engine:
         cand["full_feedback"] = data.get("feedback", "")
         idea = self._idea_by_id(idea_id)
         if decision == "APPROVE":
-            cand["stage"] = "success"
-            cand["finished"] = True
+            # The reference workflow runs a validation filter immediately after
+            # experimentation and discards protocol-violating solutions before
+            # they can be counted as successful.
+            cand["stage"] = "compliance_check"
             cand["gain_summary"] = data.get("gain_summary")
-            if idea:
-                idea["status"] = "success"
-                idea["final_decision"] = "APPROVE"
-            successes = self.run["state"].setdefault("successful_ideas", [])
-            if idea_id not in successes:
-                successes.append(idea_id)
         elif decision == "REFINE" and int(cand.get("fullset_eng_rounds", 0)) < int(budgets.get("fullset_engineering_rounds", 2)):
             cand["stage"] = "fullset_engineering"
         else:
@@ -1247,6 +1603,7 @@ class Engine:
                             "plan": plan,
                             "best_idea": st["best_idea"],
                             "baseline_full": (st.get("baseline") or {}).get("full_metrics"),
+                            "source_codebase_path": (st["best_idea"] or {}).get("codebase_path"),
                             "constraints": self.problem.get("constraints", []),
                         },
                     }
@@ -1290,6 +1647,7 @@ class Engine:
                             "idea": st["best_idea"],
                             "baseline_full": (st.get("baseline") or {}).get("full_metrics"),
                             "candidate": {"full_metrics": st["best_idea"].get("full_metrics"), "codebase_path": st["best_idea"].get("codebase_path")},
+                            "source_codebase_path": st["best_idea"].get("codebase_path"),
                             "feedback": (abl.get("critic") or {}).get("critique", ""),
                             "recommended_changes": (abl.get("critic") or {}).get("recommended_changes", ""),
                             "ablation_results": abl.get("results", {}),
@@ -1357,9 +1715,17 @@ class Engine:
         abl = self.run["state"]["ablation"]
         plan = (task.get("context") or {}).get("plan") or {}
         pid = plan.get("id")
-        abl["results"][pid] = {"plan": plan, **data, "task_id": task["id"], "workspace": task.get("workspace")}
+        issue = self._protocol_issue(data)
+        row = {"plan": plan, **data, "task_id": task["id"], "workspace": task.get("workspace")}
+        if issue:
+            row["protocol_violation"] = issue
+            self.store.append_event(
+                self.run_id,
+                {"event": "ablation.protocol_violation", "phase": self.run["phase"], "task_id": task["id"], "message": f"ablation {pid} violated protocol: {issue}", "data": {"plan_id": pid}},
+            )
+        abl["results"][pid] = row
         abl["plan_states"].setdefault(pid, {})["status"] = "done"
-        abl["plan_states"][pid]["result"] = {k: v for k, v in data.items() if k != "metrics"}
+        abl["plan_states"][pid]["result"] = {k: v for k, v in row.items() if k != "metrics"}
         if all(abl["plan_states"].get(p.get("id"), {}).get("status") == "done" for p in abl.get("plans", [])):
             abl["stage"] = "need_critic"
         self.store.append_event(
@@ -1559,6 +1925,7 @@ class Engine:
                             "draft": d.get("draft"),
                             "best_idea": st.get("best_idea"),
                             "baseline": st.get("baseline"),
+                            "source_codebase_path": (st.get("best_idea") or {}).get("codebase_path"),
                             "constraints": self.problem.get("constraints", []),
                         },
                     }
@@ -1628,6 +1995,7 @@ class Engine:
                             "idea": st.get("best_idea"),
                             "baseline_full": (st.get("baseline") or {}).get("full_metrics"),
                             "candidate": {"full_metrics": st["best_idea"].get("full_metrics"), "codebase_path": st["best_idea"].get("codebase_path")},
+                            "source_codebase_path": st["best_idea"].get("codebase_path"),
                             "feedback": meta.get("meta_critique", ""),
                             "required_changes": meta.get("required_changes", []),
                         },
@@ -1691,6 +2059,10 @@ class Engine:
         d.setdefault("reviews", []).append(review)
         d["last_score"] = float(data.get("score", 0.0))
         threshold = float(budgets.get("peer_review_threshold", 8.0))
+        acceptance = self._acceptance_config()
+        min_review = acceptance.get("min_review_score")
+        if isinstance(min_review, (int, float)) and not isinstance(min_review, bool):
+            threshold = max(threshold, float(min_review))
         max_rounds = int(budgets.get("max_peer_review_rounds", 2))
         if d["last_score"] >= threshold or len(d.get("reviews", [])) >= max_rounds:
             d["stage"] = "need_meta"
@@ -1729,7 +2101,15 @@ class Engine:
     def _on_rebuttal_coding(self, task: dict[str, Any], data: dict[str, Any]) -> None:
         d = self.run["state"]["drafting"]
         rb = (task.get("context") or {}).get("rebuttal_task") or {}
-        d.setdefault("rebuttal_results", []).append({"rebuttal_id": rb.get("id"), "task_id": task["id"], **data, "workspace": task.get("workspace")})
+        issue = self._protocol_issue(data)
+        row = {"rebuttal_id": rb.get("id"), "task_id": task["id"], **data, "workspace": task.get("workspace")}
+        if issue:
+            row["protocol_violation"] = issue
+            self.store.append_event(
+                self.run_id,
+                {"event": "rebuttal.protocol_violation", "phase": self.run["phase"], "task_id": task["id"], "message": f"rebuttal experiment {rb.get('id')} violated protocol: {issue}", "data": {"rebuttal_id": rb.get("id")}},
+            )
+        d.setdefault("rebuttal_results", []).append(row)
         running = list(d.get("rebuttal_running_ids") or [])
         if task["id"] in running:
             running.remove(task["id"])
@@ -1928,6 +2308,7 @@ class Engine:
                                 "idea": best,
                                 "baseline_full": (st.get("baseline") or {}).get("full_metrics"),
                                 "candidate": {"full_metrics": best.get("full_metrics"), "codebase_path": best.get("codebase_path")},
+                                "source_codebase_path": best.get("codebase_path"),
                                 "feedback": item["feedback"],
                                 "constraints": self.problem.get("constraints", []),
                             },
@@ -1967,15 +2348,87 @@ class Engine:
         return "failed"
 
     def _on_validation_filter(self, task: dict[str, Any], data: dict[str, Any]) -> None:
+        ctx = task.get("context") or {}
+        if ctx.get("purpose") == "experiment_compliance":
+            idea_id = (ctx.get("idea") or {}).get("id")
+            cand = self._candidate(idea_id)
+            if not cand:
+                return
+            candidate_data = ctx.get("candidate") or cand.get("full") or {}
+            issue = self._compliance_issue(candidate_data, data)
+            if issue:
+                self._drop_candidate_for_protocol(cand, idea_id, "compliance_check", issue, task)
+                self.store.append_event(
+                    self.run_id,
+                    {"event": "experiment.compliance_failed", "phase": self.run["phase"], "task_id": task["id"], "message": f"post-experiment compliance failed for {idea_id}: {issue}", "data": {"idea_id": idea_id}},
+                )
+                return
+            cand["compliance"] = data
+            self._mark_candidate_success(cand, idea_id, data)
+            self.store.append_event(
+                self.run_id,
+                {"event": "experiment.compliance_passed", "phase": self.run["phase"], "task_id": task["id"], "message": f"post-experiment compliance passed for {idea_id}", "data": {"idea_id": idea_id}},
+            )
+            return
         self._store_check("validation_filter", data)
 
     def _on_reference_verifier(self, task: dict[str, Any], data: dict[str, Any]) -> None:
+        ctx = task.get("context") or {}
+        refs = ctx.get("references") or []
+        verified = data.get("verified_references") or []
+
+        def norm(value: Any) -> str:
+            return str(value or "").strip().lower()
+
+        by_key = {norm(r.get("key")): r for r in verified if isinstance(r, dict) and r.get("key")}
+        by_title = {norm(r.get("title")): r for r in verified if isinstance(r, dict) and r.get("title")}
+        mismatches: list[dict[str, Any]] = []
+        for ref in refs:
+            if not isinstance(ref, dict):
+                continue
+            key = norm(ref.get("key"))
+            title = norm(ref.get("title"))
+            row = (by_key.get(key) if key else None) or (by_title.get(title) if title else None)
+            label = title or key
+            if row is None:
+                mismatches.append({"reference": label, "reason": "not found in verified_references"})
+            elif row.get("verified") is not True:
+                mismatches.append({"reference": label, "reason": "marked unverified"})
+        data["engine_reference_mismatches"] = mismatches
+        data["engine_references_checked"] = len(refs)
         self._store_check("reference_verifier", data)
 
     def _on_code_auditor(self, task: dict[str, Any], data: dict[str, Any]) -> None:
         self._store_check("code_auditor", data)
 
     def _on_score_verifier(self, task: dict[str, Any], data: dict[str, Any]) -> None:
+        ctx = task.get("context") or {}
+        tolerance = data.get("tolerance")
+        if not isinstance(tolerance, (int, float)) or isinstance(tolerance, bool):
+            tolerance = ctx.get("tolerance", 0.01)
+        try:
+            tolerance = float(tolerance)
+        except (TypeError, ValueError):
+            tolerance = 0.01
+        data["tolerance"] = tolerance
+        authoritative = ctx.get("reported_metrics")
+        worker_reported = data.get("reported_metrics") if isinstance(data.get("reported_metrics"), dict) else {}
+        worker_reproduced = data.get("reproduced_metrics") if isinstance(data.get("reproduced_metrics"), dict) else {}
+        issues: list[dict[str, Any]] = []
+        if not worker_reported:
+            issues.append({"source": "reported_metrics", "metric": "*", "reason": "missing or empty"})
+        elif isinstance(authoritative, dict) and authoritative:
+            for row in compare_metric_dicts(worker_reported, authoritative, tolerance=tolerance):
+                issues.append({"source": "reported_metrics_vs_context", **row})
+        if not worker_reproduced:
+            issues.append({"source": "reproduced_metrics", "metric": "*", "reason": "missing or empty"})
+        elif worker_reported:
+            for row in compare_metric_dicts(worker_reported, worker_reproduced, tolerance=tolerance):
+                issues.append({"source": "reproduced_metrics_vs_reported", **row})
+            if isinstance(authoritative, dict) and authoritative:
+                for row in compare_metric_dicts(worker_reproduced, authoritative, tolerance=tolerance):
+                    issues.append({"source": "reproduced_metrics_vs_context", **row})
+        data["engine_mismatches"] = issues
         self._store_check("score_verifier", data)
 
     def _store_check(self, role: str, data: dict[str, Any]) -> None:
@@ -2011,6 +2464,66 @@ class Engine:
             ig["pending_roles"] = []
 
     # ------------------------------------------------------------------ finalize
+    def _acceptance_config(self) -> dict[str, Any]:
+        cfg = self.run.get("config") or {}
+        acc = cfg.get("acceptance")
+        if acc is None:
+            acc = self.problem.get("acceptance") or {}
+        return acc if isinstance(acc, dict) else {}
+
+    def _acceptance_report(self) -> dict[str, Any]:
+        acc = self._acceptance_config()
+        st = self.run.get("state") or {}
+        checks: list[dict[str, Any]] = []
+
+        def add(name: str, passed: bool, detail: str) -> None:
+            checks.append({"name": name, "passed": bool(passed), "detail": detail})
+
+        min_review = acc.get("min_review_score")
+        if isinstance(min_review, (int, float)) and not isinstance(min_review, bool):
+            drafting = st.get("drafting") or {}
+            last_score = drafting.get("last_score")
+            meta = drafting.get("meta") or {}
+            meta_decision = meta.get("decision") if isinstance(meta, dict) else None
+            score_ok = isinstance(last_score, (int, float)) and not isinstance(last_score, bool) and float(last_score) >= float(min_review)
+            passed = meta_decision == "ACCEPT" or score_ok
+            add("min_review_score", passed, f"meta={meta_decision}, last_score={last_score}, required>={min_review}")
+
+        target = acc.get("coverage_target")
+        if isinstance(target, (int, float)) and not isinstance(target, bool):
+            tol = acc.get("coverage_tolerance", 0.01)
+            tol = float(tol) if isinstance(tol, (int, float)) and not isinstance(tol, bool) else 0.01
+            best_metrics = (st.get("best_idea") or {}).get("full_metrics") or {}
+            coverage = _metric_number(best_metrics, "coverage")
+            passed = coverage is not None and abs(coverage - float(target)) <= tol + 1e-12
+            add("coverage_target", passed, f"coverage={coverage}, target={target}, tolerance={tol}")
+
+        rel = acc.get("max_width_regression_vs_baseline_rel")
+        if isinstance(rel, (int, float)) and not isinstance(rel, bool):
+            best_metrics = (st.get("best_idea") or {}).get("full_metrics") or {}
+            baseline_metrics = (st.get("baseline") or {}).get("full_metrics") or {}
+            width = _metric_number(best_metrics, "avg_width")
+            base_width = _metric_number(baseline_metrics, "avg_width")
+            limit = base_width * (1.0 + float(rel)) if base_width is not None else None
+            passed = width is not None and limit is not None and width <= limit + 1e-12
+            add("max_width_regression_vs_baseline_rel", passed, f"avg_width={width}, baseline={base_width}, allowed<= {limit}, rel={rel}")
+
+        if acc.get("require_ablation_attribution") is True:
+            results = (st.get("ablation") or {}).get("results") or {}
+            add("require_ablation_attribution", bool(results), f"ablation_results={len(results)}")
+
+        if acc.get("require_integrity_pass") is True:
+            report = (st.get("integrity") or {}).get("report") or {}
+            passed = bool(report.get("passed"))
+            add("require_integrity_pass", passed, f"integrity_passed={report.get('passed')}, passed_count={report.get('passed_count')}")
+
+        passed_all = all(c["passed"] for c in checks) if checks else True
+        return {
+            "passed": passed_all,
+            "checks": checks,
+            "summary": f"{sum(1 for c in checks if c['passed'])}/{len(checks)} acceptance checks passed" if checks else "no acceptance checks configured",
+        }
+
     def _finalize_run(self, status: str, outcome: str | None = None, error: str | None = None) -> None:
         if self.run["status"] in {"completed", "failed", "cancelled"} and self.run["state"].get("final"):
             return
@@ -2019,6 +2532,12 @@ class Engine:
         d = st.get("drafting") or {}
         ig = st.get("integrity") or {}
         draft = d.get("draft") or {}
+        acceptance = self._acceptance_report()
+        if status == "completed" and not acceptance["passed"]:
+            failed_names = [c["name"] for c in acceptance["checks"] if not c["passed"]]
+            status = "failed"
+            outcome = "acceptance_failed"
+            error = "acceptance criteria not met: " + ", ".join(failed_names)
         final_summary = {
             "run_id": self.run_id,
             "problem_id": self.run.get("problem_id"),
@@ -2027,6 +2546,7 @@ class Engine:
             "outcome": outcome,
             "error": error,
             "finished_at": utcnow(),
+            "acceptance": acceptance,
             "limitations": st.get("limitations", []),
             "seed_ideas": [i for i in st.get("ideas", []) if i.get("source") == "seed"],
             "evolved_ideas": [i for i in st.get("ideas", []) if i.get("source") == "evolved"],
@@ -2107,6 +2627,89 @@ class Engine:
         )
 
     # ------------------------------------------------------------------ small helpers
+    def _protocol_issue(self, data: dict[str, Any], reference: dict[str, Any] | None = None) -> str | None:
+        if reference is None:
+            reference = (self.run.get("state") or {}).get("baseline") or {}
+        if not isinstance(data, dict) or data.get("protocol_unchanged") is not True:
+            return "protocol_unchanged is not true"
+        ref_hash = str((reference or {}).get("protocol_hash") or "").strip()
+        data_hash = str(data.get("protocol_hash") or "").strip()
+        if ref_hash:
+            if not data_hash:
+                return f"missing protocol_hash (baseline={ref_hash})"
+            if data_hash != ref_hash:
+                return f"protocol_hash mismatch (got {data_hash}, baseline {ref_hash})"
+        return None
+
+    def _compliance_issue(self, candidate_data: dict[str, Any], validation_data: dict[str, Any]) -> str | None:
+        baseline = (self.run.get("state") or {}).get("baseline") or {}
+        candidate_issue = self._protocol_issue(candidate_data, baseline)
+        if candidate_issue:
+            return candidate_issue
+        if validation_data.get("compliant") is not True:
+            violations = validation_data.get("violations") or []
+            detail = "; ".join(str(v) for v in violations[:3]) if isinstance(violations, list) else str(violations)
+            return "validation filter flagged non-compliance" + (f": {detail}" if detail else "")
+        if validation_data.get("protocol_unchanged") is not True:
+            return "validation filter reported protocol_unchanged is not true"
+        violations = validation_data.get("violations") or []
+        if violations:
+            return "validation filter listed violations: " + "; ".join(str(v) for v in violations[:3])
+        base_hash = str(baseline.get("protocol_hash") or "").strip()
+        if base_hash:
+            candidate_hash = str(candidate_data.get("protocol_hash") or "").strip()
+            validation_hash = str(validation_data.get("protocol_hash") or "").strip()
+            if candidate_hash and candidate_hash != base_hash:
+                return f"protocol_hash mismatch (candidate {candidate_hash}, baseline {base_hash})"
+            if validation_hash and validation_hash != base_hash:
+                return f"protocol_hash mismatch (validator {validation_hash}, baseline {base_hash})"
+            if not candidate_hash and not validation_hash:
+                return f"missing protocol_hash (baseline={base_hash})"
+        return None
+
+    def _drop_candidate_for_protocol(
+        self,
+        cand: dict[str, Any],
+        idea_id: str | None,
+        stage: str,
+        issue: str,
+        task: dict[str, Any],
+    ) -> None:
+        cand["stage"] = "dropped"
+        cand["finished"] = True
+        cand["protocol_violation"] = issue
+        cand["final_decision"] = "DROP"
+        idea = self._idea_by_id(idea_id)
+        if idea:
+            idea["status"] = "dropped"
+            idea["drop_reason"] = f"protocol violation ({stage}): {issue}"
+            idea["final_decision"] = "DROP"
+        self.store.append_event(
+            self.run_id,
+            {
+                "event": "experiment.protocol_violation",
+                "phase": self.run["phase"],
+                "task_id": task.get("id"),
+                "role": task.get("role"),
+                "message": f"dropped {idea_id} at {stage}: {issue}",
+                "data": {"idea_id": idea_id, "stage": stage, "issue": issue},
+            },
+        )
+
+    def _mark_candidate_success(self, cand: dict[str, Any], idea_id: str | None, compliance: dict[str, Any] | None = None) -> None:
+        cand["stage"] = "success"
+        cand["finished"] = True
+        cand["final_decision"] = "APPROVE"
+        if compliance is not None:
+            cand["compliance"] = compliance
+        idea = self._idea_by_id(idea_id)
+        if idea:
+            idea["status"] = "success"
+            idea["final_decision"] = "APPROVE"
+        successes = self.run["state"].setdefault("successful_ideas", [])
+        if idea_id and idea_id not in successes:
+            successes.append(idea_id)
+
     def _candidate(self, idea_id: str | None) -> dict[str, Any] | None:
         if not idea_id:
             return None
@@ -2150,15 +2753,21 @@ _CHECK_ROLE = {
 
 
 def _check_passed(role: str, data: dict[str, Any]) -> bool:
-    if role == "validation_filter":
-        return bool(data.get("compliant")) and data.get("protocol_unchanged") is not False
-    if role == "reference_verifier":
-        return bool(data.get("all_verified")) and not data.get("hallucinated")
-    if role == "code_auditor":
-        return bool(data.get("aligned")) and not data.get("discrepancies")
-    if role == "score_verifier":
-        return bool(data.get("reproduced")) and not data.get("mismatches")
-    return False
+    return _integrity_check_passed(role, data)
+
+
+def _metric_number(metrics: dict[str, Any], key: str) -> float | None:
+    if not isinstance(metrics, dict):
+        return None
+    overall = metrics.get("overall")
+    if isinstance(overall, dict):
+        value = overall.get(key)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return float(value)
+    value = metrics.get(key)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    return None
 
 
 def _compact_metrics(obj: dict[str, Any]) -> dict[str, Any]:
@@ -2274,6 +2883,12 @@ def _render_final_report(run: dict[str, Any], summary: dict[str, Any]) -> str:
         for name, row in (integ.get("checks") or {}).items():
             lines.append(f"- {name}: {'PASS' if row.get('passed') else 'FAIL'}")
         lines.append("")
+    acceptance = summary.get("acceptance") or {}
+    if acceptance.get("checks"):
+        lines += ["## Acceptance Criteria", ""]
+        for row in acceptance["checks"]:
+            lines.append(f"- {row.get('name')}: {'PASS' if row.get('passed') else 'FAIL'} — {row.get('detail', '')}")
+        lines.append("")
     if summary.get("paper_path"):
         lines += ["## Artifacts", "", f"- Manuscript: `{summary['paper_path']}`"]
         if summary.get("latex_path"):
@@ -2282,3 +2897,16 @@ def _render_final_report(run: dict[str, Any], summary: dict[str, Any]) -> str:
             lines.append(f"- Codebase: `{summary['codebase_path']}`")
         lines.append("")
     return "\n".join(lines).rstrip() + "\n"
+
+
+def finalize_terminal_run(store: RunStore, run_id: str) -> dict[str, Any]:
+    """Write final artifacts for a run already marked terminal by a control action."""
+    run = store.load_run(run_id)
+    status = run.get("status")
+    if status not in {"completed", "failed", "cancelled"} or (run.get("state") or {}).get("final"):
+        return run
+    engine = Engine(store, {}, None, run_id)
+    outcome = run.get("outcome") or status
+    error = run.get("error") or (run.get("control") or {}).get("cancel_reason")
+    engine._finalize_run(status, outcome=outcome, error=error)
+    return store.load_run(run_id)

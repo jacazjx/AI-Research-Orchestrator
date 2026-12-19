@@ -1,4 +1,0 @@
-{"ts": "2026-12-19T00:00:01Z", "event": "run.created", "phase": "limitations", "message": "run created"}
-{"ts": "2026-12-19T00:05:00Z", "event": "limitations.verified", "phase": "limitations", "message": "limitations sufficient"}
-{"ts": "2026-12-19T00:04:00Z", "event": "ideas.ranked", "phase": "ideas", "message": "novelty scores applied"}
-{"ts": "2026-12-19T00:05:00Z", "event": "gate.waiting", "phase": "ideas", "message": "waiting for approval: 批准后复现基线"}

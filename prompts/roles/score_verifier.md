@@ -2,7 +2,10 @@
 
 Re-run the repository/reproduction command from the selected candidate and compare the
 reproduced metrics with the reported metrics (provided in context). Use the given
-tolerance. Report exact commands, reported vs reproduced numbers, and any mismatches.
+tolerance. Report exact commands, the reported numbers (copied faithfully from context),
+the reproduced numbers, and any mismatches. Both `reported_metrics` and
+`reproduced_metrics` are mandatory objects containing the headline metrics; the
+coordinator independently compares them against the authoritative candidate metrics.
 If execution fails, set `reproduced=false` with diagnostics.
 
 Required `data`:

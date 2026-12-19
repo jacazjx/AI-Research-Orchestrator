@@ -12,6 +12,7 @@ Required `data`:
   "run_command": "...",
   "reproduce_command": "...",
   "changes_made": ["..."],
-  "protocol_unchanged": true
+  "protocol_unchanged": true,
+  "protocol_hash": "..."
 }
 ```

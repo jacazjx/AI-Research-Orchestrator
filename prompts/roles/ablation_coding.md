@@ -12,6 +12,7 @@ Required `data`:
   "codebase_path": "/abs/path",
   "run_command": "...",
   "protocol_unchanged": true,
+  "protocol_hash": "...",
   "actual_change": "...",
   "notes": "..."
 }

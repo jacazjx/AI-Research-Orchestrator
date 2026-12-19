@@ -66,10 +66,49 @@ class StoreTests(unittest.TestCase):
         modified = self.store.apply_control("ctl", "reassign", role="subset_coding", agent="codex", model="m1")
         self.assertEqual(modified["config"]["agents"]["subset_coding"]["agent"], "codex")
         self.assertEqual(modified["config"]["agents"]["subset_coding"]["model"], "m1")
-        self.assertEqual(len(modified["control"]["decisions"]), 5)
+        cleared_model = self.store.apply_control("ctl", "reassign", role="subset_coding", agent="codex", clear_model=True)
+        self.assertEqual(cleared_model["config"]["agents"]["subset_coding"]["agent"], "codex")
+        self.assertNotIn("model", cleared_model["config"]["agents"]["subset_coding"])
+        self.assertNotIn("model", cleared_model["config"]["agent_overrides"]["subset_coding"])
+        self.assertEqual(len(cleared_model["control"]["decisions"]), 6)
         cancelled = self.store.apply_control("ctl", "cancel", note="abort")
         self.assertEqual(cancelled["status"], "cancelled")
         self.assertEqual(cancelled["outcome"], "cancelled")
+
+    def test_batch_reassign_roles(self) -> None:
+        self.store.create_run(self.problem, self.config, run_id="batch")
+        updated = self.store.apply_control(
+            "batch",
+            "reassign",
+            roles=["subset_coding", "baseline_coding"],
+            agent="claude",
+            model="m2",
+            effort="high",
+        )
+        for role in ("subset_coding", "baseline_coding"):
+            self.assertEqual(updated["config"]["agents"][role]["agent"], "claude")
+            self.assertEqual(updated["config"]["agents"][role]["model"], "m2")
+            self.assertEqual(updated["config"]["agents"][role]["effort"], "high")
+            self.assertEqual(updated["config"]["agent_overrides"][role]["agent"], "claude")
+            self.assertEqual(updated["config"]["agent_overrides"][role]["model"], "m2")
+            self.assertEqual(updated["config"]["agent_overrides"][role]["effort"], "high")
+        self.assertEqual(len(updated["control"]["decisions"]), 1)
+        cleared = self.store.apply_control(
+            "batch",
+            "reassign",
+            roles=["subset_coding", "baseline_coding"],
+            agent="claude",
+            clear_model=True,
+        )
+        for role in ("subset_coding", "baseline_coding"):
+            self.assertEqual(cleared["config"]["agents"][role]["agent"], "claude")
+            self.assertNotIn("model", cleared["config"]["agents"][role])
+            self.assertNotIn("effort", cleared["config"]["agents"][role])
+            self.assertNotIn("model", cleared["config"]["agent_overrides"][role])
+            self.assertNotIn("effort", cleared["config"]["agent_overrides"][role])
+        self.assertEqual(len(cleared["control"]["decisions"]), 2)
+        with self.assertRaises(ValueError):
+            self.store.apply_control("batch", "reassign", roles=[])
 
     def test_gate_approve_reject(self) -> None:
         run = self.store.create_run(self.problem, self.config, run_id="gate")

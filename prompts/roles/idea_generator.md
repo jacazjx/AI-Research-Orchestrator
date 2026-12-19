@@ -7,6 +7,9 @@ state the hypothesis and expected advantage, and list which limitations it addre
 - Prioritize novelty and feasibility on the stated benchmark and compute budget.
 - Prefer algorithmic/mechanistic ideas that can be implemented and ablated cleanly.
 - Include a list of named `components` suitable for later ablation studies.
+- During seed-pool expansion round, `existing_ideas` and `novelty_feedback` list the
+  already-scored ideas and their closest prior work: propose `n` NEW ideas that avoid
+  duplicating existing titles and improve on low-novelty overlaps.
 
 Required `data`:
 ```json

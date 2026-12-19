@@ -87,10 +87,18 @@ class MockAdapter(WorkerAdapter):
             ("Bounded multiplicative wealth reset", "Reset the wealth process after consecutive miscoverage bursts."),
             ("Asymmetric quantile decomposition", "Calibrate lower and upper radii independently."),
             ("Adaptive step-size damping", "Combine coverage feedback with momentum damping."),
+            ("Adaptive conformal horizon weighting", "Weight recent calibration residuals by their forward horizon."),
+            ("Dual-timescale score filtering", "Track fast and slow residual scales with a blended score filter."),
         ]
+        existing = {
+            str(i.get("title", "")).strip().lower()
+            for i in ctx.get("existing_ideas", [])
+            if isinstance(i, dict)
+        }
         ideas = []
-        for i in range(min(n, len(titles))):
-            title, sketch = titles[i]
+        for title, sketch in titles:
+            if title.strip().lower() in existing:
+                continue
             ideas.append(
                 {
                     "title": title,
@@ -101,6 +109,8 @@ class MockAdapter(WorkerAdapter):
                     "components": ["calibration controller", "memory filter", "scale estimator"],
                 }
             )
+            if len(ideas) >= n:
+                break
         return {"ideas": ideas}
 
     def _role_novelty_checker(self, ctx: dict[str, Any], task: dict[str, Any], run_id: str) -> dict[str, Any]:
@@ -125,6 +135,7 @@ class MockAdapter(WorkerAdapter):
             "run_command": "python -m mock_baseline --split subset",
             "reproduce_command": "python -m mock_baseline --split full",
             "protocol_hash": "mock-protocol-v1",
+            "protocol_unchanged": True,
             "notes": "Baseline reproduced (mock).",
         }
 
@@ -143,6 +154,7 @@ class MockAdapter(WorkerAdapter):
             "changed_files": ["method.py"],
             "implementation_notes": "Implemented candidate on top of baseline (mock).",
             "protocol_unchanged": True,
+            "protocol_hash": "mock-protocol-v1",
         }
 
     def _role_subset_critic(self, ctx: dict[str, Any], task: dict[str, Any], run_id: str) -> dict[str, Any]:
@@ -163,6 +175,7 @@ class MockAdapter(WorkerAdapter):
             "reproduce_command": "python -m mock_candidate --split full",
             "changes_made": ["tuned step size"],
             "protocol_unchanged": True,
+            "protocol_hash": "mock-protocol-v1",
         }
 
     def _role_fullset_coding(self, ctx: dict[str, Any], task: dict[str, Any], run_id: str) -> dict[str, Any]:
@@ -175,6 +188,7 @@ class MockAdapter(WorkerAdapter):
             "reproduce_command": "python -m mock_candidate --split full",
             "changed_files": ["method.py"],
             "protocol_unchanged": True,
+            "protocol_hash": "mock-protocol-v1",
             "notes": "Full-set scaling complete (mock).",
         }
 
@@ -196,6 +210,7 @@ class MockAdapter(WorkerAdapter):
             "reproduce_command": "python -m mock_candidate --split full --refined",
             "changes_made": ["applied critique refinement"],
             "protocol_unchanged": True,
+            "protocol_hash": "mock-protocol-v1",
             "notes": ctx.get("feedback", ""),
         }
 
@@ -250,6 +265,7 @@ class MockAdapter(WorkerAdapter):
             "codebase_path": ctx.get("workspace_path") or str(self.store.run_dir(run_id) / "artifacts" / "mock_ablation"),
             "run_command": f"python -m mock_candidate --ablate {plan.get('id')}",
             "protocol_unchanged": True,
+            "protocol_hash": "mock-protocol-v1",
             "actual_change": plan.get("edit_instructions", ""),
             "notes": f"Executed ablation {plan.get('name')} (mock).",
         }
@@ -333,6 +349,7 @@ class MockAdapter(WorkerAdapter):
             "codebase_path": ctx.get("workspace_path") or str(self.store.run_dir(run_id) / "artifacts" / "mock_rebuttal"),
             "run_command": "python -m mock_candidate --rebuttal",
             "protocol_unchanged": True,
+            "protocol_hash": "mock-protocol-v1",
             "findings": "Supplementary experiment confirms robustness.",
         }
 
@@ -369,6 +386,7 @@ class MockAdapter(WorkerAdapter):
             "violations": [],
             "checks": [{"name": "evaluation protocol unchanged", "passed": True, "detail": "No protocol edits detected."}],
             "protocol_unchanged": True,
+            "protocol_hash": "mock-protocol-v1",
         }
 
     def _role_reference_verifier(self, ctx: dict[str, Any], task: dict[str, Any], run_id: str) -> dict[str, Any]:
@@ -386,12 +404,13 @@ class MockAdapter(WorkerAdapter):
 
     def _role_score_verifier(self, ctx: dict[str, Any], task: dict[str, Any], run_id: str) -> dict[str, Any]:
         reported = ctx.get("reported_metrics") or mock_metrics(0.80, 0.951, 3)
-        overall = reported.get("overall", {}) if isinstance(reported, dict) else {}
+        overall = reported.get("overall", reported) if isinstance(reported, dict) else {}
+        tolerance = ctx.get("tolerance", 0.01)
         return {
             "reproduced": True,
             "reported_metrics": overall,
             "reproduced_metrics": overall,
-            "tolerance": 0.01,
+            "tolerance": tolerance,
             "mismatches": [],
             "command": ctx.get("reproduce_command", "mock-rerun"),
         }

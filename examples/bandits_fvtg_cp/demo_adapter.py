@@ -135,37 +135,45 @@ class DemoAdapter(MockAdapter):
         }
 
     def _role_idea_generator(self, ctx: dict[str, Any], task: dict[str, Any], run_id: str) -> dict[str, Any]:
+        all_ideas = [
+            {
+                "title": "FVTG-CP: Thermostatic Dual-Channel Conformal Prediction",
+                "hypothesis": "Replacing multiplicative wealth with a dissipative Nose-Hoover information thermostat, tempered exponential memory, and asymmetric dual-channel calibration bounds interval growth while tightening intervals at nominal coverage.",
+                "method_sketch": "Split alpha into two tail channels (alpha/2 each); compute normalized pinball subgradients; smooth them with a tempered exponential memory (retention a = exp(-2.0)); integrate each channel through a semi-implicit Nose-Hoover thermostat whose friction dissipates kinetic energy above the Bernoulli entropy target H(alpha); scale radii by a causal local-variance estimator and a softplus map of the calibration position.",
+                "addressed_limitations": ["L1", "L2", "L3"],
+                "expected_advantage": "Bounded peak width under shocks, fast post-shift recovery, and independent tail sizing at marginal coverage 0.95.",
+                "components": ["tempered exponential memory", "Nose-Hoover information thermostat", "asymmetric dual-channel decomposition", "local-variance scale estimator"],
+                "risks": ["Thermostat constants must remain fixed and parameter-free", "Asymmetric channels have higher variance on small streams"],
+            },
+            {
+                "title": "Clipped Multiplicative Wealth OCP",
+                "hypothesis": "Hard-clipping the multiplicative wealth process after consecutive errors prevents set explosion.",
+                "method_sketch": "Keep the portfolio/coin-betting multiplicative update but cap the per-step wealth multiplier and reset after K consecutive miscoverages.",
+                "addressed_limitations": ["L1"],
+                "expected_advantage": "Simple stabilization of interval growth.",
+                "components": ["wealth clipping", "symmetric radius"],
+                "risks": ["Clipping constant is an extra tuning parameter; clipping can bias coverage after shifts"],
+            },
+            {
+                "title": "EWMA Residual Quantile Calibration",
+                "hypothesis": "An exponentially weighted residual quantile recovers faster than uniform averaging.",
+                "method_sketch": "Maintain a running quantile of absolute residuals with exponential decay and a symmetric radius.",
+                "addressed_limitations": ["L2"],
+                "expected_advantage": "Faster adaptation to shifts.",
+                "components": ["EWMA residual quantile", "symmetric radius"],
+                "risks": ["Symmetric radius still wastes width on skew"],
+            },
+        ]
+        n = max(0, int(ctx.get("n", len(all_ideas))))
+        existing = {
+            str(i.get("title", "")).strip().lower()
+            for i in ctx.get("existing_ideas", [])
+            if isinstance(i, dict)
+        }
+        ideas = [idea for idea in all_ideas if idea["title"].strip().lower() not in existing][:n]
         return {
-            "ideas": [
-                {
-                    "title": "FVTG-CP: Thermostatic Dual-Channel Conformal Prediction",
-                    "hypothesis": "Replacing multiplicative wealth with a dissipative Nose-Hoover information thermostat, tempered exponential memory, and asymmetric dual-channel calibration bounds interval growth while tightening intervals at nominal coverage.",
-                    "method_sketch": "Split alpha into two tail channels (alpha/2 each); compute normalized pinball subgradients; smooth them with a tempered exponential memory (retention a = exp(-2.0)); integrate each channel through a semi-implicit Nose-Hoover thermostat whose friction dissipates kinetic energy above the Bernoulli entropy target H(alpha); scale radii by a causal local-variance estimator and a softplus map of the calibration position.",
-                    "addressed_limitations": ["L1", "L2", "L3"],
-                    "expected_advantage": "Bounded peak width under shocks, fast post-shift recovery, and independent tail sizing at marginal coverage 0.95.",
-                    "components": ["tempered exponential memory", "Nose-Hoover information thermostat", "asymmetric dual-channel decomposition", "local-variance scale estimator"],
-                    "risks": ["Thermostat constants must remain fixed and parameter-free", "Asymmetric channels have higher variance on small streams"],
-                },
-                {
-                    "title": "Clipped Multiplicative Wealth OCP",
-                    "hypothesis": "Hard-clipping the multiplicative wealth process after consecutive errors prevents set explosion.",
-                    "method_sketch": "Keep the portfolio/coin-betting multiplicative update but cap the per-step wealth multiplier and reset after K consecutive miscoverages.",
-                    "addressed_limitations": ["L1"],
-                    "expected_advantage": "Simple stabilization of interval growth.",
-                    "components": ["wealth clipping", "symmetric radius"],
-                    "risks": ["Clipping constant is an extra tuning parameter; clipping can bias coverage after shifts"],
-                },
-                {
-                    "title": "EWMA Residual Quantile Calibration",
-                    "hypothesis": "An exponentially weighted residual quantile recovers faster than uniform averaging.",
-                    "method_sketch": "Maintain a running quantile of absolute residuals with exponential decay and a symmetric radius.",
-                    "addressed_limitations": ["L2"],
-                    "expected_advantage": "Faster adaptation to shifts.",
-                    "components": ["EWMA residual quantile", "symmetric radius"],
-                    "risks": ["Symmetric radius still wastes width on skew"],
-                },
-            ],
-            "notes": "Seed pool generated for the FVTG-CP demo reference.",
+            "ideas": ideas,
+            "notes": "Seed pool generated for the FVTG-CP demo reference (novelty-guided expansion).",
         }
 
     def _role_novelty_checker(self, ctx: dict[str, Any], task: dict[str, Any], run_id: str) -> dict[str, Any]:
@@ -199,6 +207,7 @@ class DemoAdapter(MockAdapter):
             "run_command": self._benchmark_command("up_ocp", "subset", {}, self.store.run_dir(run_id) / "artifacts" / "benchmarks" / "baseline_up_ocp_subset.json"),
             "reproduce_command": self._benchmark_command("up_ocp", "full", {}, reproduce_out),
             "protocol_hash": full["protocol_hash"],
+            "protocol_unchanged": True,
             "notes": "UP-OCP baseline reproduced on the offline synthetic proxy harness (subset + full).",
         }
 
@@ -808,6 +817,7 @@ The offline harness uses deterministic synthetic proxies for third-party data. F
             "codebase_path": str(BENCHMARK_DIR),
             "run_command": f"rebuttal experiment {rb_id} executed by demo adapter against {BENCHMARK_DIR}",
             "protocol_unchanged": True,
+            "protocol_hash": protocol_hash(),
             "findings": findings,
         }
 
@@ -927,6 +937,7 @@ The offline harness uses deterministic synthetic proxies for third-party data. F
             "violations": violations,
             "checks": checks,
             "protocol_unchanged": compliant,
+            "protocol_hash": current_hash,
         }
 
     def _role_reference_verifier(self, ctx: dict[str, Any], task: dict[str, Any], run_id: str) -> dict[str, Any]:

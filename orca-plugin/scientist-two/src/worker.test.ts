@@ -5,9 +5,16 @@ import path from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
 
-const CAPS = ['workspace:read', 'storage:own', 'settings:own', 'terminal:send', 'notifications:show']
+const CAPS = ['workspace:read', 'workspace:write', 'storage:own', 'settings:own', 'terminal:send', 'agent:launch', 'notifications:show']
 
-function makeProject(): string {
+// Keep global cross-agent settings isolated from the user's real file.
+const TEST_GLOBAL_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'st-plugin-global-'))
+const TEST_GLOBAL_FILE = path.join(TEST_GLOBAL_DIR, 'global-agents.json')
+const TEST_PERSONALIZATION_FILE = path.join(TEST_GLOBAL_DIR, 'personalization.json')
+process.env.SCIENTIST_TWO_GLOBAL_AGENTS = TEST_GLOBAL_FILE
+process.env.SCIENTIST_TWO_PERSONALIZATION = TEST_PERSONALIZATION_FILE
+
+function makeProject(options = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-plugin-'))
   const runDir = path.join(root, '.research', 'runs', 'r1')
   fs.mkdirSync(path.join(runDir, 'tasks'), { recursive: true })
@@ -16,61 +23,77 @@ function makeProject(): string {
     path.join(root, 'examples', 'demo', 'problem.json'),
     JSON.stringify({ id: 'demo', title: 'Demo Problem', research_question: 'Q?' })
   )
-  const run = {
-    schema_version: 1,
-    run_id: 'r1',
-    title: 'Demo Run',
-    research_question: 'Can we improve?',
-    problem_id: 'demo',
-    phase: 'limitations',
-    status: 'initialized',
-    outcome: null,
-    error: null,
-    created_at: '2026-12-19T00:00:00Z',
-    updated_at: '2026-12-19T00:00:00Z',
-    config: {
-      adapter: 'mock',
-      project_root: root,
-      gates: [],
-      budgets: {},
-      agents: { subset_coding: { agent: 'claude' } }
-    },
-    control: { paused: false, cancel_requested: false, pending_gate: null, decisions: [] },
-    task_ids: [],
-    active_tasks: [],
-    counters: {},
-    state: {
-      limitations: [{ id: 'L1', title: 'Limitation 1' }],
-      limitations_sufficient: false,
-      ideas: [],
-      round: 0,
-      successful_ideas: [],
-      ablation: {},
-      drafting: {},
-      integrity: {}
+  if (options.withRun !== false) {
+    const run = {
+      schema_version: 1,
+      run_id: 'r1',
+      title: 'Demo Run',
+      research_question: 'Can we improve?',
+      problem_id: 'demo',
+      phase: 'limitations',
+      status: 'initialized',
+      outcome: null,
+      error: null,
+      created_at: '2026-12-19T00:00:00Z',
+      updated_at: '2026-12-19T00:00:00Z',
+      config: {
+        adapter: 'mock',
+        project_root: root,
+        gates: [],
+        budgets: {},
+        agents: { subset_coding: { agent: 'claude' } }
+      },
+      control: { paused: false, cancel_requested: false, pending_gate: null, decisions: [] },
+      task_ids: [],
+      active_tasks: [],
+      counters: {},
+      state: {
+        limitations: [{ id: 'L1', title: 'Limitation 1' }],
+        limitations_sufficient: false,
+        ideas: [],
+        round: 0,
+        successful_ideas: [],
+        ablation: {},
+        drafting: {},
+        integrity: {}
+      }
     }
+    fs.writeFileSync(path.join(runDir, 'run.json'), JSON.stringify(run, null, 2))
+    fs.writeFileSync(
+      path.join(runDir, 'events.jsonl'),
+      JSON.stringify({ ts: '2026-12-19T00:00:01Z', event: 'run.created', phase: 'limitations', message: 'run created' }) + '\n'
+    )
   }
-  fs.writeFileSync(path.join(runDir, 'run.json'), JSON.stringify(run, null, 2))
-  fs.writeFileSync(
-    path.join(runDir, 'events.jsonl'),
-    JSON.stringify({ ts: '2026-12-19T00:00:01Z', event: 'run.created', phase: 'limitations', message: 'run created' }) + '\n'
-  )
   return root
 }
 
-test('reads runs and problems from the workspace on disk', async () => {
+function baseHostResults(project, projectName = 'Demo Project', workspaceId = 'w1') {
+  return {
+    'workspace.readContext': { workspaceId, branch: 'main', displayName: 'demo', terminals: [] },
+    'workspace.list': {
+      workspaces: [
+        { id: workspaceId, path: project, name: 'demo', kind: 'worktree', branch: 'main', hostId: 'local', project: projectName, projectId: 'p1' }
+      ],
+      truncated: false
+    },
+    'project.list': {
+      projects: [{ id: 'p1', name: projectName, kind: 'git', hostId: 'local', path: project, hidden: false }],
+      truncated: false
+    },
+    'settings.get': { settings: { pythonCommand: 'python', cliModule: 'scientist_two' } }
+  }
+}
+
+test('reads runs, problems and the Orca project name from the workspace on disk', async () => {
   const project = makeProject()
   const host = mockHost({
     capabilities: CAPS,
-    results: {
-      'workspace.readContext': { workspaceId: 'w1', branch: 'main', displayName: 'demo', terminals: [] },
-      'workspace.list': { workspaces: [{ id: 'w1', path: project, name: 'demo', kind: 'worktree', branch: 'main', hostId: 'local', project: 'demo', projectId: 'p1' }], truncated: false },
-      'settings.get': { settings: { pythonCommand: 'python', cliModule: 'scientist_two' } }
-    }
+    results: baseHostResults(project, 'Demo Project')
   })
   const worker = await mountWorker(main, { host })
   const listed: any = await worker.request('runs.list', {})
   assert.equal(listed.projectPath, project)
+  assert.equal(listed.projectName, 'Demo Project')
   assert.equal(listed.runs.length, 1)
   assert.equal(listed.runs[0].run_id, 'r1')
   assert.equal(listed.runs[0].limitations, 1)
@@ -88,15 +111,28 @@ test('reads runs and problems from the workspace on disk', async () => {
 
 test('control actions update the run record through the Python CLI', async () => {
   const project = makeProject()
-  const host = mockHost({
-    capabilities: CAPS,
-    results: {
-      'workspace.readContext': { workspaceId: 'w1', branch: 'main', displayName: 'demo', terminals: [] },
-      'workspace.list': { workspaces: [{ id: 'w1', path: project, name: 'demo', kind: 'worktree', branch: 'main', hostId: 'local', project: 'demo', projectId: 'p1' }], truncated: false },
-      'settings.get': { settings: { pythonCommand: process.env.SCIENTIST_TWO_TEST_PYTHON || 'python', cliModule: 'scientist_two' } },
-      'terminal.create': { terminalId: 'term-1' }
-    }
+  const otherProject = makeProject({ withRun: false })
+  const results = baseHostResults(project, 'Demo Project')
+  results['workspace.list'].workspaces.push({
+    id: 'w2',
+    path: otherProject,
+    name: 'other',
+    kind: 'worktree',
+    branch: 'main',
+    hostId: 'local',
+    project: 'Other Project',
+    projectId: 'p2'
   })
+  results['project.list'].projects.push({
+    id: 'p2',
+    name: 'Other Project',
+    kind: 'folder',
+    hostId: 'local',
+    path: otherProject,
+    hidden: false
+  })
+  results['terminal.create'] = { terminalId: 'term-1' }
+  const host = mockHost({ capabilities: CAPS, results })
   const worker = await mountWorker(main, { host })
 
   const paused: any = await worker.request('run.control', { runId: 'r1', action: 'pause' })
@@ -118,6 +154,25 @@ test('control actions update the run record through the Python CLI', async () =>
   assert.equal(reassigned.ok, true, reassigned.message)
   const afterReassign = JSON.parse(fs.readFileSync(path.join(project, '.research', 'runs', 'r1', 'run.json'), 'utf-8'))
   assert.equal(afterReassign.config.agents.subset_coding.agent, 'codex')
+  assert.equal(afterReassign.config.agent_overrides.subset_coding.agent, 'codex')
+
+  // Batch reassign updates every selected role in one control call.
+  const batchReassigned: any = await worker.request('run.control', {
+    runId: 'r1',
+    action: 'reassign',
+    roles: ['baseline_coding', 'subset_engineering'],
+    agent: 'claude',
+    model: 'claude-opus-5',
+    effort: 'high'
+  })
+  assert.equal(batchReassigned.ok, true, batchReassigned.message)
+  const afterBatch = JSON.parse(fs.readFileSync(path.join(project, '.research', 'runs', 'r1', 'run.json'), 'utf-8'))
+  for (const role of ['baseline_coding', 'subset_engineering']) {
+    assert.equal(afterBatch.config.agents[role].agent, 'claude')
+    assert.equal(afterBatch.config.agents[role].model, 'claude-opus-5')
+    assert.equal(afterBatch.config.agents[role].effort, 'high')
+    assert.equal(afterBatch.config.agent_overrides[role].agent, 'claude')
+  }
 
   const created: any = await worker.request('run.create', {
     problemPath: path.join(project, 'examples', 'demo', 'problem.json'),
@@ -127,13 +182,651 @@ test('control actions update the run record through the Python CLI', async () =>
   assert.equal(created.ok, true, created.message)
   assert.equal(created.detail.run.run_id, 'r2')
 
+  // Dashboard creates a run in a chosen project (not the focused workspace).
+  const createdOther: any = await worker.request('run.create', {
+    projectPath: otherProject,
+    problemPath: path.join(otherProject, 'examples', 'demo', 'problem.json'),
+    adapter: 'mock',
+    runId: 'r3'
+  })
+  assert.equal(createdOther.ok, true, createdOther.message)
+  assert.equal(createdOther.detail.run.run_id, 'r3')
+  assert.ok(fs.existsSync(path.join(otherProject, '.research', 'runs', 'r3', 'run.json')))
+
   const engine: any = await worker.request('run.engine', { runId: 'r2' })
   assert.equal(engine.started, true, engine.message)
+  const engineOther: any = await worker.request('run.engine', {
+    runId: 'r3',
+    projectPath: otherProject,
+    workspaceId: 'w2'
+  })
+  assert.equal(engineOther.started, true, engineOther.message)
   const termCalls = host.calls.filter((c) => c.method === 'terminal.create')
-  assert.equal(termCalls.length, 1)
+  assert.equal(termCalls.length, 2)
   const params: any = termCalls[0]?.params
   assert.equal(params.workspaceId, 'w1')
   assert.ok(String(params.command).includes('scientist_two run r2'))
+  const paramsOther: any = termCalls[1]?.params
+  assert.equal(paramsOther.workspaceId, 'w2')
+  assert.ok(String(paramsOther.title).includes('ResearchCopilot'))
+  assert.ok(String(paramsOther.command).includes('scientist_two run r3'))
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+  fs.rmSync(project, { recursive: true, force: true })
+  fs.rmSync(otherProject, { recursive: true, force: true })
+})
+
+test('lists all projects, persists tags and opens a project workspace', async () => {
+  const alpha = makeProject()
+  const beta = makeProject({ withRun: false })
+  const results = baseHostResults(alpha, 'Alpha Research')
+  results['workspace.list'].workspaces.push({
+    id: 'w2',
+    path: beta,
+    name: 'Beta',
+    kind: 'folder',
+    branch: null,
+    hostId: 'local',
+    project: 'Beta',
+    projectId: 'p2'
+  })
+  results['project.list'].projects.push({
+    id: 'p2',
+    name: 'Beta',
+    kind: 'folder',
+    hostId: 'local',
+    path: beta,
+    hidden: false
+  })
+  results['workspace.open'] = { opened: true }
+  const host = mockHost({ capabilities: CAPS, results, storage: {} })
+  const worker = await mountWorker(main, { host })
+
+  const listed: any = await worker.request('projects.list', {})
+  assert.equal(listed.projects.length, 2)
+  const a = listed.projects.find((p) => p.name === 'Alpha Research')
+  const b = listed.projects.find((p) => p.name === 'Beta')
+  assert.ok(a && b)
+  assert.equal(a.tag, null)
+  assert.equal(a.isResearch, false)
+  assert.equal(a.workspaceId, 'w1')
+  assert.equal(a.runs.length, 1)
+  assert.equal(a.problems.length, 1)
+  assert.equal(b.workspaceId, 'w2')
+  assert.equal(b.runs.length, 0)
+  assert.ok(listed.defaultParentDir)
+  assert.ok(listed.globalAgents.subset_coding)
+
+  const tagged: any = await worker.request('projects.tag', { projectKey: a.key, tag: 'research' })
+  assert.equal(tagged.ok, true, tagged.message)
+  const afterTag: any = await worker.request('projects.list', {})
+  const aTagged = afterTag.projects.find((p) => p.key === a.key)
+  assert.equal(aTagged.tag, 'research')
+  assert.equal(aTagged.isResearch, true)
+  assert.equal(host.data().storage.projectTags[a.key], 'research')
+
+  const opened: any = await worker.request('projects.open', { projectKey: a.key, workspaceId: a.workspaceId })
+  assert.equal(opened.ok, true, opened.message)
+  const openCalls = host.calls.filter((c) => c.method === 'workspace.open')
+  assert.equal(openCalls.length, 1)
+  assert.equal(openCalls[0]?.params.workspaceId, 'w1')
+
+  const cleared: any = await worker.request('projects.tag', { projectKey: a.key, tag: null })
+  assert.equal(cleared.ok, true, cleared.message)
+  assert.equal(host.data().storage.projectTags[a.key], undefined)
+
+  const cardsSet: any = await worker.request('projects.agentCards.set', {
+    projectKey: a.key,
+    cards: [
+      { id: 'c1', agent: 'claude', model: 'claude-opus-5' },
+      { id: 'c2', agent: 'claude', model: '' }
+    ]
+  })
+  assert.equal(cardsSet.ok, true, cardsSet.message)
+  assert.equal(cardsSet.cards.length, 2)
+  assert.equal(cardsSet.cards[0].agent, 'claude')
+  assert.equal(cardsSet.cards[1].agent, 'claude')
+  const focusedCards: any = await worker.request('runs.list', {})
+  assert.equal(focusedCards.agentCards.length, 2)
+  assert.equal(focusedCards.agentCards[0].model, 'claude-opus-5')
+
+  const subSet: any = await worker.request('submissions.set', {
+    projectKey: a.key,
+    stage: 'submitted',
+    venue: 'NeurIPS',
+    title: 'Demo Paper'
+  })
+  assert.equal(subSet.ok, true, subSet.message)
+  assert.equal(subSet.submission.stage, 'submitted')
+  assert.equal(subSet.submission.venue, 'NeurIPS')
+  assert.equal(subSet.submission.history.length, 1)
+  let listedWithSub: any = await worker.request('projects.list', {})
+  assert.equal(listedWithSub.submissions[a.key].title, 'Demo Paper')
+  const focusedWithSub: any = await worker.request('runs.list', {})
+  assert.equal(focusedWithSub.projectKey, a.key)
+  assert.equal(focusedWithSub.submission.stage, 'submitted')
+  assert.equal(focusedWithSub.submission.venue, 'NeurIPS')
+
+  const subUpdate: any = await worker.request('submissions.set', {
+    projectKey: a.key,
+    stage: 'under_review',
+    note: 'reviewers assigned'
+  })
+  assert.equal(subUpdate.ok, true, subUpdate.message)
+  assert.equal(subUpdate.submission.stage, 'under_review')
+  assert.equal(subUpdate.submission.venue, 'NeurIPS')
+  assert.equal(subUpdate.submission.note, 'reviewers assigned')
+  assert.equal(subUpdate.submission.history.length, 2)
+
+  const subBad: any = await worker.request('submissions.set', { projectKey: a.key, stage: 'bogus' })
+  assert.equal(subBad.ok, false)
+
+  const subClear: any = await worker.request('submissions.set', { projectKey: a.key, stage: null })
+  assert.equal(subClear.ok, true, subClear.message)
+  listedWithSub = await worker.request('projects.list', {})
+  assert.equal(listedWithSub.submissions[a.key], undefined)
+  const focusedCleared: any = await worker.request('runs.list', {})
+  assert.equal(focusedCleared.submission, null)
+
+  const groupA = { id: 'g-alpha', name: 'Alpha Group' }
+  const layoutSet: any = await worker.request('projects.layout.set', {
+    order: [b.key, a.key],
+    pinned: { [groupA.id]: [b.key], running: [a.key] },
+    groups: [groupA],
+    memberships: { [a.key]: groupA.id, [b.key]: 'missing-group' },
+    archived: [b.key]
+  })
+  assert.equal(layoutSet.ok, true, layoutSet.message)
+  assert.deepEqual(layoutSet.order, [b.key, a.key])
+  assert.deepEqual(layoutSet.pinned, { [groupA.id]: [b.key], running: [a.key] })
+  assert.deepEqual(layoutSet.groups, [groupA])
+  assert.deepEqual(layoutSet.memberships, { [a.key]: groupA.id })
+  assert.deepEqual(layoutSet.archived, [b.key])
+  const listedWithLayout: any = await worker.request('projects.list', {})
+  assert.deepEqual(listedWithLayout.order, [b.key, a.key])
+  assert.deepEqual(listedWithLayout.pinned, { [groupA.id]: [b.key], running: [a.key] })
+  assert.deepEqual(listedWithLayout.groups, [groupA])
+  assert.deepEqual(listedWithLayout.memberships, { [a.key]: groupA.id })
+  assert.deepEqual(listedWithLayout.archived, [b.key])
+
+  const duplicateGroups: any = await worker.request('projects.layout.set', {
+    groups: [{ id: 'g-1', name: 'Same' }, { id: 'g-2', name: 'same' }]
+  })
+  assert.equal(duplicateGroups.ok, false)
+  const emptyGroupName: any = await worker.request('projects.layout.set', { groups: [{ id: 'g-1', name: '   ' }] })
+  assert.equal(emptyGroupName.ok, false)
+  const reservedGroup: any = await worker.request('projects.layout.set', { groups: [{ id: 'running', name: 'Bad' }] })
+  assert.equal(reservedGroup.ok, false)
+  const longGroupName: any = await worker.request('projects.layout.set', { groups: [{ id: 'g-1', name: 'x'.repeat(31) }] })
+  assert.equal(longGroupName.ok, false)
+
+  const layoutGroupRemoved: any = await worker.request('projects.layout.set', { groups: [], memberships: { [a.key]: groupA.id } })
+  assert.equal(layoutGroupRemoved.ok, true, layoutGroupRemoved.message)
+  assert.deepEqual(layoutGroupRemoved.groups, [])
+  assert.deepEqual(layoutGroupRemoved.memberships, {})
+  assert.deepEqual(layoutGroupRemoved.pinned, { running: [a.key] })
+
+  const legacyPinned: any = await worker.request('projects.layout.set', { pinned: [a.key] })
+  assert.equal(legacyPinned.ok, true, legacyPinned.message)
+  assert.deepEqual(legacyPinned.pinned, { ungrouped: [a.key] })
+
+  const layoutCleared: any = await worker.request('projects.layout.set', { order: [], pinned: {}, archived: [] })
+  assert.equal(layoutCleared.ok, true, layoutCleared.message)
+  assert.deepEqual(layoutCleared.order, [])
+  assert.deepEqual(layoutCleared.pinned, {})
+  assert.deepEqual(layoutCleared.archived, [])
+
+  const invalidCreate: any = await worker.request('projects.createResearch', { name: '   ' })
+  assert.equal(invalidCreate.ok, false)
+  const invalidFolderName: any = await worker.request('projects.createResearch', { name: 'bad/name', projectDir: alpha })
+  assert.equal(invalidFolderName.ok, false)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+  fs.rmSync(alpha, { recursive: true, force: true })
+  fs.rmSync(beta, { recursive: true, force: true })
+})
+
+test('creates an empty problem pack, launches an agent to fill it and initializes the workspace', async () => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'st-plugin-init-'))
+  const results = { ...baseHostResults(project, 'Problem Init Project'), 'agent.launch': { terminalId: 'term-agent' } }
+  const host = mockHost({ capabilities: CAPS, results, storage: {} })
+  const worker = await mountWorker(main, { host })
+
+  const created: any = await worker.request('problems.create', { mode: 'empty' })
+  assert.equal(created.ok, true, created.message)
+  assert.equal(created.problem.id, 'new-problem')
+  assert.equal(created.problem.ready, false)
+  assert.equal(created.problem.relative, 'problem.json')
+  const problemDir = project
+  const problemFile = path.join(project, 'problem.json')
+  assert.ok(fs.existsSync(problemFile))
+  assert.ok(fs.existsSync(path.join(project, 'problem.md')))
+  assert.ok(fs.readFileSync(path.join(project, 'problem.md'), 'utf-8').includes('Agent 填写指引'))
+  assert.ok(!fs.existsSync(path.join(project, 'examples', 'new-problem')))
+  assert.ok(fs.existsSync(path.join(project, 'examples', '__init__.py')))
+  assert.ok(fs.existsSync(path.join(project, 'scientist_two', '__init__.py')))
+  assert.ok(fs.existsSync(path.join(project, 'prompts', 'common.md')))
+  const template = JSON.parse(fs.readFileSync(problemFile, 'utf-8'))
+  assert.equal(template.id, 'new-problem')
+  assert.equal(template.title, '')
+  assert.equal(template.research_question, '')
+  assert.ok(template.role_agents.baseline_coding)
+
+  let listed: any = await worker.request('runs.list', {})
+  assert.equal(listed.problems.length, 1)
+  assert.equal(listed.problems[0].relative, 'problem.json')
+  assert.equal(listed.problems[0].ready, false)
+
+  const duplicate: any = await worker.request('problems.create', { mode: 'empty' })
+  assert.equal(duplicate.ok, false)
+  assert.equal(duplicate.problems.length, 1)
+
+  const exampleProject = fs.mkdtempSync(path.join(os.tmpdir(), 'st-plugin-example-'))
+  const example: any = await worker.request('problems.create', { mode: 'example', projectPath: exampleProject })
+  assert.equal(example.ok, true, example.message)
+  assert.ok(fs.existsSync(path.join(exampleProject, 'problem.json')))
+  assert.ok(fs.existsSync(path.join(exampleProject, 'problem.md')))
+  assert.ok(fs.existsSync(path.join(exampleProject, 'examples', 'bandits_fvtg_cp', 'benchmark', 'metrics.py')))
+  assert.ok(!fs.existsSync(path.join(exampleProject, 'examples', 'bandits_fvtg_cp', 'problem.json')))
+  assert.ok(!fs.existsSync(path.join(exampleProject, 'examples', 'bandits_fvtg_cp', 'problem.md')))
+  const exampleProblem = example.problems.find((p: any) => p.id === 'bandits-fvtg-cp')
+  assert.equal(exampleProblem.ready, true)
+  assert.equal(exampleProblem.relative, 'problem.json')
+  assert.equal(example.problems.length, 1)
+  const exampleAgain: any = await worker.request('problems.create', { mode: 'example', projectPath: exampleProject })
+  assert.equal(exampleAgain.ok, false)
+  assert.equal(exampleAgain.problems.length, 1)
+  fs.rmSync(exampleProject, { recursive: true, force: true })
+
+  const fakeCliDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-fake-orca-'))
+  const fakeCli = path.join(fakeCliDir, 'fake-orca.mjs')
+  const cliLog = path.join(fakeCliDir, 'launch.json')
+  fs.writeFileSync(
+    fakeCli,
+    [
+      "import fs from 'node:fs'",
+      "const args = process.argv.slice(2)",
+      "if (process.env.FAKE_ORCA_LOG) fs.writeFileSync(process.env.FAKE_ORCA_LOG, JSON.stringify({ args, cwd: process.cwd() }))",
+      "if (args[0] === 'agent' && args[1] === 'installed') {",
+      "  console.log(JSON.stringify({ ok: true, result: { agents: [{ id: 'claude', name: 'Claude', default: false }, { id: 'codex', name: 'Codex', default: true }] } }))",
+      "} else if (args[0] === 'agent' && args[1] === 'models') {",
+      "  const agentArg = args.indexOf('--agent') >= 0 ? args[args.indexOf('--agent') + 1] : ''",
+      "  const models = [{ id: 'model-a', label: 'Model A', description: 'desc A', isDefault: true, defaultEffort: 'high', efforts: [{ value: 'low', label: 'Low' }, { value: 'high', label: 'High' }] }, { id: 'model-b', label: 'Model B', isDefault: false, efforts: [] }]",
+      "  if (agentArg) console.log(JSON.stringify({ ok: true, result: { agent: agentArg, models } }))",
+      "  else console.log(JSON.stringify({ ok: true, result: [{ agent: 'claude', models }, { agent: 'codex', models: [{ id: 'gpt-test', label: 'GPT Test', isDefault: true, efforts: [{ value: 'max', label: 'Max' }] }] }] }))",
+      "} else {",
+      "const mode = process.env.FAKE_ORCA_SURFACE || 'chat'",
+      "if (mode === 'error') { process.stderr.write('unknown command: agent launch'); process.exit(2) }",
+      "const outcome = mode === 'chat' ? { kind: 'structured', handle: 'sess-agent', sessionId: 'sess-agent' } : { kind: 'terminal', handle: 'term-agent' }",
+      "console.log(JSON.stringify({ ok: true, result: { outcome, prompt: { outcome: 'journaled' }, worktreeId: 'w1', receipt: { detail: 'fake' } } }))",
+      "}"
+    ].join('\n'),
+    'utf-8'
+  )
+  const prevCli = process.env.ORCA_CLI_COMMAND
+  const prevLog = process.env.FAKE_ORCA_LOG
+  const prevSurface = process.env.FAKE_ORCA_SURFACE
+  process.env.ORCA_CLI_COMMAND = fakeCli
+  process.env.FAKE_ORCA_LOG = cliLog
+  process.env.FAKE_ORCA_SURFACE = 'chat'
+  try {
+    // Model and reasoning-effort catalog is exposed for the selected Agent.
+    const catalog: any = await worker.request('problems.agentModels', { agent: 'claude', projectPath: project })
+    assert.equal(catalog.ok, true, catalog.message)
+    assert.equal(catalog.agent, 'claude')
+    assert.equal(catalog.models.length, 2)
+    assert.equal(catalog.defaultModel, 'model-a')
+    assert.equal(catalog.defaultEffort, 'high')
+    assert.equal(catalog.models[0].efforts.length, 2)
+    const allCatalog: any = await worker.request('agents.modelCatalog', { projectPath: project })
+    assert.equal(allCatalog.ok, true, allCatalog.message)
+    assert.equal(allCatalog.agents.length, 2)
+    assert.equal(allCatalog.agents[0].agent, 'claude')
+    assert.equal(allCatalog.agents[0].defaultModel, 'model-a')
+    assert.equal(allCatalog.agents[1].models[0].id, 'gpt-test')
+    const installed: any = await worker.request('agents.installed', { projectPath: project })
+    assert.equal(installed.ok, true, installed.message)
+    assert.equal(installed.agents.length, 2)
+    assert.equal(installed.agents[1].id, 'codex')
+    assert.equal(installed.agents[1].default, true)
+
+    // Follows Orca's Chat | CLI choice (no --surface) and auto-sends the preset prompt.
+    const launched: any = await worker.request('problems.launchAgent', {
+      agent: 'claude',
+      problemPath: created.problem.path
+    })
+    assert.equal(launched.started, true, launched.message)
+    assert.equal(launched.surface, 'chat')
+    assert.equal(launched.sessionId, 'sess-agent')
+    assert.ok(String(launched.message).includes('聊天窗口'))
+    assert.ok(String(launched.message).includes('主动'))
+    const launchRecord = JSON.parse(fs.readFileSync(cliLog, 'utf-8'))
+    const launchArgs: string[] = launchRecord.args
+    assert.equal(launchArgs[0], 'agent')
+    assert.equal(launchArgs[1], 'launch')
+    assert.equal(launchArgs[launchArgs.indexOf('--agent') + 1], 'claude')
+    assert.ok(String(launchArgs[launchArgs.indexOf('--worktree') + 1]).startsWith('path:'))
+    assert.ok(launchArgs.includes('--focus'))
+    assert.ok(launchArgs.includes('--json'))
+    assert.ok(!launchArgs.includes('--surface'))
+    const sentPrompt = launchArgs[launchArgs.indexOf('--prompt') + 1]
+    assert.ok(sentPrompt.includes(problemFile))
+    assert.ok(sentPrompt.includes('problem.md'))
+    assert.ok(sentPrompt.includes('research_question'))
+    assert.ok(sentPrompt.includes('立即开始向我提问'))
+    assert.ok(sentPrompt.includes('不要等待我主动输入'))
+    assert.equal(host.calls.filter((c) => c.method === 'agent.launch').length, 0)
+
+    // Explicit model and reasoning effort are forwarded to `orca agent launch`.
+    const selected: any = await worker.request('problems.launchAgent', {
+      agent: 'claude',
+      problemPath: created.problem.path,
+      model: 'model-a',
+      effort: 'high'
+    })
+    assert.equal(selected.started, true, selected.message)
+    assert.ok(String(selected.message).includes('model-a'))
+    assert.ok(String(selected.message).includes('high'))
+    const selectedRecord = JSON.parse(fs.readFileSync(cliLog, 'utf-8'))
+    const selectedArgs: string[] = selectedRecord.args
+    assert.equal(selectedArgs[selectedArgs.indexOf('--model') + 1], 'model-a')
+    assert.equal(selectedArgs[selectedArgs.indexOf('--effort') + 1], 'high')
+    assert.ok(!selectedArgs.includes('--surface'))
+
+    const effortOnly: any = await worker.request('problems.launchAgent', {
+      agent: 'claude',
+      problemPath: created.problem.path,
+      effort: 'high'
+    })
+    assert.equal(effortOnly.started, false)
+    assert.ok(String(effortOnly.message).includes('模型'))
+
+    // The same CLI route reports a terminal launch when the user's choice is CLI.
+    process.env.FAKE_ORCA_SURFACE = 'terminal'
+    const launchedTerminal: any = await worker.request('problems.launchAgent', {
+      agent: 'claude',
+      problemPath: created.problem.path
+    })
+    assert.equal(launchedTerminal.started, true, launchedTerminal.message)
+    assert.equal(launchedTerminal.surface, 'terminal')
+    assert.equal(launchedTerminal.terminalId, 'term-agent')
+    assert.ok(String(launchedTerminal.message).includes('终端'))
+
+    // Older Orca CLIs without `agent launch` fall back to the host agent.launch call.
+    process.env.FAKE_ORCA_SURFACE = 'error'
+    const fallback: any = await worker.request('problems.launchAgent', {
+      agent: 'claude',
+      problemPath: created.problem.path
+    })
+    assert.equal(fallback.started, true, fallback.message)
+    assert.equal(fallback.surface, 'terminal')
+    assert.equal(fallback.terminalId, 'term-agent')
+    const launchCalls = host.calls.filter((c) => c.method === 'agent.launch')
+    assert.equal(launchCalls.length, 1)
+    const launchParams: any = launchCalls[0]?.params
+    assert.equal(launchParams.workspaceId, 'w1')
+    assert.equal(launchParams.agent, 'claude')
+    assert.ok(String(launchParams.prompt).includes(problemFile))
+    assert.ok(String(launchParams.prompt).includes('problem.md'))
+    assert.ok(String(launchParams.prompt).includes('research_question'))
+
+    const missingLaunch: any = await worker.request('problems.launchAgent', {
+      agent: 'claude',
+      problemPath: path.join(project, 'examples', 'missing', 'problem.json')
+    })
+    assert.equal(missingLaunch.started, false)
+  } finally {
+    if (prevCli === undefined) delete process.env.ORCA_CLI_COMMAND
+    else process.env.ORCA_CLI_COMMAND = prevCli
+    if (prevLog === undefined) delete process.env.FAKE_ORCA_LOG
+    else process.env.FAKE_ORCA_LOG = prevLog
+    if (prevSurface === undefined) delete process.env.FAKE_ORCA_SURFACE
+    else process.env.FAKE_ORCA_SURFACE = prevSurface
+    fs.rmSync(fakeCliDir, { recursive: true, force: true })
+  }
+
+  // Once an Agent fills in the required fields, the problem pack becomes ready.
+  template.title = 'Filled Problem'
+  template.research_question = 'Can it be tested?'
+  fs.writeFileSync(problemFile, JSON.stringify(template, null, 2), 'utf-8')
+  listed = await worker.request('runs.list', {})
+  const filled = listed.problems.find((p: any) => p.id === 'new-problem')
+  assert.equal(filled.ready, true)
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+  fs.rmSync(project, { recursive: true, force: true })
+})
+
+test('new research projects seed the example problem pack at the project root', async () => {
+  const project = makeProject()
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'st-plugin-newproj-'))
+  const fakeCliDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-fake-orca-repo-'))
+  const fakeCli = path.join(fakeCliDir, 'fake-orca.mjs')
+  fs.writeFileSync(fakeCli, "console.log(JSON.stringify({ ok: true, result: {} }))\n", 'utf-8')
+  const prevCli = process.env.ORCA_CLI_COMMAND
+  process.env.ORCA_CLI_COMMAND = fakeCli
+  try {
+    const host = mockHost({ capabilities: CAPS, results: baseHostResults(project, 'Demo Project'), storage: {} })
+    const worker = await mountWorker(main, { host })
+    const created: any = await worker.request('projects.createResearch', {
+      name: 'My Research',
+      projectDir: parent,
+      seedExample: true
+    })
+    assert.equal(created.ok, true, created.message)
+    const projectDir = created.projectDir
+    assert.equal(projectDir, path.join(parent, 'My Research'))
+    assert.ok(fs.existsSync(path.join(projectDir, 'problem.json')))
+    assert.ok(fs.existsSync(path.join(projectDir, 'problem.md')))
+    assert.ok(fs.existsSync(path.join(projectDir, 'examples', 'bandits_fvtg_cp', 'benchmark', 'metrics.py')))
+    assert.ok(!fs.existsSync(path.join(projectDir, 'examples', 'bandits_fvtg_cp', 'problem.json')))
+    assert.ok(fs.existsSync(path.join(projectDir, 'scientist_two', '__init__.py')))
+    assert.ok(fs.existsSync(path.join(projectDir, 'prompts', 'common.md')))
+    const problem = JSON.parse(fs.readFileSync(path.join(projectDir, 'problem.json'), 'utf-8'))
+    assert.equal(problem.id, 'bandits-fvtg-cp')
+    assert.deepEqual(worker.refusals, [])
+    await worker.deactivate()
+  } finally {
+    if (prevCli === undefined) delete process.env.ORCA_CLI_COMMAND
+    else process.env.ORCA_CLI_COMMAND = prevCli
+    fs.rmSync(fakeCliDir, { recursive: true, force: true })
+    fs.rmSync(parent, { recursive: true, force: true })
+    fs.rmSync(project, { recursive: true, force: true })
+  }
+})
+
+test('global agent settings apply to projects but project reassignment wins', async () => {
+  try {
+    fs.rmSync(TEST_GLOBAL_FILE, { force: true })
+  } catch {
+    // ignore
+  }
+  const project = makeProject()
+  const host = mockHost({
+    capabilities: CAPS,
+    results: baseHostResults(project, 'Demo Project')
+  })
+  const worker = await mountWorker(main, { host })
+
+  const initial: any = await worker.request('global.agents.get', {})
+  assert.equal(initial.agents.peer_reviewer.agent, 'codex')
+  assert.equal(initial.agents.limitation_extractor.agent, 'antigravity')
+
+  // Global Agent cards allow duplicate Agents with independent model settings.
+  const cardsSet: any = await worker.request('global.agentCards.set', {
+    cards: [
+      { id: 'c1', agent: 'claude', model: 'claude-opus-5' },
+      { id: 'c2', agent: 'claude', model: '' }
+    ],
+    roleUpdates: [{ role: 'limitation_extractor', agent: 'claude', model: 'claude-opus-5' }]
+  })
+  assert.equal(cardsSet.ok, true, cardsSet.message)
+  assert.equal(cardsSet.cards.length, 2)
+  assert.equal(cardsSet.cards[1].agent, 'claude')
+  assert.equal(cardsSet.agents.limitation_extractor.model, 'claude-opus-5')
+  const withCards: any = await worker.request('global.agents.get', {})
+  assert.equal(withCards.agentCards.length, 2)
+  assert.equal(withCards.agentCards[0].agent, 'claude')
+
+  const changed: any = await worker.request('global.agents.set', {
+    role: 'limitation_extractor',
+    agent: 'claude',
+    model: 'claude-opus-5'
+  })
+  assert.equal(changed.ok, true, changed.message)
+  assert.equal(changed.agents.limitation_extractor.agent, 'claude')
+  assert.equal(changed.agents.limitation_extractor.model, 'claude-opus-5')
+
+  let detail: any = await worker.request('run.detail', { runId: 'r1' })
+  assert.equal(detail.run.agents.limitation_extractor.agent, 'claude')
+  assert.equal(detail.run.agents.limitation_extractor.model, 'claude-opus-5')
+
+  // Project-level model reassignment overrides the global setting.
+  const reassigned: any = await worker.request('run.control', {
+    runId: 'r1',
+    action: 'reassign',
+    role: 'limitation_extractor',
+    agent: 'codex',
+    model: 'gpt-6.3-astra'
+  })
+  assert.equal(reassigned.ok, true, reassigned.message)
+  await worker.request('global.agents.set', { role: 'limitation_extractor', agent: 'claude', model: 'claude-haiku-5-5' })
+  detail = await worker.request('run.detail', { runId: 'r1' })
+  assert.equal(detail.run.agents.limitation_extractor.agent, 'codex')
+  assert.equal(detail.run.agents.limitation_extractor.model, 'gpt-6.3-astra')
+
+  // Clearing a role override falls back to the problem-pack default.
+  const cleared: any = await worker.request('global.agents.set', { role: 'limitation_extractor', clear: true })
+  assert.equal(cleared.ok, true, cleared.message)
+  assert.equal(cleared.agents.limitation_extractor.agent, 'antigravity')
+  assert.equal(cleared.overrides.limitation_extractor, undefined)
+
+  await worker.request('global.agents.set', { role: 'limitation_extractor', agent: 'claude' })
+  const reset: any = await worker.request('global.agents.reset', {})
+  assert.equal(reset.ok, true, reset.message)
+  assert.equal(reset.agents.limitation_extractor.agent, 'antigravity')
+  assert.equal(reset.agentCards.length, 0)
+  detail = await worker.request('run.detail', { runId: 'r1' })
+  assert.equal(detail.run.agents.limitation_extractor.agent, 'codex')
+  assert.equal(detail.run.agents.limitation_extractor.model, 'gpt-6.3-astra')
+
+  // Dragging the role to an Agent card clears the project model override.
+  const clearedModel: any = await worker.request('run.control', {
+    runId: 'r1',
+    action: 'reassign',
+    role: 'limitation_extractor',
+    agent: 'codex',
+    clearModel: true
+  })
+  assert.equal(clearedModel.ok, true, clearedModel.message)
+  detail = await worker.request('run.detail', { runId: 'r1' })
+  assert.equal(detail.run.agents.limitation_extractor.agent, 'codex')
+  assert.equal(detail.run.agents.limitation_extractor.model, undefined)
+
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+  fs.rmSync(project, { recursive: true, force: true })
+  try {
+    fs.rmSync(TEST_GLOBAL_FILE, { force: true })
+  } catch {
+    // ignore
+  }
+})
+
+test('dashboard personalization validates, persists and resets', async () => {
+  try {
+    fs.rmSync(TEST_PERSONALIZATION_FILE, { force: true })
+  } catch {
+    // ignore
+  }
+  const project = makeProject()
+  const host = mockHost({
+    capabilities: CAPS,
+    results: baseHostResults(project, 'Demo Project')
+  })
+  const worker = await mountWorker(main, { host })
+
+  const listed: any = await worker.request('projects.list', {})
+  assert.deepEqual(listed.personalization, { background: '', accent: '', cardOpacity: 1 })
+  assert.ok(listed.personalizationPath)
+
+  const changed: any = await worker.request('personalization.set', {
+    background: '#0B1220',
+    accent: '#34D399',
+    cardOpacity: 0.8
+  })
+  assert.equal(changed.ok, true, changed.message)
+  assert.deepEqual(changed.personalization, { background: '#0b1220', accent: '#34d399', cardOpacity: 0.8 })
+
+  const after: any = await worker.request('projects.list', {})
+  assert.equal(after.personalization.background, '#0b1220')
+  assert.equal(after.personalization.cardOpacity, 0.8)
+
+  const invalid: any = await worker.request('personalization.set', { background: 'red' })
+  assert.equal(invalid.ok, false)
+
+  const cleared: any = await worker.request('personalization.set', { background: null })
+  assert.equal(cleared.ok, true, cleared.message)
+  assert.equal(cleared.personalization.background, '')
+  assert.equal(cleared.personalization.accent, '#34d399')
+
+  const reset: any = await worker.request('personalization.reset', {})
+  assert.equal(reset.ok, true, reset.message)
+  assert.deepEqual(reset.personalization, { background: '', accent: '', cardOpacity: 1 })
+
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+  fs.rmSync(project, { recursive: true, force: true })
+  try {
+    fs.rmSync(TEST_PERSONALIZATION_FILE, { force: true })
+  } catch {
+    // ignore
+  }
+})
+
+test('CLI calls prefer the bundled package over a stale project copy', async () => {
+  const project = makeProject()
+  // Simulate a project that still contains an old scientist_two copy (e.g. one
+  // without newer flags like --effort). `python -m` would otherwise import the
+  // project copy because cwd is first on sys.path.
+  const stale = path.join(project, 'scientist_two')
+  fs.mkdirSync(stale, { recursive: true })
+  fs.writeFileSync(path.join(stale, '__init__.py'), 'raise RuntimeError("stale project copy imported")\n')
+  fs.writeFileSync(
+    path.join(stale, '__main__.py'),
+    'import sys\nprint("error: unrecognized arguments: --effort", file=sys.stderr)\nsys.exit(2)\n'
+  )
+  const host = mockHost({ capabilities: CAPS, results: baseHostResults(project, 'Demo Project') })
+  const worker = await mountWorker(main, { host })
+
+  const listed: any = await worker.request('runs.list', {})
+  assert.equal(listed.projectKey, 'local::p1')
+
+  // Editing an existing card's settings keeps the same card id (in place).
+  const cardsSet: any = await worker.request('projects.agentCards.set', {
+    projectKey: listed.projectKey,
+    cards: [{ id: 'card:claude', agent: 'claude', model: 'claude-opus-5', effort: 'high' }]
+  })
+  assert.equal(cardsSet.ok, true, cardsSet.message)
+  const updated: any = await worker.request('run.control', {
+    runId: 'r1',
+    action: 'reassign',
+    role: 'subset_coding',
+    agent: 'claude',
+    model: 'claude-opus-5',
+    effort: 'high'
+  })
+  assert.equal(updated.ok, true, updated.message)
+  const detail: any = await worker.request('run.detail', { runId: 'r1' })
+  assert.equal(detail.run.agents.subset_coding.agent, 'claude')
+  assert.equal(detail.run.agents.subset_coding.model, 'claude-opus-5')
+  assert.equal(detail.run.agents.subset_coding.effort, 'high')
+  const focused: any = await worker.request('runs.list', {})
+  assert.equal(focused.agentCards.length, 1)
+  assert.equal(focused.agentCards[0].id, 'card:claude')
+  assert.equal(focused.agentCards[0].model, 'claude-opus-5')
+  assert.equal(focused.agentCards[0].effort, 'high')
+
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
   fs.rmSync(project, { recursive: true, force: true })

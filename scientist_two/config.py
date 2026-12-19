@@ -4,11 +4,85 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 from typing import Any
 
 from .models import slugify
 from .roles import ROLE_SPECS
+
+# Global per-role agent defaults shared by every project. The Orca plugin's
+# Dashboard settings page writes this file; the engine reads it when resolving
+# the agent for each dispatched task. Precedence is:
+#   run/project agent_overrides (user reassignment in a project panel)
+#   > global overrides (Dashboard settings)
+#   > problem-pack defaults in run config.agents
+GLOBAL_AGENTS_ENV = "SCIENTIST_TWO_GLOBAL_AGENTS"
+
+
+def global_agents_path() -> Path:
+    explicit = os.environ.get(GLOBAL_AGENTS_ENV)
+    if explicit and explicit.strip():
+        return Path(explicit).expanduser()
+    return Path.home() / ".researchcopilot" / "global-agents.json"
+
+
+def _clean_agent_entry(entry: Any) -> dict[str, Any]:
+    if isinstance(entry, str):
+        return {"agent": entry.strip()} if entry.strip() else {}
+    if isinstance(entry, dict):
+        out: dict[str, Any] = {}
+        for key in ("agent", "model", "effort"):
+            value = entry.get(key)
+            if value is not None and value != "":
+                out[key] = value
+        return out
+    return {}
+
+
+def normalize_agent_overrides(raw: Any) -> dict[str, dict[str, Any]]:
+    """Normalize a role -> agent map from disk or control payloads."""
+    if not isinstance(raw, dict):
+        return {}
+    if isinstance(raw.get("agents"), dict):
+        raw = raw["agents"]
+    out: dict[str, dict[str, Any]] = {}
+    for role, entry in raw.items():
+        if not isinstance(role, str):
+            continue
+        cleaned = _clean_agent_entry(entry)
+        if cleaned:
+            out[role] = cleaned
+    return out
+
+
+def load_global_agent_overrides(path: str | Path | None = None) -> dict[str, dict[str, Any]]:
+    target = Path(path).expanduser() if path is not None else global_agents_path()
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return normalize_agent_overrides(raw)
+
+
+def resolve_agent_entry(
+    base: dict[str, Any] | None,
+    global_override: dict[str, Any] | None,
+    project_override: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Merge agent settings with project > global > problem-default precedence."""
+    out: dict[str, Any] = {}
+    for source in (base, global_override, project_override):
+        cleaned = _clean_agent_entry(source)
+        if not cleaned:
+            continue
+        # Models/efforts belong to a specific Agent; switching Agent without a
+        # new model must not carry over the previous Agent's model.
+        if cleaned.get("agent") and out.get("agent") and cleaned["agent"] != out["agent"]:
+            out.pop("model", None)
+            out.pop("effort", None)
+        out.update(cleaned)
+    return out
 
 DEFAULT_BUDGETS: dict[str, Any] = {
     # Limitations (paper Appendix A.2: max 16 rounds)
@@ -132,6 +206,7 @@ def build_run_config(
             raise ValueError(f"unknown gate checkpoint: {gate}")
     root = Path(project_root).resolve() if project_root else Path(problem["_dir"]).resolve()
     demo_adapter = problem.get("demo_adapter")
+    explicit_overrides = normalize_agent_overrides(agent_overrides or {})
     return {
         "problem_id": problem["id"],
         "problem_path": problem["_path"],
@@ -141,8 +216,12 @@ def build_run_config(
         "demo_adapter": demo_adapter,
         "adapter_options": adapter_options or {},
         "gates": chosen_gates,
+        "acceptance": copy.deepcopy(problem.get("acceptance") or {}),
         "budgets": budgets,
         "agents": build_agent_map(problem, agent_overrides),
+        # Explicit per-run/project assignments recorded by CLI overrides and
+        # `control reassign`; these take precedence over global Dashboard defaults.
+        "agent_overrides": explicit_overrides,
     }
 
 

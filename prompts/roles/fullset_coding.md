@@ -13,6 +13,7 @@ Required `data`:
   "reproduce_command": "...",
   "changed_files": ["..."],
   "protocol_unchanged": true,
+  "protocol_hash": "...",
   "notes": "..."
 }
 ```

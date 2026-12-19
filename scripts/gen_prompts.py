@@ -51,6 +51,9 @@ state the hypothesis and expected advantage, and list which limitations it addre
 - Prioritize novelty and feasibility on the stated benchmark and compute budget.
 - Prefer algorithmic/mechanistic ideas that can be implemented and ablated cleanly.
 - Include a list of named `components` suitable for later ablation studies.
+- During seed-pool expansion round, `existing_ideas` and `novelty_feedback` list the
+  already-scored ideas and their closest prior work: propose `n` NEW ideas that avoid
+  duplicating existing titles and improve on low-novelty overlaps.
 
 Required `data`:
 ```json
@@ -118,6 +121,7 @@ Required `data`:
   "run_command": "...",
   "reproduce_command": "...",
   "protocol_hash": "...",
+  "protocol_unchanged": true,
   "notes": "..."
 }
 ```
@@ -142,7 +146,8 @@ Required `data`:
   "reproduce_command": "...",
   "changed_files": ["..."],
   "implementation_notes": "...",
-  "protocol_unchanged": true
+  "protocol_unchanged": true,
+  "protocol_hash": "..."
 }
 ```
 """,
@@ -182,7 +187,8 @@ Required `data`:
   "run_command": "...",
   "reproduce_command": "...",
   "changes_made": ["..."],
-  "protocol_unchanged": true
+  "protocol_unchanged": true,
+  "protocol_hash": "..."
 }
 ```
 """,
@@ -201,6 +207,7 @@ Required `data`:
   "reproduce_command": "...",
   "changed_files": ["..."],
   "protocol_unchanged": true,
+  "protocol_hash": "...",
   "notes": "..."
 }
 ```
@@ -241,6 +248,7 @@ Required `data`:
   "reproduce_command": "...",
   "changes_made": ["..."],
   "protocol_unchanged": true,
+  "protocol_hash": "...",
   "notes": "..."
 }
 ```
@@ -248,8 +256,10 @@ Required `data`:
     "idea_evolver": """# Role: Idea Evolver
 
 Analyze the execution traces from previous experiment rounds — both successful and failed
-— and evolve `n` stronger hypotheses. Use failure diagnostics to avoid repeating dead
-ends and successful signals to propose meaningful refinements (not just tuning).
+— and evolve `n` stronger hypotheses. Each trace includes `task_history` and
+`failure_logs` (diagnostic log tails) in addition to metrics and critic feedback; use
+these failure diagnostics to avoid repeating dead ends and successful signals to propose
+meaningful refinements (not just tuning).
 
 Reference the parent idea ids in `based_on`, explain what changed, and keep each idea
 concrete and implementable with named components.
@@ -329,6 +339,7 @@ Required `data`:
   "codebase_path": "/abs/path",
   "run_command": "...",
   "protocol_unchanged": true,
+  "protocol_hash": "...",
   "actual_change": "...",
   "notes": "..."
 }
@@ -458,6 +469,7 @@ Required `data`:
   "codebase_path": "/abs/path",
   "run_command": "...",
   "protocol_unchanged": true,
+  "protocol_hash": "...",
   "findings": "..."
 }
 ```
@@ -485,13 +497,15 @@ Required `data`:
 
 Assess the revised manuscript together with the peer review history. Make a final
 publication decision: `ACCEPT` if it meets top-tier conference standards, otherwise
-`REJECT` with an actionable `meta_critique` and `required_changes`. If rejecting, identify
-the critical algorithmic or empirical weakness that a deep idea refinement should fix.
+`REFINE` with an actionable `meta_critique` and `required_changes` (refinement is not a
+terminal rejection; a verified strictly-better revision reruns ablation and drafting).
+If requesting refinement, identify the critical algorithmic or empirical weakness that a
+deep idea refinement should fix.
 
 Required `data`:
 ```json
 {
-  "decision": "ACCEPT|REJECT",
+  "decision": "ACCEPT|REFINE",
   "score": 8.0,
   "meta_critique": "...",
   "required_changes": ["..."]
@@ -504,7 +518,10 @@ Verify that the selected solution obeys the task specification and did not rewar
 evaluation data/splits/metrics/protocol files must be unchanged; no tuning on the test
 set; no test leakage; no fabricated outputs; constraints from the problem statement are
 respected. Inspect code/diffs and artifacts, list any violations with evidence, and
-return `compliant` + `protocol_unchanged`.
+return `compliant`, `protocol_unchanged` (strictly boolean; `false` means the protocol
+was altered), and `protocol_hash` matching the baseline protocol hash when one is given.
+This role is run immediately after a candidate passes the full-set critic; a protocol
+violation discards the candidate before it can enter the successful-idea pool.
 
 Required `data`:
 ```json
@@ -512,7 +529,8 @@ Required `data`:
   "compliant": true,
   "violations": [],
   "checks": [{"name": "...", "passed": true, "detail": "..."}],
-  "protocol_unchanged": true
+  "protocol_unchanged": true,
+  "protocol_hash": "..."
 }
 ```
 """,
@@ -554,7 +572,10 @@ Required `data`:
 
 Re-run the repository/reproduction command from the selected candidate and compare the
 reproduced metrics with the reported metrics (provided in context). Use the given
-tolerance. Report exact commands, reported vs reproduced numbers, and any mismatches.
+tolerance. Report exact commands, the reported numbers (copied faithfully from context),
+the reproduced numbers, and any mismatches. Both `reported_metrics` and
+`reproduced_metrics` are mandatory objects containing the headline metrics; the
+coordinator independently compares them against the authoritative candidate metrics.
 If execution fails, set `reproduced=false` with diagnostics.
 
 Required `data`:

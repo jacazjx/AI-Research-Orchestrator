@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -51,16 +52,21 @@ def main() -> None:
 
     if argv[:2] == ["agent", "launch"]:
         prompt = flag(argv, "--prompt", "") or ""
+        terminal_surface = os.environ.get("FAKE_ORCA_LAUNCH_SURFACE", "") == "terminal"
+        outcome = {"kind": "terminal" if terminal_surface else "structured", "handle": "term-1"}
+        if terminal_surface:
+            outcome["paneKey"] = "pane-term-1"
         launch_result = {
             "ok": True,
             "result": {
-                "sessionId": "sess-1",
                 "launch": {
-                    "outcome": {"kind": "structured", "handle": "term-1"},
-                    "receipt": {"detail": "chat supported"},
+                    "outcome": outcome,
+                    "receipt": {"detail": "chat supported" if not terminal_surface else "cli terminal"},
                 },
             },
         }
+        if not terminal_surface:
+            launch_result["result"]["sessionId"] = "sess-1"
         m = re.search(r"JSON result to `([^`]+)`", prompt)
         if m and mode != "noresult":
             result_path = Path(m.group(1))
@@ -77,26 +83,67 @@ def main() -> None:
             )
         emit(launch_result)
 
+    if argv[:1] == ["search"]:
+        hits = []
+        if os.environ.get("FAKE_ORCA_CONTINUATION_SEARCH") == "1":
+            now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            hits.append(
+                {
+                    "agent": os.environ.get("FAKE_ORCA_CONTINUATION_AGENT", "claude"),
+                    "sessionId": "prov-cont-1",
+                    "title": "Continue work from the prior Orca session using…",
+                    "cwd": os.getcwd(),
+                    "updatedAt": now_iso,
+                    "evidence": {
+                        "snippet": "Original agent: codex\nOrca pane: pane-term-1\nContinue work from the prior Orca session",
+                        "role": "user",
+                        "timestamp": now_iso,
+                    },
+                    "structuredSession": {"sessionId": "cont-1", "workspaceId": "repo::" + os.getcwd()},
+                }
+            )
+        emit({"ok": True, "result": {"kind": "results", "hits": hits}})
+
     if argv[:2] == ["agent", "list"]:
+        agents = [
+            {
+                "orcaSessionId": "sess-1",
+                "state": os.environ.get("FAKE_ORCA_AGENT_STATE", "done"),
+                "lastAssistantMessage": "I finished without writing a result file.",
+            }
+        ]
+        if "FAKE_ORCA_CONTINUATION_STATE" in os.environ:
+            agents.append(
+                {
+                    "orcaSessionId": "cont-1",
+                    "state": os.environ.get("FAKE_ORCA_CONTINUATION_STATE", "working"),
+                    "agent": os.environ.get("FAKE_ORCA_CONTINUATION_AGENT", "claude"),
+                    "title": "Continue work from the prior Orca session using…",
+                    "worktreeId": "repo::" + os.getcwd(),
+                    "worktreePath": os.getcwd(),
+                    "paneKey": "pane-cont-1",
+                    "updatedAt": int(datetime.now(timezone.utc).timestamp() * 1000),
+                    "lastAssistantMessage": "continuation agent finished without result",
+                }
+            )
+        emit({"ok": True, "result": {"agents": agents}})
+
+    if argv[:2] == ["agent", "read"]:
+        text = os.environ.get("FAKE_ORCA_READ_TEXT", "fake transcript log line")
+        emit({"ok": True, "result": {"entries": [{"role": "assistant", "text": text}]}})
+    if argv[:2] == ["terminal", "read"]:
         emit(
             {
                 "ok": True,
                 "result": {
-                    "agents": [
-                        {
-                            "orcaSessionId": "sess-1",
-                            "state": os.environ.get("FAKE_ORCA_AGENT_STATE", "done"),
-                            "lastAssistantMessage": "I finished without writing a result file.",
-                        }
-                    ]
+                    "terminal": {
+                        "handle": flag(argv, "--terminal", "term-1"),
+                        "status": os.environ.get("FAKE_ORCA_TERMINAL_STATUS", "running"),
+                        "tail": ["fake terminal log line"],
+                    }
                 },
             }
         )
-
-    if argv[:2] == ["agent", "read"]:
-        emit({"ok": True, "result": {"entries": [{"role": "assistant", "text": "fake transcript log line"}]}})
-    if argv[:2] == ["terminal", "read"]:
-        emit({"ok": True, "result": {"lines": ["fake terminal log line"]}})
     if argv[:2] == ["terminal", "close"]:
         emit({"ok": True, "result": {"closed": True}})
 

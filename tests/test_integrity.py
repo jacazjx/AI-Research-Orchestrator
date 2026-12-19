@@ -16,7 +16,12 @@ GOOD = {
         "verified_references": [{"key": "a", "verified": True}, {"key": "b", "verified": True}],
     },
     "code_auditor": {"aligned": True, "discrepancies": [], "method_claims_checked": [], "report": "ok"},
-    "score_verifier": {"reproduced": True, "mismatches": [], "reported_metrics": {}, "reproduced_metrics": {}},
+    "score_verifier": {
+        "reproduced": True,
+        "mismatches": [],
+        "reported_metrics": {"coverage": 0.95, "avg_width": 2.3},
+        "reproduced_metrics": {"coverage": 0.95, "avg_width": 2.3},
+    },
 }
 
 
@@ -60,6 +65,35 @@ class IntegrityTests(unittest.TestCase):
         bad_protocol_flag = {**GOOD, "validation_filter": {"compliant": True, "violations": [], "protocol_unchanged": False}}
         self.assertFalse(evaluate_integrity_checks(bad_protocol_flag)["checks"]["specification_compliance"]["passed"])
 
+        missing_protocol_flag = {**GOOD, "validation_filter": {"compliant": True, "violations": []}}
+        self.assertFalse(evaluate_integrity_checks(missing_protocol_flag)["checks"]["specification_compliance"]["passed"])
+
+        empty_refs = {**GOOD, "reference_verifier": {"all_verified": True, "hallucinated": [], "verified_references": []}}
+        self.assertFalse(evaluate_integrity_checks(empty_refs)["checks"]["reference_verification"]["passed"])
+
+        lying_score = {
+            **GOOD,
+            "score_verifier": {
+                "reproduced": True,
+                "mismatches": [],
+                "reported_metrics": {"coverage": 0.95, "avg_width": 2.3},
+                "reproduced_metrics": {"coverage": 0.80, "avg_width": 2.3},
+            },
+        }
+        self.assertFalse(evaluate_integrity_checks(lying_score)["checks"]["score_verification"]["passed"])
+
+        engine_mismatch = {
+            **GOOD,
+            "score_verifier": {
+                "reproduced": True,
+                "mismatches": [],
+                "reported_metrics": {"coverage": 0.95, "avg_width": 2.3},
+                "reproduced_metrics": {"coverage": 0.95, "avg_width": 2.3},
+                "engine_mismatches": [{"metric": "coverage", "reason": "value mismatch"}],
+            },
+        }
+        self.assertFalse(evaluate_integrity_checks(engine_mismatch)["checks"]["score_verification"]["passed"])
+
     def test_missing_check_fails(self) -> None:
         report = evaluate_integrity_checks({k: v for k, v in GOOD.items() if k != "code_auditor"})
         self.assertFalse(report["passed"])
@@ -73,6 +107,15 @@ class IntegrityTests(unittest.TestCase):
         self.assertEqual(len(mismatches), 1)
         self.assertEqual(mismatches[0]["metric"], "avg_width")
         self.assertEqual(compare_metric_dicts(reported, {"coverage": 0.95, "avg_width": 2.3}, tolerance=0.01), [])
+        # Full metric envelopes compare their headline overall block.
+        self.assertEqual(
+            compare_metric_dicts(
+                {"overall": {"coverage": 0.95, "avg_width": 2.3}, "datasets": {}},
+                {"coverage": 0.95, "avg_width": 2.3},
+                tolerance=0.01,
+            ),
+            [],
+        )
 
     def test_write_integrity_report(self) -> None:
         with tempfile.TemporaryDirectory() as d:

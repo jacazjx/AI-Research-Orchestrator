@@ -18,6 +18,7 @@ Required `data`:
   "reproduce_command": "...",
   "changed_files": ["..."],
   "implementation_notes": "...",
-  "protocol_unchanged": true
+  "protocol_unchanged": true,
+  "protocol_hash": "..."
 }
 ```

@@ -55,7 +55,7 @@ ROLE_SPECS: dict[str, dict[str, Any]] = {
         "kind": "coding",
         "isolated": True,
         "timeout": 14400,
-        "required": ["subset_metrics", "full_metrics", "reproduce_command"],
+        "required": ["subset_metrics", "full_metrics", "reproduce_command", "protocol_unchanged"],
         "description": "Reproduce the human SOTA baseline on the benchmark subset and full set.",
     },
     "subset_coding": {
@@ -229,7 +229,7 @@ ROLE_SPECS: dict[str, dict[str, Any]] = {
         "kind": "analysis",
         "isolated": False,
         "timeout": 2400,
-        "required": ["compliant"],
+        "required": ["compliant", "protocol_unchanged"],
         "description": "CoE I2: check the solution respects evaluation protocol and task rules.",
     },
     "reference_verifier": {
@@ -256,7 +256,7 @@ ROLE_SPECS: dict[str, dict[str, Any]] = {
         "kind": "analysis",
         "isolated": False,
         "timeout": 7200,
-        "required": ["reproduced"],
+        "required": ["reproduced", "reported_metrics", "reproduced_metrics"],
         "description": "CoE I1: re-run the repository and compare reported numbers.",
     },
 }

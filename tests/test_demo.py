@@ -63,8 +63,11 @@ class DemoExampleTests(unittest.TestCase):
             self.assertEqual(roles.count("rebuttal_coding"), 2)
             self.assertEqual(roles.count("peer_reviewer"), 2)
             self.assertEqual(roles.count("meta_reviewer"), 1)
-            for role in ("validation_filter", "reference_verifier", "code_auditor", "score_verifier"):
+            self.assertEqual(roles.count("validation_filter"), 2)  # post-experiment compliance + final integrity audit
+            for role in ("reference_verifier", "code_auditor", "score_verifier"):
                 self.assertEqual(roles.count(role), 1, role)
+            pa_tasks = [t for t in store.list_tasks("bandits-demo-test") if t["role"] == "paper_enhancer"]
+            self.assertTrue(pa_tasks and all(t["agent"] == "claude" for t in pa_tasks))
             # Integrity audit passed with a real re-execution of the reproduction command.
             report = state["integrity"]["report"]
             self.assertTrue(report["passed"])

@@ -109,6 +109,27 @@ class CliTests(unittest.TestCase):
         detail = json.loads(run_cli(["status", "pause-cli", "--json"], self.research_root).stdout)
         self.assertEqual(detail["summary"]["status"], "completed")
 
+    def test_resume_failed_run_cli(self) -> None:
+        res = run_cli(["init", "--problem", str(self.problem), "--adapter", "mock", "--run-id", "resume-cli", "--project-root", str(self.tmp), "--json"], self.research_root)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        from scientist_two.store import RunStore
+
+        store = RunStore(self.research_root)
+        run = store.load_run("resume-cli")
+        run["status"] = "failed"
+        run["outcome"] = "task_failed"
+        run["error"] = "simulated unexpected termination"
+        run["state"]["final"] = {"status": "failed", "outcome": "task_failed", "error": run["error"]}
+        store.save_run(run)
+        res = run_cli(["control", "resume-cli", "resume", "--json"], self.research_root)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        summary = json.loads(res.stdout)
+        self.assertEqual(summary["status"], "running")
+        res = run_cli(["run", "resume-cli", "--json"], self.research_root)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        detail = json.loads(res.stdout)
+        self.assertEqual(detail["summary"]["status"], "completed")
+
     def test_reassign_and_doctor(self) -> None:
         res = run_cli(["init", "--problem", str(self.problem), "--adapter", "mock", "--run-id", "agent-cli", "--project-root", str(self.tmp), "--role-agent", "subset_coding=claude"], self.research_root)
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -116,11 +137,32 @@ class CliTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         detail = json.loads(run_cli(["status", "agent-cli", "--json"], self.research_root).stdout)
         self.assertEqual(detail["run"]["agents"]["subset_coding"]["agent"], "codex")
+        res = run_cli(
+            ["control", "agent-cli", "reassign", "--roles", "subset_coding,baseline_coding", "--agent", "claude", "--model", "claude-opus-5", "--effort", "high"],
+            self.research_root,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        detail = json.loads(run_cli(["status", "agent-cli", "--json"], self.research_root).stdout)
+        for role in ("subset_coding", "baseline_coding"):
+            self.assertEqual(detail["run"]["agents"][role]["agent"], "claude")
+            self.assertEqual(detail["run"]["agents"][role]["model"], "claude-opus-5")
+            self.assertEqual(detail["run"]["agents"][role]["effort"], "high")
         res = run_cli(["doctor", "--json"], self.research_root)
         self.assertEqual(res.returncode, 0, res.stderr)
         info = json.loads(res.stdout)
         self.assertIn("scientist_two_version", info)
         self.assertIn("orca_bin", info)
+
+    def test_cancel_finalizes_immediately(self) -> None:
+        res = run_cli(["init", "--problem", str(self.problem), "--adapter", "mock", "--run-id", "cancel-cli", "--project-root", str(self.tmp), "--json"], self.research_root)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        res = run_cli(["control", "cancel-cli", "cancel", "--note", "stop", "--json"], self.research_root)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        summary = json.loads(res.stdout)
+        self.assertEqual(summary["status"], "cancelled")
+        final_dir = self.research_root / "runs" / "cancel-cli" / "final"
+        self.assertTrue((final_dir / "report.md").exists())
+        self.assertTrue((final_dir / "summary.json").exists())
 
     def test_invalid_run_reports_error(self) -> None:
         res = run_cli(["status", "does-not-exist"], self.research_root)

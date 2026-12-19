@@ -1,11 +1,11 @@
 {
   "manifestVersion": 2,
   "id": "scientist-two",
-  "name": "ScientistTwo 科研控制台",
-  "version": "0.1.0",
-  "description": "Orca sidebar console for ScientistTwo runs: see every research decision and its evidence, approve gates, pause/resume, cancel, reassign agents, and start runs.",
+  "name": "ResearchCopilot",
+  "version": "0.2.0",
+  "description": "ResearchCopilot: project research console for ScientistTwo runs plus a global Dashboard listing every Orca project, project tags, research-project creation, new-run creation, and global cross-agent settings.",
   "engines": {
-    "orca": ">=1.4.247"
+    "orca": ">=1.4.248"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -14,10 +14,17 @@
     "panels": [
       {
         "id": "scientist-two",
-        "title": "ScientistTwo",
+        "title": "ResearchCopilot",
         "icon": "activity",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "entry": "src/panel.html",
+        "ui": "html"
+      },
+      {
+        "id": "dashboard",
+        "title": "Dashboard",
+        "icon": "gauge",
+        "entry": "src/dashboard.html",
+        "ui": "html"
       }
     ],
     "settings": [
@@ -42,6 +49,9 @@
       "kind": "workspace:read"
     },
     {
+      "kind": "workspace:write"
+    },
+    {
       "kind": "storage:own"
     },
     {
@@ -49,6 +59,9 @@
     },
     {
       "kind": "terminal:send"
+    },
+    {
+      "kind": "agent:launch"
     },
     {
       "kind": "notifications:show"

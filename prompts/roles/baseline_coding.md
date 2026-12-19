@@ -23,6 +23,7 @@ Required `data`:
   "run_command": "...",
   "reproduce_command": "...",
   "protocol_hash": "...",
+  "protocol_unchanged": true,
   "notes": "..."
 }
 ```
