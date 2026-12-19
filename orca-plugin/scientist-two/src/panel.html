@@ -78,7 +78,7 @@
         color: var(--orca-muted-foreground, #9ca3af);
         overflow-wrap: anywhere;
       }
-      .header-actions { display: flex; align-items: center; gap: 6px; }
+      .header-actions { display: flex; align-items: center; gap: 8px; }
       .icon-btn.active { border-color: var(--orca-primary, #60a5fa); color: var(--orca-primary, #60a5fa); background: color-mix(in srgb, var(--orca-primary, #60a5fa) 12%, transparent); }
       .settings-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
       .settings-title { font-size: 15px; font-weight: 650; }
@@ -127,6 +127,46 @@
       .card-title { font-size: 13px; font-weight: 650; margin: 0; color: var(--orca-foreground, #e5e7eb); }
       .card-desc { font-size: 11px; color: var(--orca-muted-foreground, #9ca3af); margin: 2px 0 0; line-height: 1.4; }
       .card-body { padding: 0 12px 12px; }
+      .card[data-card="overview"] {
+        background: linear-gradient(180deg, color-mix(in srgb, var(--orca-primary, #60a5fa) 6%, transparent), transparent 46%), var(--orca-card, #171717);
+        border-color: color-mix(in srgb, var(--orca-foreground, #fff) 16%, transparent);
+        box-shadow: 0 8px 28px -22px rgba(0, 0, 0, .55), 0 1px 2px rgba(0, 0, 0, .10);
+      }
+      .card[data-card="overview"] .card-head { padding: 13px 14px 10px; gap: 9px; }
+      .card[data-card="overview"] .card-title { font-size: 14px; line-height: 1.45; }
+      .card[data-card="overview"] .card-desc { margin-top: 4px; line-height: 1.55; }
+      .card[data-card="overview"] .card-body { padding: 0 14px 14px; }
+      .overview-status { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; margin-bottom: 11px; }
+      .overview-badges { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+      .overview-badges .badge { padding: 2px 9px; }
+      .overview-phase-meta { display: flex; align-items: baseline; gap: 5px; font-size: 11px; color: var(--orca-muted-foreground, #9ca3af); white-space: nowrap; }
+      .overview-phase-meta strong { color: var(--orca-foreground, #e5e7eb); font-weight: 600; }
+      .overview-percent { margin-left: 3px; padding: 0 7px; border-radius: 999px; font-size: 10.5px; line-height: 1.7; color: var(--orca-foreground, #e5e7eb); background: color-mix(in srgb, var(--orca-foreground, #fff) 6%, transparent); border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 11%, transparent); font-variant-numeric: tabular-nums; }
+      .overview-progress { margin-bottom: 12px; }
+      .overview-progress .progress { height: 8px; }
+      .overview-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .overview-actions .btn { min-height: 30px; padding: 5px 12px; }
+      .overview-actions .overview-action-end { margin-left: auto; }
+      .overview-terminated {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        padding: 10px 12px;
+        border-radius: 10px;
+        border: 1px solid color-mix(in srgb, var(--orca-primary, #60a5fa) 26%, transparent);
+        background: color-mix(in srgb, var(--orca-primary, #60a5fa) 7%, transparent);
+      }
+      .overview-terminated-text { flex: 1 1 240px; min-width: 0; font-size: 11.5px; line-height: 1.55; color: var(--orca-muted-foreground, #9ca3af); }
+      .overview-terminated-text strong { color: var(--orca-foreground, #e5e7eb); font-weight: 600; }
+      .overview-terminated .btn { flex: 0 0 auto; min-height: 32px; padding: 5px 14px; }
+      .overview-callout { margin-top: 10px; }
+      @media (max-width: 560px) {
+        .overview-status { align-items: flex-start; }
+        .overview-phase-meta { flex: 1 1 100%; justify-content: flex-end; }
+        .overview-actions .overview-action-end { margin-left: 0; }
+      }
       .stack { display: flex; flex-direction: column; gap: 8px; }
       .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
       .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -2092,45 +2132,46 @@
 
             // Overview
             var overviewBody = [];
-            overviewBody.push('<div class="row" style="margin-bottom:8px">');
-            overviewBody.push(badge(STATUS_LABELS[run.status] || run.status, statusTone(run.status)));
-            overviewBody.push(badge(PHASE_LABELS[run.phase] || run.phase, 'accent'));
-            if (run.adapter) overviewBody.push(badge(run.adapter, 'neutral', true));
-            if (summary.active_tasks) overviewBody.push(badge(summary.active_tasks + ' 个任务运行中', 'warning'));
-            if (reviewScore !== null && reviewScore !== undefined) overviewBody.push(badge('评审 ' + fmtNum(reviewScore, 1), reviewScore >= 8 ? 'success' : 'warning'));
-            if (metaDecision) overviewBody.push(badge(metaDecision, metaTone));
-            overviewBody.push('</div>');
+            var overviewBadges = [
+              badge(STATUS_LABELS[run.status] || run.status, statusTone(run.status)),
+              badge(PHASE_LABELS[run.phase] || run.phase, 'accent')
+            ];
+            if (run.adapter) overviewBadges.push(badge(run.adapter, 'neutral', true));
+            if (summary.active_tasks) overviewBadges.push(badge(summary.active_tasks + ' 个任务运行中', 'warning'));
+            if (reviewScore !== null && reviewScore !== undefined) overviewBadges.push(badge('评审 ' + fmtNum(reviewScore, 1), reviewScore >= 8 ? 'success' : 'warning'));
+            if (metaDecision) overviewBadges.push(badge(metaDecision, metaTone));
+            if (terminal && finalInfo && finalInfo.report_path) overviewBadges.push(badge('最终报告已生成', 'success'));
             var liveProgress = !terminal && (run.status === 'running' || run.status === 'initialized');
-            overviewBody.push('<div class="progress' + (liveProgress ? ' is-live' : '') + '" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + progressPercent + '"><div style="width:' + progressPercent + '%"></div></div>');
-            overviewBody.push('<div class="row" style="margin-bottom:6px">');
+            overviewBody.push('<div class="overview-status">' +
+              '<div class="overview-badges">' + overviewBadges.join('') + '</div>' +
+              '<div class="overview-phase-meta"><span>当前阶段</span><strong>' + esc(PHASE_LABELS[run.phase] || run.phase || '—') + '</strong><span class="overview-percent">' + progressPercent + '%</span></div>' +
+            '</div>');
+            overviewBody.push('<div class="overview-progress"><div class="progress' + (liveProgress ? ' is-live' : '') + '" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + progressPercent + '"><div style="width:' + progressPercent + '%"></div></div></div>');
             if (!terminal) {
-              overviewBody.push('<button type="button" class="btn" data-action="' + (run.status === 'paused' ? 'resume' : 'pause') + '"' + (state.busy ? ' disabled' : '') + '>' +
-                (run.status === 'paused' ? '继续' : '暂停') + '</button>');
-              overviewBody.push('<button type="button" class="btn primary" data-action="engine"' + (state.busy ? ' disabled' : '') + '>在终端推进</button>');
-            }
-            if (!terminal && run.status !== 'cancelled') {
-              overviewBody.push('<button type="button" class="btn danger" data-action="cancel"' + (state.busy ? ' disabled' : '') + '>取消运行</button>');
-            }
-            if (terminal && run.status !== 'completed') {
-              overviewBody.push('<button type="button" class="btn primary" data-action="resume"' + (state.busy ? ' disabled' : '') + ' title="保留当前进度，重新拉起流程并继续执行">继续</button>');
-            }
-            if (terminal && finalInfo && finalInfo.report_path) overviewBody.push(badge('最终报告已生成', 'success'));
-            overviewBody.push('</div>');
-            if (terminal && run.status !== 'completed') {
-              overviewBody.push('<div class="small muted" style="margin-top:2px;margin-bottom:6px">流程已终止；点击“继续”会从当前阶段恢复，并自动重新派发失败/取消的任务（若已产生结果文件则直接接着处理）。</div>');
+              overviewBody.push('<div class="overview-actions">' +
+                '<button type="button" class="btn" data-action="' + (run.status === 'paused' ? 'resume' : 'pause') + '"' + (state.busy ? ' disabled' : '') + '>' +
+                (run.status === 'paused' ? '继续' : '暂停') + '</button>' +
+                '<button type="button" class="btn primary" data-action="engine"' + (state.busy ? ' disabled' : '') + '>在终端推进</button>' +
+                (run.status !== 'cancelled' ? '<button type="button" class="btn danger overview-action-end" data-action="cancel"' + (state.busy ? ' disabled' : '') + '>取消运行</button>' : '') +
+              '</div>');
+            } else if (run.status !== 'completed') {
+              overviewBody.push('<div class="overview-terminated">' +
+                '<div class="overview-terminated-text"><strong>流程已终止</strong> · 点击「继续运行」将保留当前进度并从当前阶段恢复，自动重新派发失败或取消的任务（若已有迟到的结果文件则直接继续处理）。</div>' +
+                '<button type="button" class="btn primary" data-action="resume"' + (state.busy ? ' disabled' : '') + ' title="保留当前进度，重新拉起流程并继续执行">继续运行</button>' +
+              '</div>');
             }
             if (run.error) {
-              overviewBody.push(callout('danger', '运行错误', '<div class="small">' + esc(run.error) + '</div>'));
+              overviewBody.push('<div class="overview-callout">' + callout('danger', '运行错误', '<div class="small">' + esc(run.error) + '</div>') + '</div>');
             }
             if (gate) {
-              overviewBody.push('<div style="margin-top:6px">' + callout('warning', '等待人工确认：' + gate.id,
+              overviewBody.push('<div class="overview-callout">' + callout('warning', '等待人工确认：' + gate.id,
                 '<div class="stack">' +
                 '<div class="small">' + esc(gate.message || '请确认后继续') + '</div>' +
                 '<input type="text" data-field="note" value="' + esc(state.note) + '" placeholder="审批/拒绝备注（可选）" />' +
                 '<div class="row">' +
                 '<button type="button" class="btn success" data-action="approve"' + (state.busy ? ' disabled' : '') + '>批准并继续</button>' +
                 '<button type="button" class="btn danger" data-action="reject"' + (state.busy ? ' disabled' : '') + '>拒绝并终止</button>' +
-                '</div></div>')) + '</div>';
+                '</div></div>') + '</div>');
             }
             html.push(card('overview', run.title || run.run_id, run.research_question || '', overviewBody.join('')));
 

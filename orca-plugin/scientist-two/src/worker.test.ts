@@ -206,6 +206,8 @@ test('control actions update the run record through the Python CLI', async () =>
   const params: any = termCalls[0]?.params
   assert.equal(params.workspaceId, 'w1')
   assert.ok(String(params.command).includes('scientist_two run r2'))
+  // Plain `python` must not be wrapped in quotes: PowerShell rejects `"python" -m ...`.
+  assert.equal(String(params.command), 'python -m scientist_two run r2')
   const paramsOther: any = termCalls[1]?.params
   assert.equal(paramsOther.workspaceId, 'w2')
   assert.ok(String(paramsOther.title).includes('ResearchCopilot'))

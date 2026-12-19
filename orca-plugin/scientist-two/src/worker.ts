@@ -838,6 +838,27 @@ async function cliSettings(orca: OrcaWorkerApi): Promise<{ python: string; modul
   return { python, module }
 }
 
+function commandBinary(raw: string): string {
+  // Build a shell-safe executable token for the terminal command. A plain
+  // command like `python` or `py -3` must stay unquoted (PowerShell parses a
+  // leading quoted string as a value, causing `Unexpected token '-m'`).
+  let text = String(raw || '').trim() || 'python'
+  if (
+    text.length >= 2 &&
+    ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")))
+  ) {
+    text = text.slice(1, -1).trim() || 'python'
+  }
+  const looksLikePath = /[\\/]/.test(text)
+  if (!looksLikePath || !/\s/.test(text)) return text
+  if (process.platform === 'win32') {
+    // Orca's Windows terminals use PowerShell; quoted executable paths need
+    // the call operator.
+    return `& "${text.replace(/"/g, '`"')}"`
+  }
+  return `'${text.replace(/'/g, `'\\''`)}'`
+}
+
 function cliEnv(projectPath: string, pkgRoot: string | null): NodeJS.ProcessEnv {
   // Prefer the bundled/development ScientistTwo package over a possibly older
   // copy that a user project may have copied into its own root. `python -m`
@@ -1855,7 +1876,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     if (!targetPath || !targetWorkspaceId) return { started: false, message: '没有可用的 Orca 工作区' }
     const { python, module } = await cliSettings(orca)
-    const command = `"${python}" -m ${module} run ${runId}`
+    const command = `${commandBinary(python)} -m ${module} run ${runId}`
     try {
       await orca.host.call('terminal.create', {
         workspaceId: targetWorkspaceId,
