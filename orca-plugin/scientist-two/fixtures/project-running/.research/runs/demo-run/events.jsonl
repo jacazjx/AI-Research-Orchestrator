@@ -1,0 +1,5 @@
+{"ts": "2026-12-19T00:00:01Z", "event": "run.created", "phase": "limitations", "message": "run created"}
+{"ts": "2026-12-19T00:05:00Z", "event": "limitations.verified", "phase": "limitations", "message": "limitations sufficient"}
+{"ts": "2026-12-19T00:10:00Z", "event": "baseline.reproduced", "phase": "baseline", "message": "baseline reproduced"}
+{"ts": "2026-12-19T00:12:00Z", "event": "experiment.round_started", "phase": "experimentation", "message": "round 1 candidates: FVTG-CP, Clipped Multiplicative Wealth OCP"}
+{"ts": "2026-12-19T00:13:00Z", "event": "task.dispatched", "phase": "experimentation", "message": "子集实现代理 -> claude"}

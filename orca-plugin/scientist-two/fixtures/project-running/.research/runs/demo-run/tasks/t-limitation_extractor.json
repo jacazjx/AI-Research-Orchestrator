@@ -1,0 +1,28 @@
+{
+  "id": "t-limitation_extractor",
+  "run_id": "demo-run",
+  "role": "limitation_extractor",
+  "title": "提取 SOTA 局限 (第 1 轮)",
+  "agent": "antigravity",
+  "model": null,
+  "phase": "limitations",
+  "isolated": false,
+  "workspace": {
+    "kind": "current",
+    "path": null
+  },
+  "role_spec": {
+    "kind": "analysis"
+  },
+  "status": "completed",
+  "attempts": 1,
+  "created_at": "2026-12-19T00:01:00Z",
+  "started_at": "2026-12-19T00:01:01Z",
+  "finished_at": null,
+  "error": null,
+  "result": {
+    "summary": "3 limitations"
+  },
+  "artifacts": [],
+  "orca": null
+}

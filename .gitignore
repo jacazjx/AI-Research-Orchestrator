@@ -1,0 +1,11 @@
+/.research/
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+node_modules/
+.orca/
+*.egg-info/
+dist/
+build/
+.DS_Store

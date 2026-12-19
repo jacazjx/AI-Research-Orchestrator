@@ -1,0 +1,57 @@
+{
+  "manifestVersion": 2,
+  "id": "scientist-two",
+  "name": "ScientistTwo 科研控制台",
+  "version": "0.1.0",
+  "description": "Orca sidebar console for ScientistTwo runs: see every research decision and its evidence, approve gates, pause/resume, cancel, reassign agents, and start runs.",
+  "engines": {
+    "orca": ">=1.4.247"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "scientist-two",
+        "title": "ScientistTwo",
+        "icon": "activity",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "settings": [
+      {
+        "key": "pythonCommand",
+        "title": "Python 命令",
+        "description": "运行 scientist-two CLI 的 Python 可执行文件（需能 import scientist_two，或在项目根目录执行）。",
+        "type": "string",
+        "default": "python"
+      },
+      {
+        "key": "cliModule",
+        "title": "CLI 模块名",
+        "description": "以 python -m <模块> 方式调用的 ScientistTwo 模块。",
+        "type": "string",
+        "default": "scientist_two"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "terminal:send"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ]
+}
