@@ -688,6 +688,7 @@
           problems: [],
           selectedRunId: readStored('scientistTwo.selectedRunId', null),
           detail: null,
+          detailLoading: false,
           busy: null,
           refreshing: false,
           error: null,
@@ -717,6 +718,24 @@
           roleAnchor: null,
           cardOpen: readCardOpen()
         };
+        var detailRevision = 0;
+        var workspaceRevision = 0;
+        var selectionRevision = 0;
+
+        function currentDetail() {
+          var d = state.detail;
+          return d && d.run && d.run.run_id === state.selectedRunId ? d : null;
+        }
+
+        function resetRunDetail() {
+          detailRevision++;
+          state.detail = null;
+          state.detailLoading = false;
+          state.note = '';
+          state.selectedRoles = {};
+          state.roleAnchor = null;
+        }
+
         var loadInFlight = false;
         var pendingRefresh = false;
         var pendingSelectedRunId = null;
@@ -962,6 +981,8 @@
           }
           loadInFlight = true;
           var requestedRun = pendingSelectedRunId || preferredRun;
+          var workspace = workspaceRevision;
+          var selection = selectionRevision;
           pendingSelectedRunId = null;
           if (!silent) {
             state.refreshing = true;
@@ -969,10 +990,12 @@
           }
           try {
             var res = await orca.plugin.request('runs.list', {});
+            if (workspace !== workspaceRevision) return;
             var nextProjectPath = res.projectPath || null;
-            var projectChanged = state.projectPath !== nextProjectPath;
+            var nextWorkspaceId = res.workspaceId || null;
+            var projectChanged = state.projectPath !== nextProjectPath || state.workspaceId !== nextWorkspaceId;
             state.projectPath = nextProjectPath;
-            state.workspaceId = res.workspaceId || null;
+            state.workspaceId = nextWorkspaceId;
             state.projectKey = res.projectKey || null;
             state.submission = res.submission || null;
             state.projectName = res.projectName || (nextProjectPath ? nextProjectPath.split(/[\\/]/).filter(Boolean).pop() : null);
@@ -982,13 +1005,13 @@
             if (projectChanged) {
               state.error = null;
               state.notice = null;
-              state.detail = null;
+              resetRunDetail();
               state.modelCatalog = null;
               state.installedAgents = [];
               state.installedAgentsLoaded = false;
               state.installedAgentsError = null;
             }
-            var current = requestedRun || state.selectedRunId;
+            var current = (selection === selectionRevision && requestedRun) || state.selectedRunId;
             var match = null;
             if (current) {
               for (var i = 0; i < state.runs.length; i++) {
@@ -996,6 +1019,7 @@
               }
             }
             var next = match || (state.runs.length ? state.runs[0].run_id : null);
+            if (next !== state.selectedRunId) resetRunDetail();
             state.selectedRunId = next;
             if (next) safeSet('scientistTwo.selectedRunId', next);
             var readyProblems = state.problems.filter(function (p) { return p.ready !== false; });
@@ -1006,13 +1030,11 @@
             if (projectChanged || !state.problemPath || !problemExists) {
               state.problemPath = readyProblems.length ? readyProblems[0].path : '';
             }
-            if (next) {
-              state.detail = await orca.plugin.request('run.detail', { runId: next });
-            } else {
-              state.detail = null;
-            }
+            if (next) await refreshDetail(next, silent);
           } catch (e) {
-            if (!silent) state.error = '读取研究列表失败：' + errText(e);
+            if (!silent && workspace === workspaceRevision && selection === selectionRevision) {
+              state.error = '读取研究列表失败：' + errText(e);
+            }
           } finally {
             loadInFlight = false;
             state.refreshing = false;
@@ -1035,53 +1057,74 @@
           }
         }
 
-        async function refreshDetail(runId) {
+        async function refreshDetail(runId, silent) {
+          var revision = ++detailRevision;
+          var workspace = workspaceRevision;
+          state.detailLoading = true;
+          function isCurrent() {
+            return revision === detailRevision && workspace === workspaceRevision && state.selectedRunId === runId;
+          }
           try {
             var d = await orca.plugin.request('run.detail', { runId: runId });
-            if (state.selectedRunId === runId) {
-              state.detail = d;
+            if (isCurrent()) state.detail = d && d.run && d.run.run_id === runId ? d : null;
+          } catch (e) {
+            if (isCurrent() && (!silent || !currentDetail())) state.error = '读取运行详情失败：' + errText(e);
+          } finally {
+            if (isCurrent()) {
+              state.detailLoading = false;
               if (!isTyping()) render();
             }
-          } catch (e) {
-            state.error = '读取运行详情失败：' + errText(e);
-            render();
           }
         }
 
         async function selectRun(runId) {
-          if (!runId || runId === state.selectedRunId) return;
+          if (!runId || state.busy || runId === state.selectedRunId) return;
+          selectionRevision++;
+          pendingSelectedRunId = null;
+          resetRunDetail();
           state.selectedRunId = runId;
           safeSet('scientistTwo.selectedRunId', runId);
-          state.detail = null;
           state.error = null;
           state.notice = null;
+          var request = refreshDetail(runId);
           render();
-          await refreshDetail(runId);
+          await request;
         }
 
         async function doControl(action, extra, successMessage) {
-          if (!state.detail) return;
+          var d = currentDetail();
+          if (!d || state.busy) return;
+          var runId = d.run.run_id;
+          var workspace = workspaceRevision;
+          var projectPath = state.projectPath;
+          var workspaceId = state.workspaceId;
+          function isCurrent() {
+            return workspace === workspaceRevision && projectPath === state.projectPath &&
+              workspaceId === state.workspaceId && runId === state.selectedRunId;
+          }
           state.busy = action;
           state.error = null;
           state.notice = null;
           render();
-          var payload = Object.assign({ runId: state.detail.run.run_id, action: action }, extra || {});
+          var payload = Object.assign({ runId: runId, action: action }, extra || {});
           Object.keys(payload).forEach(function (k) { if (payload[k] === undefined || payload[k] === '') delete payload[k]; });
           try {
             var res = await orca.plugin.request('run.control', payload);
+            if (!isCurrent()) return;
             if (!res.ok) {
               state.error = res.message || '操作失败';
             } else {
               state.notice = successMessage || res.message || '操作成功';
-              if (res.detail) state.detail = res.detail;
+              if (res.detail && res.detail.run && res.detail.run.run_id === runId) state.detail = res.detail;
               if (action === 'approve' || action === 'resume') {
                 // A gate/pause stops the CLI process; relaunch the engine so the
                 // run actually continues after the control action.
                 var eng = await orca.plugin.request('run.engine', {
-                  runId: state.detail.run.run_id,
-                  projectPath: state.projectPath || undefined,
-                  workspaceId: state.workspaceId || undefined
+                  runId: runId,
+                  projectPath: projectPath || undefined,
+                  workspaceId: workspaceId || undefined
                 });
+                if (!isCurrent()) return;
                 if (eng.started) state.notice = state.notice + '；' + eng.message;
                 else state.error = eng.message || '无法自动启动终端继续运行';
               }
@@ -2011,7 +2054,7 @@
           }
           var scrollY = window.scrollY || 0;
           var focusedId = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute('data-field') : null;
-          var d = state.detail;
+          var d = currentDetail();
           var html = [];
 
           html.push('<header class="panel-header">');
@@ -2086,7 +2129,11 @@
                 esc((r.title || r.run_id) + ' · ' + (STATUS_LABELS[r.status] || r.status)) + '</option>';
             }).join('');
             html.push('<div class="field" style="margin-bottom:10px"><span>研究运行</span>' +
-              '<select data-field="run">' + runOptions + '</select></div>');
+              '<select data-field="run"' + (state.busy ? ' disabled' : '') + '>' + runOptions + '</select></div>');
+          }
+
+          if (state.selectedRunId && !d && state.detailLoading) {
+            html.push('<div class="loading" role="status">正在加载运行详情…</div>');
           }
 
           if (!hasRuns && state.projectPath) {
@@ -2391,7 +2438,7 @@
           if (!actionBtn || actionBtn.disabled) return;
           var action = actionBtn.getAttribute('data-action');
           if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; if (state.view === 'settings') { void ensureModelCatalog(false); void ensureInstalledAgents(false); } render(); window.scrollTo(0, 0); return; }
-          if (action === 'refresh') { void refreshList(state.selectedRunId || undefined, false); return; }
+          if (action === 'refresh') { void refreshList(undefined, false); return; }
           if (action === 'pause' || action === 'resume' || action === 'cancel') { void doControl(action); return; }
           if (action === 'approve' || action === 'reject') { void doControl(action, { note: state.note || undefined }); return; }
           if (action === 'clear-role-selection') { state.selectedRoles = {}; state.roleAnchor = null; render(); return; }
@@ -2793,16 +2840,20 @@
           try {
             if (orca && orca.plugin && orca.plugin.on) {
               orca.plugin.on('runs.changed', function () {
-                void refreshList(state.selectedRunId || undefined, true);
+                void refreshList(undefined, true);
               });
               orca.plugin.on('submissions.changed', function () {
-                void refreshList(state.selectedRunId || undefined, true);
+                void refreshList(undefined, true);
               });
             }
           } catch (e) {}
           try {
             if (orca && orca.on) {
               orca.on('workspace.changed', function () {
+                workspaceRevision++;
+                pendingSelectedRunId = null;
+                resetRunDetail();
+                render();
                 void refreshList(undefined, true);
               });
             }
@@ -2811,7 +2862,7 @@
           setInterval(function () {
             if (document.visibilityState === 'hidden') return;
             if (state.busy || state.refreshing || !state.loaded) return;
-            void refreshList(state.selectedRunId || undefined, true);
+            void refreshList(undefined, true);
           }, REFRESH_INTERVAL_MS);
         }
 
