@@ -41,7 +41,9 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 
 当前计划将研究目标和眼前的任务分开显示。首次用 `brief` 记录研究目标、约束和成功标准。每次交接都带上目标和本任务的要求。只有用户明确同意改题后，才用 `plan` 或 `answer` 提交新的 `research_goal` 和 `user_confirmed: true`。完成时保留目标，取消整项研究时清空目标。
 
-在研究目录运行 `node state.mjs skills` 查看本次启用的技能及文件路径。所有角色均可自选零项、一项或多项。启动后修改技能库不会影响本次研究。
+启用 `grill-me` 时，首个 Agent 的启动提示会明确要求读取 `skills/grill-me/SKILL.md`。它先查看已有材料，再分轮确认研究方向、动机、benchmark、基线、成功标准、目标期刊或会议、资源与研究边界。研究者确认后，入口角色把有效摘要写入 `research_goal`。后续角色接手时不重复访谈。
+
+所有角色可在研究目录运行 `node state.mjs skills` 查看已启用的技能和文件位置。Codex、Claude 和 Antigravity（agy）都可以直接按 UTF-8 读取研究目录下的 `skills/<id>/SKILL.md`。技能随研究保存，后续修改技能库只影响新研究。
 
 同行评审在 `review.md` 与 `result.json` 中单独报告可读性。评审者检查叙事、语言、符号与图表，在 `issues.csv` 标出阅读障碍的原文位置、影响、修改建议和复读标准。逐条回应和修订沿用同一编号，独立评审者重读修订稿后再判断问题是否解决。
 
@@ -87,9 +89,14 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 启用、停用、移除，并从已移除列表恢复。此处写入本机技能库，不修改安装包里的内置文件。
 移除可逆；恢复时沿用原启用状态。新增 ID 已存在时不会覆盖原技能。
 
-默认的内置入口是插件目录的 `skills/index.json`。所有 Role 收到同一个清单的位置，
-根据任务自行选择零个、一个或多个技能；不设置固定 Role → Skill 映射。
-角色只需读取选中的 `skills/<id>/SKILL.md`，在结果的 `skills_used` 里填写实际使用的 ID。
+插件在 `skills/index.json` 登记 15 项内置技能。所有角色共享同一份清单，按任务选择技能。关闭 `grill-me` 后，新研究仍可通过入口角色的基本问题确认目标。
+
+| 任务 | 可选技能 | 预期产出 |
+| --- | --- | --- |
+| 明确研究者要做什么，哪些条件不能变 | `grill-me` | 研究者确认的目标与边界 |
+| 把宽泛方向变成可执行研究 | `clarify-research-idea` | 任务、假设、验证方法和框架草案 |
+| 判断候选的贡献能否成立 | `research-novelty-positioning` | 最强反例、差异定位与保留或修改建议 |
+| 精修已有文字中的重复辩解 | `anti-defensive-writing` | 保留证据边界的精简稿或修订建议 |
 
 每项能力只保留一个内置入口，按产出区分：论文写作与改写 → `manuscript-writing`；数据图表 →
 `paper-figures-tables`；逐条回复审稿意见和核对改动 → `revision-closure`。数字、引文与论断的证据核验

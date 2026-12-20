@@ -99,6 +99,42 @@
       "path": "paper-architecture-diagram/SKILL.md",
       "source": "ResearchCopilot original; workflow reference: https://github.com/plbbl/academic-diagram-skill",
       "license": "MIT"
+    },
+    {
+      "id": "grill-me",
+      "title": "研究需求访谈",
+      "description": "在立项时分轮确认研究方向、动机、目标、评测基准、投稿目标、资源与边界，形成可由研究者确认的目标摘要。",
+      "version": "1.0.0",
+      "path": "grill-me/SKILL.md",
+      "source": "Research interview adapted from Matt Pocock, mattpocock/skills, main (2026-12-20). https://github.com/mattpocock/skills/blob/main/docs/productivity/grill-me.md and https://github.com/mattpocock/skills/blob/main/skills/productivity/grilling/SKILL.md",
+      "license": "MIT"
+    },
+    {
+      "id": "clarify-research-idea",
+      "title": "把研究想法变成可验证的假设",
+      "description": "把宽泛方向整理为任务定义、动机、代表性论文、可证伪假设、贡献与方法图草案，标明关键证据缺口。",
+      "version": "1.0.0",
+      "path": "clarify-research-idea/SKILL.md",
+      "source": "Original ResearchCopilot instructions, based on the workflow of the user-provided clarify-research-idea (local reference, 2026-12-20). No upstream text or files bundled.",
+      "license": "MIT"
+    },
+    {
+      "id": "research-novelty-positioning",
+      "title": "研究新颖性定位",
+      "description": "围绕具体候选检索最接近的原文，判断实质重合、可保留的差异和贡献边界，给出继续、重定位、修改或停止主张的建议。",
+      "version": "1.0.0",
+      "path": "research-novelty-positioning/SKILL.md",
+      "source": "Original ResearchCopilot instructions, based on the workflow of the user-provided research-novelty-positioning (local reference, 2026-12-20). No upstream text or files bundled.",
+      "license": "MIT"
+    },
+    {
+      "id": "anti-defensive-writing",
+      "title": "减少防御性措辞",
+      "description": "精修已有段落，去掉重复免责声明与无依据的自我削弱，保留影响结论的范围、方法限制和不确定性。",
+      "version": "1.0.0",
+      "path": "anti-defensive-writing/SKILL.md",
+      "source": "Adapted from Kiterlin, anti-defensive-writing (local copy of main, 2026-12-20). https://github.com/Kiterlin/anti-defensive-writing",
+      "license": "MIT"
     }
   ]
 }

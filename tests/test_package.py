@@ -25,7 +25,16 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(manifest["id"], "research-copilot")
         self.assertEqual({panel["id"] for panel in manifest["contributes"]["panels"]},
                          {"research-copilot", "dashboard"})
-        self.assertEqual(len(load_pool(plugin / "skills")), 11)
+        entries = load_pool(plugin / "skills")
+        self.assertEqual(len(entries), 15)
+        added = {"grill-me", "clarify-research-idea", "research-novelty-positioning", "anti-defensive-writing"}
+        bodies = {meta["id"]: body.decode("utf-8") for meta, body in entries}
+        for name in added:
+            with self.subTest(name=name):
+                body = bodies[name]
+                self.assertEqual(body.splitlines()[1], f"name: {name}")
+                self.assertTrue(body.splitlines()[2].startswith("description: "))
+                self.assertNotRegex(body, r"(?i)\.codex/|\.claude/|references/|call the skill tool|[a-z]:\\")
 
     def test_dashboard_install_is_idempotent(self):
         for layout in (dashboard.PATCHES, dashboard.LEGACY_PATCHES):

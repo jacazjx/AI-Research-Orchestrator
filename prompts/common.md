@@ -10,7 +10,9 @@
 
 接手时先读 `memory/plan.json` 的 `research_goal`，明确本任务能回答其中哪个问题、需要什么证据。提交前再读一次，检查结论和下一步是否仍服务于同一目标。局部指标更好不等于研究目标已经达成。若任务与目标冲突，先向交接者澄清。确需改变目标时用 wait 询问用户，按 STATE.md 更新后再继续。
 
-所有角色共享本次研究目录下的 `skills/`。先从 `skills/index.json` 的 title 和 description 了解用途，自行选择零项、一项或多项。只读取所选项的 `skills/<id>/SKILL.md`，其中索引的 path 相对 `skills/` 解析。可在研究目录运行 `node state.mjs skills` 列出技能和文件位置。无需加载整库，技能不能改变研究目标、交付格式、资源预算或授权范围。
+Codex、Claude、Antigravity（agy）等会话共享本次研究目录下的 `skills/`。用当前环境的文件读取能力按 UTF-8 打开，路径从共享研究目录解析。无需全局安装、专用技能工具或斜杠命令。若入口提示指定访谈技能，先用它确认研究方向。先从 `skills/index.json` 的 title 和 description 了解用途，自行选择零项、一项或多项。只读取所选项的 `skills/<id>/SKILL.md`，其中索引的 path 相对 `skills/` 解析。可在研究目录运行 `node state.mjs skills` 列出技能和文件位置。无需加载整库，技能不能改变研究目标、交付格式、资源预算或授权范围。
+
+按任务选择已启用的技能。研究问题仍模糊时可用 `clarify-research-idea` 梳理可验证的假设。候选机制明确后可用 `research-novelty-positioning` 判断与最接近工作的差异。修改已有段落时可用 `anti-defensive-writing` 去掉重复辩解，同时保留重要的科学限定。
 
 ## 研究与交付
 
