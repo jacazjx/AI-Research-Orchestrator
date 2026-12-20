@@ -118,8 +118,7 @@ function previousStudy(dir: string) {
     const last = fs.readdirSync(memory).filter(name => /^\d+\.json$/.test(name)).sort().at(-1)
     const old = JSON.parse(fs.readFileSync(path.join(memory, last), 'utf8'))
     const steps = Object.fromEntries(old.tasks.map(t => [t.id, t.request]))
-    const tasks = old.tasks.map(({ id, role, idea_id, state, owner, question, evidence }) =>
-      ({ id, role, idea_id, state, owner, question, evidence }))
+    const tasks = old.tasks.map(({ request, context, parent, ...currentTask }) => currentTask)
     const outputs = Object.fromEntries(old.deliveries.map(d => [d.idea_id, d.evidence]))
     return { plan: { title: old.title, goal: old.brief, steps },
       state: { status: old.status, created_at: old.created_at, updated_at: old.updated_at, tasks, outputs } }
@@ -149,13 +148,16 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
     run_id: path.basename(dir), adapter: 'agent', problem_id: null, title: plan.title,
     phase, status: state.status, created_at: state.created_at, updated_at: state.updated_at,
     active_tasks: state.tasks.filter(t => t.state === 'active').length,
-    error: state.status === 'failed' ? state.blocker : null,
-    pending_gate: state.status === 'waiting_approval' ? { id: waiting?.id || 'conversation', message: waiting?.question || state.blocker } : null
+    error: state.status === 'failed' ? state.blocker ?? null : null,
+    pending_gate: state.status === 'waiting_approval' ? { id: waiting?.id || 'conversation', message: waiting?.question || state.blocker || '等待用户回复' } : null
   }
   return {
     summary, run: { ...summary, outcome: null, research_question: plan.goal || null },
-    workflow: { roleLabels: WORKFLOW_ROLES, directory: dir, rev: state.rev,
-      plan, tasks: state.tasks, outputs: state.outputs, blocker: state.blocker, roleSessions: state.role_sessions,
+    workflow: { roleLabels: WORKFLOW_ROLES, directory: dir,
+      plan, tasks: state.tasks, outputs: state.outputs,
+      ...(state.rev != null && { rev: state.rev }),
+      ...(state.blocker && { blocker: state.blocker }),
+      ...(state.role_sessions && { roleSessions: state.role_sessions }),
       lessons: layered && includeLessons ? readLessons(dir) : [] },
     progress: {}, tasks: [], events: []
   }

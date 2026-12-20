@@ -273,7 +273,7 @@ declare module 'orca' {
         submission: SubmissionRow | null
         runs: RunSummary[]
         problems: ProblemInfo[]
-        workflowUpdatedAt?: number
+        workflowUpdatedAt?: number | null
         agentCards?: AgentCard[]
       }
     }

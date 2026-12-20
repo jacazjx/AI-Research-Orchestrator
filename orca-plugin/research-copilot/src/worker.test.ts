@@ -96,6 +96,8 @@ test('reads runs, problems and the Orca project name from the workspace on disk'
   const listed: any = await worker.request('runs.list', {})
   assert.equal(listed.projectPath, project)
   assert.equal(listed.projectName, 'Demo Project')
+  assert.equal(listed.workflowUpdatedAt, null)
+  assert.deepEqual(listed, JSON.parse(JSON.stringify(listed)))
   assert.equal(listed.runs.length, 1)
   assert.equal(listed.runs[0].run_id, 'r1')
   assert.equal(listed.runs[0].limitations, 1)
@@ -1020,6 +1022,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.ok(!fs.existsSync(path.join(dir, 'run.json')))
     const target = { ...scope, runId: start.runId }
     const first = await worker.request('run.detail', target)
+    assert.deepEqual(first, JSON.parse(JSON.stringify(first)))
     assert.equal(first.workflow.tasks[0].role, 'limitation_extractor')
     assert.equal(first.run.status, 'initialized')
     assert.equal(Object.keys(first.workflow.roleSessions).length, 16)

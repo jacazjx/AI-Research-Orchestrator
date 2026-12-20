@@ -1730,7 +1730,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       submission,
       runs: listRunsFromDisk(ctx.projectPath),
       problems: listProblemsFromDisk(ctx.projectPath),
-      workflowUpdatedAt: fs.statSync(path.join(ctx.projectPath, '.research_copilot', 'WORKFLOW.md'), { throwIfNoEntry: false })?.mtimeMs,
+      workflowUpdatedAt: fs.statSync(path.join(ctx.projectPath, '.research_copilot', 'WORKFLOW.md'), { throwIfNoEntry: false })?.mtimeMs ?? null,
       agentCards
     }
   })
