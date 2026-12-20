@@ -196,7 +196,7 @@ test('control actions update the run record through the Python CLI', async () =>
   const pool = path.join(project, '.research', 'runs', 'r2', 'skills')
   const skillIndex = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf-8'))
   assert.deepEqual(skillIndex.skills.map((skill: any) => skill.id),
-    ['literature-comparison', 'low-budget-experiment', 'evidence-audit'])
+    ['literature-comparison', 'low-budget-experiment', 'evidence-audit', 'manuscript-writing', 'paper-figures-tables', 'revision-closure', 'literature-discovery', 'statistical-analysis', 'submission-preflight', 'reproducibility-handoff', 'paper-architecture-diagram'])
   assert.ok(fs.existsSync(path.join(pool, 'evidence-audit', 'SKILL.md')))
 
 

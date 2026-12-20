@@ -45,6 +45,15 @@ Orca 插件（原 ScientistTwo 科研控制台），包含两个原生 HTML/CSS/
 根据任务自行选择零个、一个或多个技能；不设置固定 Role → Skill 映射。
 角色只需读取选中的 `skills/<id>/SKILL.md`，在结果的 `skills_used` 里填写实际使用的 ID。
 
+每项能力只保留一个内置入口，按产出区分：论文写作与改写 → `manuscript-writing`；数据图表 →
+`paper-figures-tables`；逐条回复审稿意见和核对改动 → `revision-closure`。数字、引文与论断的证据核验
+仍由 `evidence-audit` 承担。新来源与已有能力重叠时，更新原技能，不新增同义条目。
+
+检索新文献 → `literature-discovery`；拿已找到的论文核对机制 → `literature-comparison`。
+从现有观测估计效应和不确定性 → `statistical-analysis`；核对目标 venue 的官方要求 →
+`submission-preflight`。项目专属的指标或规则不写入内置通用技能。
+整理已有成果的复现材料 → `reproducibility-handoff`；架构图、方法流程图和机制示意图 → `paper-architecture-diagram`。
+
 添加技能：创建 `skills/<id>/SKILL.md`，在索引填入
 `id`、`title`、`description`、`version`、`path`、`source`、`license`。
 路径必须是 `<id>/SKILL.md`，同一 ID 只能出现一次。先审查第三方内容与许可证，

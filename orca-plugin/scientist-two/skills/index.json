@@ -27,6 +27,78 @@
       "path": "evidence-audit/SKILL.md",
       "source": "ResearchCopilot starter skill (original)",
       "license": "MIT"
+    },
+    {
+      "id": "manuscript-writing",
+      "title": "Manuscript writing",
+      "description": "Draft or revise a requested passage while preserving its research question, contribution, and evidence.",
+      "version": "1.0.0",
+      "path": "manuscript-writing/SKILL.md",
+      "source": "Adapted from Zhuang Liu / Zhuang Liu Lab, Princeton: https://github.com/zlab-princeton-internal/writing-guide",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "id": "paper-figures-tables",
+      "title": "Paper data figures and tables",
+      "description": "Create or revise quantitative paper plots, data tables and their captions from supplied evidence.",
+      "version": "1.1.0",
+      "path": "paper-figures-tables/SKILL.md",
+      "source": "Adapted from Zhuang Liu / Zhuang Liu Lab, Princeton: https://github.com/zlab-princeton-internal/figure-guide",
+      "license": "CC-BY-4.0"
+    },
+    {
+      "id": "revision-closure",
+      "title": "Reviewer response and revision closure",
+      "description": "Draft author responses or reconcile reviewer comments against the actual revised manuscript and evidence.",
+      "version": "1.0.0",
+      "path": "revision-closure/SKILL.md",
+      "source": "ResearchCopilot original; workflow reference: https://github.com/DELONG-L/Academic-Paper-Skills/tree/main/paper-review",
+      "license": "MIT"
+    },
+    {
+      "id": "literature-discovery",
+      "title": "Literature discovery",
+      "description": "Find and screen candidate scholarly papers using recorded searches and stable source links.",
+      "version": "1.0.0",
+      "path": "literature-discovery/SKILL.md",
+      "source": "ResearchCopilot original; workflow reference: https://github.com/google-deepmind/science-skills/tree/main/skills/literature_search_openalex",
+      "license": "MIT"
+    },
+    {
+      "id": "statistical-analysis",
+      "title": "Statistical analysis",
+      "description": "Estimate effects and uncertainty from available observations using a method matched to the study design.",
+      "version": "1.0.0",
+      "path": "statistical-analysis/SKILL.md",
+      "source": "ResearchCopilot original; workflow reference: https://github.com/K-Dense-AI/scientific-agent-skills/tree/main/skills/statistical-analysis",
+      "license": "MIT"
+    },
+    {
+      "id": "submission-preflight",
+      "title": "Submission requirements preflight",
+      "description": "Check an explicitly specified venue, track, and stage against its current official requirements.",
+      "version": "1.0.0",
+      "path": "submission-preflight/SKILL.md",
+      "source": "ResearchCopilot original; workflow reference: https://github.com/DELONG-L/Academic-Paper-Skills/tree/main/paper-policy",
+      "license": "MIT"
+    },
+    {
+      "id": "reproducibility-handoff",
+      "title": "Reproducibility handoff",
+      "description": "Assemble a manifest and a runnable handoff for existing research artifacts without republishing them.",
+      "version": "1.0.0",
+      "path": "reproducibility-handoff/SKILL.md",
+      "source": "ResearchCopilot original; workflow reference: https://github.com/Orchestra-Research/AI-Research-SKILLs/tree/main/22-agent-native-research-artifact",
+      "license": "MIT"
+    },
+    {
+      "id": "paper-architecture-diagram",
+      "title": "Paper architecture diagram",
+      "description": "Create editable paper architecture diagrams, method overviews, and mechanism schematics from supplied technical sources.",
+      "version": "1.0.0",
+      "path": "paper-architecture-diagram/SKILL.md",
+      "source": "ResearchCopilot original; workflow reference: https://github.com/plbbl/academic-diagram-skill",
+      "license": "MIT"
     }
   ]
 }
