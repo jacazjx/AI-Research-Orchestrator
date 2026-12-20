@@ -26,6 +26,8 @@ npx tsc -p . --noEmit
 
 ## Rules when working in this repo
 
+- When adding, changing, or removing a bundled skill, follow [the skill contribution guide](orca-plugin/scientist-two/skills/CONTRIBUTING.md).
+
 - Do **not** modify `examples/bandits_fvtg_cp/benchmark/streams.py` or `metrics.py` when running
   an actual ScientistTwo experiment: the protocol hash (`protocol_hash()`) is part of the CoE
   specification-compliance audit. Protocol changes invalidate comparisons and should be a
