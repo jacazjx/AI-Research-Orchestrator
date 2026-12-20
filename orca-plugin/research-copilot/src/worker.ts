@@ -1055,16 +1055,6 @@ function problemDefaults(): { defaultAgent: string; roleAgents: Record<string, s
 
 function ensureWorkspaceScaffold(projectPath: string): string[] {
   const initialized: string[] = []
-  const examplesDir = path.join(projectPath, 'examples')
-  if (!existingDir(examplesDir)) {
-    fs.mkdirSync(examplesDir, { recursive: true })
-    initialized.push('examples/')
-  }
-  const examplesInit = path.join(examplesDir, '__init__.py')
-  if (!fs.existsSync(examplesInit)) {
-    fs.writeFileSync(examplesInit, '', 'utf-8')
-    initialized.push('examples/__init__.py')
-  }
   const pkgRoot = detectPackageRoot()
   if (pkgRoot && !samePath(pkgRoot, projectPath)) {
     const pkgSrc = path.join(pkgRoot, 'research_copilot')
@@ -1169,8 +1159,11 @@ function seedExampleProblemPack(projectPath: string): { ok: boolean; message: st
       problemFile: rootProblem
     }
   }
-  const supportDir = path.join(projectPath, 'examples', 'bandits_fvtg_cp')
+  const examplesDir = path.join(projectPath, 'examples')
+  const supportDir = path.join(examplesDir, 'bandits_fvtg_cp')
   copyDirRecursive(exampleSrc, supportDir)
+  const examplesInit = path.join(examplesDir, '__init__.py')
+  if (!fs.existsSync(examplesInit)) fs.writeFileSync(examplesInit, '', { encoding: 'utf-8', flag: 'wx' })
   fs.rmSync(path.join(supportDir, 'problem.json'), { force: true })
   fs.rmSync(path.join(supportDir, 'problem.md'), { force: true })
   fs.copyFileSync(path.join(exampleSrc, 'problem.json'), rootProblem)

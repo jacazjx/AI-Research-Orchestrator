@@ -423,7 +423,7 @@ test('creates an empty problem pack, launches an agent to fill it and initialize
   assert.ok(fs.existsSync(path.join(project, 'problem.md')))
   assert.ok(fs.readFileSync(path.join(project, 'problem.md'), 'utf-8').includes('Agent 填写指引'))
   assert.ok(!fs.existsSync(path.join(project, 'examples', 'new-problem')))
-  assert.ok(fs.existsSync(path.join(project, 'examples', '__init__.py')))
+  assert.ok(!fs.existsSync(path.join(project, 'examples')))
   assert.ok(fs.existsSync(path.join(project, 'research_copilot', '__init__.py')))
   assert.ok(fs.existsSync(path.join(project, 'prompts', 'common.md')))
   const template = JSON.parse(fs.readFileSync(problemFile, 'utf-8'))
@@ -447,6 +447,7 @@ test('creates an empty problem pack, launches an agent to fill it and initialize
   assert.ok(fs.existsSync(path.join(exampleProject, 'problem.json')))
   assert.ok(fs.existsSync(path.join(exampleProject, 'problem.md')))
   assert.ok(fs.existsSync(path.join(exampleProject, 'examples', 'bandits_fvtg_cp', 'benchmark', 'metrics.py')))
+  assert.ok(fs.existsSync(path.join(exampleProject, 'examples', '__init__.py')))
   assert.ok(!fs.existsSync(path.join(exampleProject, 'examples', 'bandits_fvtg_cp', 'problem.json')))
   assert.ok(!fs.existsSync(path.join(exampleProject, 'examples', 'bandits_fvtg_cp', 'problem.md')))
   const exampleProblem = example.problems.find((p: any) => p.id === 'bandits-fvtg-cp')
@@ -628,6 +629,11 @@ test('new research projects seed the example problem pack at the project root', 
   try {
     const host = mockHost({ capabilities: CAPS, results: baseHostResults(project, 'Demo Project'), storage: {} })
     const worker = await mountWorker(main, { host })
+    const blank = await worker.request('projects.createResearch', { name: 'Blank Research', projectDir: parent, seedExample: false })
+    assert.equal(blank.ok, true, blank.message)
+    assert.ok(!fs.existsSync(path.join(blank.projectDir, 'examples')))
+    assert.ok(!fs.existsSync(path.join(blank.projectDir, 'problem.json')))
+
     const created: any = await worker.request('projects.createResearch', {
       name: 'My Research',
       projectDir: parent,
