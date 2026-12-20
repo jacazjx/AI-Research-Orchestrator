@@ -1,6 +1,6 @@
 """Agent roles used by the ResearchCopilot research loop.
 
-Each role maps to one prompt file under ``prompts/roles/`` and declares whether
+Each role maps to one prompt file under ``legacy_prompts/roles/`` and declares whether
 its work runs in an isolated Orca worktree, how long it may run, and the
 structured result fields the engine expects.
 """

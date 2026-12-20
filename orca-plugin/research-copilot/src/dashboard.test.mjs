@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
+import { graphFor, roleProfile } from './memory.mjs'
 
 const html = fs.readFileSync(new URL('./dashboard.html', import.meta.url), 'utf8')
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1]
@@ -11,12 +12,12 @@ assert.match(script, entry)
 function mount(request = async () => ({ ok: true, skills: [] })) {
   const app = { querySelector: () => null }
   const context = {
-    document: { getElementById: () => app, activeElement: null, addEventListener() {} },
+    document: { getElementById: () => app, querySelectorAll: () => [], activeElement: null, addEventListener() {} },
     window: {},
     orca: { plugin: { request } },
   }
   vm.runInNewContext(script.replace(entry,
-    'globalThis.dashboard = { state, renderDashboardHome, renderSkillManager, handleSkillAction, skillRequest }; render = function () {}; })();'), context)
+    'globalThis.dashboard = { state, renderDashboardHome, renderSkillManager, handleSkillAction, skillRequest, renderRoleGuide, renderGlobalReassignCard }; render = function () {}; })();'), context)
   context.dashboard.state.view = 'settings'
   return context.dashboard
 }
@@ -89,4 +90,35 @@ test('shows actual project, run, submission and outcome counts without expanding
   assert.match(empty, /还没有研究运行/)
   assert.match(empty, /还没有投稿记录/)
   assert.doesNotMatch(empty, /NaN|undefined/)
+})
+
+test('the dashboard settings present current role profiles by module', () => {
+  const app = mount()
+  const bundle = JSON.parse(fs.readFileSync(new URL('../role-prompts.json', import.meta.url), 'utf8'))
+  const roles = Object.keys(bundle).filter(name => name.startsWith('roles/'))
+  assert.equal(roles.length, 16)
+  const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
+  app.state.profiles = roles.map(prompt => roleProfile(bundle[prompt], prompt.split('/')[1].slice(0, -3), graph).profile)
+  app.state.profileId = 'meta_idea_refiner'
+  const view = app.renderRoleGuide()
+  assert.equal((view.match(/<option /g) || []).length, 16)
+  assert.equal((view.match(/<optgroup /g) || []).length, 6)
+  assert.match(view, /Meta-Review Idea Refiner/)
+  assert.match(view, /查看 result\.json 格式/)
+  assert.match(view, /<pre>[\s\S]*meta_idea_refiner[\s\S]*blocking_ids[\s\S]*<\/pre>/)
+  assert.match(view, /可沟通角色/)
+  assert.match(view, /元评审<\/code> 上游，仅可回问/)
+  assert.match(view, /补做指定消融，可交给 <code>消融编码<\/code>/)
+  assert.doesNotMatch(view, /\{\{workflow\./)
+  assert.doesNotMatch(view, /baseline_coding|idea_generator|validation_filter/)
+  app.state.globalAgents = Object.fromEntries(app.state.profiles.map(p => [p.id, { label: p.label, agent: 'codex' }]))
+  const chips = app.renderGlobalReassignCard()
+  assert.equal((chips.match(/data-role-drag=/g) || []).length, 16)
+  assert.match(chips, /元评审后改进/)
+  assert.match(chips, /按需选择/)
+  assert.doesNotMatch(chips, /data-drop-agent="codex"/)
+  app.state.globalOverrides.peer_reviewer = { agent: 'codex' }
+  const assigned = app.renderGlobalReassignCard()
+  assert.match(assigned, /data-drop-agent="codex"/)
+  assert.equal((assigned.match(/data-role-drag=/g) || []).length, 16)
 })

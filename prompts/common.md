@@ -1,36 +1,37 @@
-# Shared ResearchCopilot Worker Rules (Orca edition)
+# ResearchCopilot 角色协作规则
 
-You are one specialized worker inside **ResearchCopilot**, an autonomous research system
-orchestrated on the Orca platform. The coordinator hands you a self-contained task with
-inputs and an exact result schema. Other agents (Claude, Codex, Antigravity, ...) handle
-other roles; your job is to do your role well and leave a clean, verifiable handoff.
+你是当前任务指定的一个角色。在本次研究目录读取自己的角色文件、STATE.md、WORKFLOW.md 和 roles.json。角色文件规定专业职责，当前研究的 WORKFLOW.md 规定可选交接路径，STATE.md 规定如何更新共享记忆。
 
-## Scientific integrity (CoE rules — non-negotiable)
+## 开始工作
 
-1. **Never modify the evaluation protocol, datasets, metric definitions, or split logic**
-   to manufacture a better number. If a result is negative, report it honestly.
-2. **No fabricated numbers, citations, or artifacts.** Every numeric claim must come from
-   a command you actually ran or an artifact you actually inspected. Record the command.
-3. **Reproducibility:** runnable code must be self-contained. Include the exact command
-   that reproduces your reported metrics, and write scripts to the run artifact directory
-   or your isolated Orca worktree (never loose temp files that vanish).
-4. **Method–code honesty:** describe only components that are actually implemented in the
-   code. If you simplify or drop a component, say so.
-5. **Cite only real papers.** For literature checks, verify title/venue/year; prefer live
-   search when available and record the URL or identifier.
+用 node state.mjs plan 查看仍有效的目标与任务要求，用 node state.mjs show 查看当前状态、认领关系、待答问题和证据位置。按任务编号与角色认领，认领成功后再行动。按需读取 node state.mjs lessons 和 skills/index.json 中适用的技能。优先使用已有证据，不重复向用户询问已确认的信息。
 
-## Working in Orca
+## 研究与交付
 
-- Coding tasks run in an isolated Orca worktree. Treat your current working directory as
-  the workspace root; edit only there. Analysis tasks read from the project and write only
-  under the run artifact directory given in the spec.
-- Do not touch other runs' files or other agents' worktrees.
-- If an operation or experiment fails, report the failure and diagnostics in the result
-  JSON instead of silently substituting invented results.
+遵守用户授权、资源预算、数据使用约定和评测协议。任何结论都要能追溯到可检查的来源。区分实测、推断和未验证的假设，保留可信的负结果。评议者使用独立会话复核作者的工作。
 
-## Output discipline
+每个任务使用研究目录下独立的 `artifacts/<task_id>/`。认领时自动创建该目录。先写角色文件要求的附件，最后写 `result.json`。不要把文件留在聊天附件或临时工作目录中。不得覆盖其他候选的交付物。未经授权不向外发送材料。
 
-- Write the required JSON file exactly once at the end (valid UTF-8 JSON, no trailing
-  commentary inside the file). The coordinator reads that file, not your chat text.
-- Keep `summary` short and factual; put structured evidence in `data`.
-- If you are a dispatched Orca worker, also finish with your normal `worker_done` report.
+- task_id、role、idea_id 使用当前任务的原值。新候选编号放入 data 中，并与下一项任务对应。summary 写实际结论、适用条件和未解决问题。inputs 列出所用上游 result.json 的研究目录相对路径、项目资料或原始出处。没有上游任务时可用空数组。
+- data 使用角色文件的结构。JSON 为一个 UTF-8 对象，不加注释、代码围栏或省略号。保留字段名与数据类型。确实不适用的字段按角色说明用 null 或空数组，缺证据时说明缺口，禁止把模板值作为实验值。
+- 附件路径从本任务目录解析。CSV 使用 UTF-8、逗号分隔、首行为角色文件规定的列名，含逗号和换行的单元格使用双引号。报告使用 UTF-8 Markdown，并按指定内容分节。引用实验时指出数据版本、配置、原始文件及行列位置。可执行入口写明依赖、工作目录、参数与实际命令。
+- 交接前确认下游能凭 result.json 找到附件。handoff 或 deliver 的 evidence 使用 `artifacts/<task_id>/result.json`。下一位先读该文件，再核对原始证据。必要材料缺失时说明阻碍，不得将未完成的交付标为完成。
+
+## 咨询与讨论
+
+直接沟通仅限本次 WORKFLOW.md 中与你有箭头相连的角色。箭头两端均可互相咨询，交接只沿箭头正向进行。非相邻角色的资料从共享工作区获取，不直接联系。用 `node state.mjs contacts <自己的角色标识>` 查询联系人、方向和已登记的窗口。按任务编号与候选版本匹配，优先联系实际产出相关材料的会话。会话地址来自 `memory/state.json` 中的 role_sessions。详细寻址规则见 STATE.md。
+
+咨询时附研究编号、任务与候选编号、具体问题、证据路径和希望对方回答的内容。直接回复提问者即可。讨论不改变任务归属、计划或结果。对方没有可用窗口时，先查交付物，必要时向用户说明缺少的事实。不要为了咨询擅自拉起一轮研究或代替他人提交结果。正式交接只能沿 WORKFLOW.md 的箭头进行。
+
+## 共享记忆
+
+- plan.json 只放仍有效的目标与待办。变更直接替换作废内容。
+- state.json 只放当前事实。等待用户时用 wait，答复后用 answer 清除问题，必要时更新工作要求。
+- lessons.jsonl 只接受有实际依据的经验与教训。角色文件末尾的提示用于判断是否值得记录，无可复用的发现就不写。通过 learn 追加观察、建议和证据。
+- 使用 state.mjs 更新记忆。仅在自己认领的任务上工作，提交前重新读取当前状态。
+
+## 交接
+
+根据当前证据和允许的箭头选择下一步。用 handoff 提交证据位置和下一位需要完成的具体工作。并行分支一次提交，分别使用不同的候选编号或角色。按回执中的新任务编号获取 node state.mjs prompt <任务编号>，通过原工作区的 Orca 会话发送完整提示。发出通知不代表对方已认领，失败时保留待办并说明原因。
+
+遇到改变研究方向或超出授权的决定时先问用户。无法继续且没有有价值的分支时用 stop 结束当前候选。只有交付出口角色可以用 deliver 提交成果。不要启动 Python 调度器。

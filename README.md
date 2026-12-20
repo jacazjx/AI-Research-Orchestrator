@@ -6,11 +6,45 @@
 [`#theory/Bandits (FVTG-CP)`](https://scientist-two.github.io/#theory/Bandits%20(FVTG-CP))
 对应的示例问题包与离线可复现实验基准。
 
-> 一句话：**ResearchCopilot 的科研闭环（局限 → 想法 → 基线/实验 → 演化 → 消融 → 写作/评审/答辩/元评审 → CoE 完整性审计）+ Orca 的工作区、代理调度与可见可控的侧栏面板。**
+## 0.3.0 在 Orca 中开展研究
 
----
+1. 点击「编辑工作流」查看或修改项目中的 `.research_copilot/WORKFLOW.md`。[默认工作流](orca-plugin/research-copilot/WORKFLOW.md)定义交接路径，[共享记忆规范](orca-plugin/research-copilot/STATE.md)定义如何认领任务、记录证据和处理分支。项目已有自定义工作流时保留原文件。协作图须按默认模板一行写一条箭头。
+2. 选择负责局限提取的 Agent，点击「开始研究」。插件只打开第一个角色。它和你确认目标、预算与交付物，记录到共享记忆后交接给新颖性检查。
+3. 16 个角色在同一工作区按需接力。当前角色根据证据选择下一步，先提交交接，再通过 Orca 原生会话通知接手者。接手者自己认领、执行和更新状态。局限提取会话可以退出。
+4. 面板列出各分支的任务、认领会话、待答问题和交付物。待认领任务可以按原编号补发。页面刷新只读取状态，暂停或取消时还需由执行者停止在途计算。
 
-## 1. 研究流程
+| 模块 | 角色 | 数量 |
+| --- | --- | --- |
+| 构思 | [提取局限](prompts/roles/limitation_extractor.md)、[新颖性检查](prompts/roles/novelty_checker.md)、[想法演化](prompts/roles/idea_evolver.md) | 3 |
+| 评估 | [子集编码](prompts/roles/subset_coding.md)、[子集评议](prompts/roles/subset_critic.md)、[全集编码](prompts/roles/fullset_coding.md)、[全集评议](prompts/roles/fullset_critic.md) | 4 |
+| 分析 | [消融规划](prompts/roles/ablation_planner.md)、[消融编码](prompts/roles/ablation_coding.md)、[消融评议与改进](prompts/roles/ablation_critic.md) | 3 |
+| 写作 | [论文初稿](prompts/roles/initial_drafter.md)、[修订论文](prompts/roles/paper_enhancer.md) | 2 |
+| 同行评审 | [同行评审](prompts/roles/peer_reviewer.md)、[逐条回应](prompts/roles/rebuttal_planner.md) | 2 |
+| 元评审 | [元评审](prompts/roles/meta_reviewer.md)、[元评审后改进](prompts/roles/meta_idea_refiner.md) | 2 |
+
+在 Dashboard 的「全局设置」中单击角色，可查看职责、输入、执行、交付、结果格式、可沟通角色、判断与交接、边界和经验教训。项目侧栏的「设置」也提供同一份角色说明。选择「开始研究」时，插件将[共用规则](prompts/common.md)和 16 份角色文件保存到本次研究的 `prompts/`。接手者读取自己的角色文件和共享记忆，已有研究沿用创建时的版本。
+
+修改 `prompts/roles/` 中的 Markdown 后，运行 `python scripts/gen_prompts.py` 更新独立安装包。开发目录直接读取 Markdown。
+
+每次任务的交付入口为 `artifacts/<task_id>/result.json`。在设置页选择角色，展开「查看 result.json 格式」可看到具体字段与类型。角色说明同时列出附件路径、内容格式及可以咨询的角色。正式交接仍按工作流中的箭头进行。
+
+角色的沟通对象由 WORKFLOW.md 自动生成。箭头两端可以互相咨询，正式交接只能沿箭头方向进行。非相邻角色通过共享材料了解结果。Dashboard 展示默认工作流，项目设置展示该项目的工作流。每次新建研究时保存一份副本，后续修改不会改变已启动的研究。
+
+在研究目录运行 `node state.mjs contacts subset_critic` 可查看子集评议者的联系人、方向和已登记的 Orca 窗口。角色认领时更新 `state.json` 的 `role_sessions`，并行候选分别登记。空列表表示尚未登记窗口。角色文件中的 `{{workflow.contacts}}` 和 `{{workflow.handoffs}}` 由插件在展示和创建研究时展开，无需手动维护名单。
+
+每项研究使用独立的 `.research/runs/agent-<id>/memory/`。在本次研究目录中使用 Node.js 18 或更新版本读取记忆。
+
+| 文件 | 用途 | 查看命令 |
+| --- | --- | --- |
+| `plan.json` | 当前目标、约束和仍需执行的任务。作废内容直接移除 | `node state.mjs plan` |
+| `state.json` | 当前状态、认领会话、未解决问题和有效成果位置 | `node state.mjs show` |
+| `lessons.jsonl` | 经验与教训。只有角色主动提交 learn 时追加 | `node state.mjs lessons` |
+
+计划和状态都不保留历史版本。旧格式研究继续按原文件读取，不改写其记录。
+
+## 1. 旧版 Python 引擎与复现实验
+
+以下固定阶段、预算和 CLI 命令适用于旧运行、手动使用 Python 的研究及离线示例。
 
 | ScientistTwo 论文中的环节 | 本仓库实现 | Orca 平台适配方式 |
 |---|---|---|
@@ -102,21 +136,21 @@ Orca 适配器默认使用 `agent` 后端：
 
 插件位于 `orca-plugin/research-copilot/`，名称 **ResearchCopilot**，提供两个原生 HTML 面板（`src/panel.html`、`src/dashboard.html`）+ worker（`src/worker.ts`）：
 
-**ResearchCopilot（项目科研工作台）**：跟随 Orca 当前聚焦项目，展示并控制 `.research/` 中的研究运行。
+**ResearchCopilot（项目科研工作台）** 跟随 Orca 当前聚焦项目。新研究展示各角色共享的任务、证据和下一步。旧版 Python 运行保留以下面板与控制。
 
 - 顶部标题“科研工作台”右侧显示与 Orca 项目同名的项目名（实时来自 `project.list`），下方小字显示项目全局绝对路径
 - 原生 HTML 卡片界面：主数字 44px、颜色与状态徽章一致并跟随主题；清晰边框 + 2 列响应式 KPI 卡片（局限/想法/实验轮次/评审与审计）、流程/任务/证据/审计页签；统计卡片不折叠且内容居中、状态标吸底居中，其余内容卡片可折叠并持久化
 - 查看运行列表、阶段进度、当前/历史任务（角色、代理、状态、是否隔离 worktree）、最近事件、证据（最优想法、基线 vs 候选指标、消融、稿件/代码路径）、CoE 四项审计 PASS/FAIL
 - 控制：审批/拒绝 gate、暂停/继续、取消运行、“在终端推进”、意外终止后顶部状态卡片的“继续”按钮（保留当前进度，自动重新派发失败/取消任务或消费迟到的结果文件）、运行中脉冲进度条（暂停/失败的停止脉冲）、设置页按 Agent 卡片选择/拖动 Role 改派（支持单击、Ctrl/⌘ 增选、Shift 范围选择、空白处鼠标框选和批量拖动；顶部“添加 Agent”按钮在浮动窗口中选择 Agent 并允许重复添加；卡片左上角设置按钮打开浮动设置窗口，可选择所用模型并通过进度条选择思考深度；项目内改派优先级高于全局设置）
-- 顶部设置按钮为切换开关（点击进入设置，再点一次返回）；不再包含“新建研究运行”卡片（统一移到 Dashboard）
+- 顶部设置按钮为切换开关（点击进入设置，再点一次返回）
 
-**Dashboard（全局科研工作台）**：通过 Orca 右侧栏的 Dashboard 面板打开。
+**Dashboard（全局科研工作台）**：应用下方的本地补丁后，从 Orca 左侧导航栏打开全屏页面。当前项目的 ResearchCopilot 面板仍在右侧。
 
 - 列出所有 Orca 项目（长条卡片：名称、全局路径、类型、运行/问题包数量、最新运行状态）
 - 项目标签设置：可标记为“科研项目”/“其他项目”；只有科研项目（用户标记或在 Dashboard 新建）正常展示，其余项目以折叠形式放在页面最底部“其他项目”
 - 点击卡片通过 `workspace.open` 进入正常 Orca 项目页面
 - 新建科研项目：创建文件夹项目、可选复制 Bandits (FVTG-CP) 示例包与内置 `research_copilot/`+`prompts/`，注册到 Orca 并自动标记科研项目
-- 新建研究运行：选择科研项目/问题包/适配器（orca、demo、mock）/运行 ID，可勾选创建后在 Orca 终端启动
+- 新建研究请在项目面板选择局限提取 Agent。普通项目不复制 Python 引擎，导入离线示例时才附带它。
 - 全局设置（齿轮切换）：全局“跨代理分工”，按 Agent 卡片选择/拖动 Role 修改全局默认（同样支持单击、Ctrl/⌘ 增选、Shift 范围选择、鼠标框选与批量拖动；顶部“添加 Agent”按钮在浮动窗口中重复添加 Agent 卡片，卡片左上角设置按钮打开浮动窗口选择该卡片使用的模型与思考深度）；优先级 **项目内改派 > 全局设置 > 问题包默认**，保存在 `~/.researchcopilot/global-agents.json`，Python 引擎派发任务时实时读取
 
 开发/验证命令：
@@ -138,9 +172,9 @@ orca plugin dev watch ./orca-plugin/research-copilot
 # 或安装：orca plugin install ./orca-plugin/research-copilot --approve
 ```
 
-旧版左侧 Dashboard 入口绑定了旧插件 ID，不适用于新插件；请使用右侧栏的 Dashboard。
+Orca 默认把插件面板放在右侧。使用本地插件时，在仓库根目录运行 `python scripts/orca_dashboard_left_patch.py apply` 并重启 Orca，即可添加左侧 Dashboard 入口或更新旧入口，同时隐藏右侧重复标签。此脚本会修改本机 Orca 安装文件，原版保存在 `~/.researchcopilot/orca-patch/`。将 `apply` 换成 `status` 可查看绑定的插件，换成 `revert` 并重启可恢复原版。Orca 升级后可能需要重新应用。
 
-插件能力：`workspace:read`（读取项目/工作区）、`workspace:write`（在 Orca 中打开项目）、`terminal:send`（在终端启动运行）、`agent:launch`（按 Orca 用户的 Chat | CLI 设置打开新对话，可选择 Agent、模型与思考深度，并自动发送填写空问题包的引导提示词）、`settings:own`（Python 命令/模块名）、`storage:own`（项目标签）、`notifications:show`。研究状态仍保存在项目 `.research/`；项目标签保存在插件存储；全局跨代理分工保存在 `~/.researchcopilot/global-agents.json`（可用 `RESEARCH_COPILOT_GLOBAL_AGENTS` 覆盖）。
+插件能力：`workspace:read`（读取项目/工作区）、`workspace:write`（在 Orca 中打开项目）、`terminal:send`（在终端启动运行）、`agent:launch`（按 Orca 用户的 Chat | CLI 设置打开新对话，可选择 Agent、模型与思考深度，并发送入口角色的任务与共享状态规范）、`settings:own`（Python 命令/模块名）、`storage:own`（项目标签）、`notifications:show`。研究状态仍保存在项目 `.research/`；项目标签保存在插件存储；全局跨代理分工保存在 `~/.researchcopilot/global-agents.json`（可用 `RESEARCH_COPILOT_GLOBAL_AGENTS` 覆盖）。
 
 ---
 
@@ -199,14 +233,15 @@ research_copilot/
 ├─ store.py         # 磁盘记录、控制操作、事件与详情视图
 ├─ roles.py         # 27 个角色定义（提示文件、是否隔离、超时、必需字段）
 ├─ validation.py    # worker 结果校验/容错
-├─ prompts.py       # 提示词组装（prompts/common.md + prompts/roles/*.md）
+├─ prompts.py       # 旧版 Python 任务提示词组装
+├─ legacy_prompts/  # 旧引擎的公共规则和 27 个角色提示
 ├─ config.py        # problem.json 加载与默认预算
 ├─ integrity.py     # CoE 四项审计聚合与报告
 └─ adapters/
    ├─ mock.py       # 确定性离线适配器
    ├─ orca.py       # Orca worktree + agent / orchestration 适配器
    └─ base.py
-prompts/            # 公共规则 + 27 个角色提示
+prompts/            # Orca 工作流的公共规则与 16 个角色文件
 examples/bandits_fvtg_cp/   # Bandits (FVTG-CP) 示例问题包、基准、参考实现、demo 适配器
 orca-plugin/research-copilot/  # Orca 侧栏面板插件（HTML 面板 + TS worker + 测试）
 tests/              # Python 单元/端到端测试 + 假 Orca CLI
@@ -214,9 +249,9 @@ tests/              # Python 单元/端到端测试 + 假 Orca CLI
 
 ### 新建自己的研究问题
 
-在 Orca Dashboard 创建项目，打开项目侧边栏，选择 Agent 和模型后点“开始研究”。直接在对话里说明你的研究意图；问题包是 Agent 与引擎之间的内部文件，不是需要预填的表单。确认目标后，侧边栏会检查交接并启动前期研究；运行仍在 `.research/runs/` 中记录。已有的研究配置可以走高级入口或 CLI，开发仓库中的 `examples/` 仅供示例。
+在项目侧栏点击「开始研究」与局限提取角色对话。已有研究配置可交给该角色阅读，或手动通过旧版 CLI 执行。
 
-代码类角色会把任务说明交给隔离 worktree 中的编码代理；分析类角色读写 `.research` 产物并把结构化结果写入规定路径。
+以下内容适用于旧版 CLI。代码类角色会把任务说明交给隔离 worktree 中的编码代理；分析类角色读写 `.research` 产物并把结构化结果写入规定路径。
 
 ---
 

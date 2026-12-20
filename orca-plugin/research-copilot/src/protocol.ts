@@ -81,7 +81,17 @@ export type ProjectRow = {
   problems: ProblemInfo[]
 }
 
-export type AgentMap = Record<string, { agent: string; model?: string | null; effort?: string | null }>
+export type RoleProfile = {
+  id: string
+  label: string
+  english: string
+  group: string
+  prompt: string
+  contacts: Array<{ role: string; upstream: boolean; downstream: boolean; purpose: string }>
+  sections: Array<{ title: string; body: string }>
+}
+
+export type AgentMap = Record<string, { label?: string; agent: string; model?: string | null; effort?: string | null }>
 export type AgentCard = { id: string; agent: string; model: string; effort?: string; label?: string }
 
 export type AgentModelEffortOption = { value: string; label: string; description?: string }
@@ -103,6 +113,17 @@ export type AgentModelCatalog = {
 }
 
 export type RunDetail = {
+  workflow?: {
+    rev?: number
+    plan: { title: string; goal: string; steps: Record<string, string> }
+    tasks: Array<{ id: string; role: string; idea_id: string; owner?: string; state: string; question?: string; evidence?: string }>
+    blocker?: string
+    outputs: Record<string, string>
+    roleLabels: Record<string, string>
+    roleSessions?: Record<string, Array<{ session_id: string | null; terminal_handle?: string; idea_id: string; task_id?: string }>>
+    lessons: Lesson[]
+    directory: string
+  }
   summary: RunSummary
   run: {
     run_id: string
@@ -213,25 +234,34 @@ export type SkillDefinition = {
 }
 
 export type SkillRow = SkillDefinition & { enabled: boolean; builtin: boolean; deleted: boolean }
-export type IntakeStatus = { state: "idle" | "talking" | "ready" | "starting" | "started" | "invalid" | "failed"; runId?: string; message?: string }
+export type Lesson = {
+  ts: string
+  kind: 'experience' | 'lesson'
+  role: string
+  idea_id: string
+  observation: string
+  takeaway: string
+  evidence: string
+}
 
 export type SkillListResult = { ok: true; skills: SkillRow[] } | { ok: false; message: string }
 
 declare module 'orca' {
   interface PluginRequests {
+    'roles.list': { input: { projectPath?: string; workspaceId?: string }; output: RoleProfile[] }
     'skills.list': { input: Record<string, never>; output: SkillListResult }
     'skills.save': { input: SkillDefinition & { editing: boolean }; output: SkillListResult }
     'skills.setEnabled': { input: { id: string; enabled: boolean }; output: SkillListResult }
     'skills.remove': { input: { id: string }; output: SkillListResult }
     'skills.restore': { input: { id: string }; output: SkillListResult }
-    /** List research runs and available problem packs in the focused workspace. */
+    /** Open the first role in a shared study. */
     'research.begin': {
       input: { projectPath: string; workspaceId: string; agent: string; model?: string; effort?: string }
-      output: { started: boolean; message: string }
+      output: { started: boolean; message: string; runId?: string }
     }
-    'research.advance': {
+    'workflow.open': {
       input: { projectPath: string; workspaceId: string }
-      output: IntakeStatus
+      output: { opened: boolean }
     }
     'runs.list': {
       input: Record<string, never>
@@ -243,8 +273,8 @@ declare module 'orca' {
         submission: SubmissionRow | null
         runs: RunSummary[]
         problems: ProblemInfo[]
+        workflowUpdatedAt?: number
         agentCards?: AgentCard[]
-        intake?: IntakeStatus
       }
     }
     /** Full detail for one run (phases, tasks, events, evidence, audit). */
@@ -418,7 +448,7 @@ declare module 'orca' {
     'global.agentCards.set': {
       input: {
         cards: AgentCard[]
-        roleUpdates?: Array<{ role: string; agent: string; model?: string; effort?: string }>
+        roleUpdates?: Array<{ role: string; agent: string; model?: string; effort?: string } | { role: string; clear: true }>
       }
       output: {
         ok: boolean

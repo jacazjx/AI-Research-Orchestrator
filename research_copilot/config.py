@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from pathlib import Path
 from typing import Any
 
-from .environment import setting
 from .models import slugify
 from .roles import ROLE_SPECS
 
@@ -21,7 +21,7 @@ GLOBAL_AGENTS_ENV = "RESEARCH_COPILOT_GLOBAL_AGENTS"
 
 
 def global_agents_path() -> Path:
-    explicit = setting(GLOBAL_AGENTS_ENV)
+    explicit = os.environ.get(GLOBAL_AGENTS_ENV)
     if explicit and explicit.strip():
         return Path(explicit).expanduser()
     return Path.home() / ".researchcopilot" / "global-agents.json"

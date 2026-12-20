@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import test from 'node:test'
 import vm from 'node:vm'
+import { graphFor, roleProfile } from './memory.mjs'
 
 const html = fs.readFileSync(new URL('./panel.html', import.meta.url), 'utf8')
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1]
@@ -23,7 +24,7 @@ function mount(request) {
     setTimeout() {}
   }
   vm.runInNewContext(script.replace(entry,
-    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, launchProblemAgent }; render = function () {}; })();'), context)
+    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, renderStudy, launchProblemAgent, renderRoleGuide }; render = function () {}; })();'), context)
   const panel = context.panel
   Object.assign(panel.state, { projectPath: '/project', workspaceId: 'ws', selectedRunId: 'old', detail: detail('old'), note: 'previous note' })
   return panel
@@ -86,5 +87,60 @@ test('the first research screen asks for an Agent, not a problem file', async ()
   await panel.launchProblemAgent();
   assert.equal(seen[0][0], 'research.begin');
   assert.equal(seen[0][1].workspaceId, 'ws');
-  assert.equal(panel.state.intake.state, 'talking');
+  assert.match(panel.renderResearchConversation(), /编辑工作流/);
+  assert.equal(seen.length, 1);
 });
+
+test('the workflow panel keeps plans, live work and lessons separate', () => {
+  const panel = mount(() => { throw new Error('rendering may not dispatch work') })
+  const view = panel.renderStudy({
+    run: { title: '回到实验', phase: 'experimentation', status: 'waiting_approval' },
+    workflow: { rev: 14, directory: '/study',
+      roleSessions: { fullset_coding: [{idea_id: 'B', session_id: 'the-chat-id'}], ablation_coding: [] },
+      plan: { title: '回到实验', goal: '检验方法', steps: { t1: '复验', t2: '消融' } },
+      tasks: [
+        { id: 't1', role: 'fullset_coding', idea_id: 'B', state: 'ready' },
+        { id: 't2', role: 'ablation_coding', idea_id: 'A', state: 'waiting', owner: 'session2', question: '换数据吗？' }
+      ],
+      roleLabels: { ablation_coding: '消融编码', fullset_coding: '全集编码' },
+      outputs: {},
+      lessons: [
+        {kind: 'lesson', observation: '指标失真', takeaway: '分开数据来源', evidence: '<data>'},
+        {kind: 'experience', observation: '结果稳定', takeaway: '保留分层抽样', evidence: 'results.md'}
+      ] }
+  })
+  const [plan, state, lessons] = view.split(/当前状态|经验与教训/)
+  assert.match(plan, /当前计划/)
+  assert.match(plan, /复验/)
+  assert.doesNotMatch(plan, /等你回复|session2|指标失真/)
+  assert.match(state, /全集编码 · 待认领/)
+  assert.match(state, /换数据吗？/)
+  assert.match(state, /session2/)
+  assert.match(state, /orca_session_id:the-chat-id/)
+  assert.match(state, /第 14 版/)
+  assert.doesNotMatch(state, /复验|结果稳定/)
+  assert.match(lessons, /&lt;data&gt;/)
+  assert.ok(lessons.indexOf('保留分层抽样') < lessons.indexOf('分开数据来源'))
+  assert.doesNotMatch(view, /data-action="engine"|<data>/)
+})
+
+test('the panel settings present current role profiles by module', () => {
+  const app = mount()
+  const bundle = JSON.parse(fs.readFileSync(new URL('../role-prompts.json', import.meta.url), 'utf8'))
+  const roles = Object.keys(bundle).filter(name => name.startsWith('roles/'))
+  assert.equal(roles.length, 16)
+  const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
+  app.state.profiles = roles.map(prompt => roleProfile(bundle[prompt], prompt.split('/')[1].slice(0, -3), graph).profile)
+  app.state.profileId = 'meta_idea_refiner'
+  const view = app.renderRoleGuide()
+  assert.equal((view.match(/<option /g) || []).length, 16)
+  assert.equal((view.match(/<optgroup /g) || []).length, 6)
+  assert.match(view, /Meta-Review Idea Refiner/)
+  assert.match(view, /查看 result\.json 格式/)
+  assert.match(view, /<pre>[\s\S]*meta_idea_refiner[\s\S]*blocking_ids[\s\S]*<\/pre>/)
+  assert.match(view, /可沟通角色/)
+  assert.match(view, /元评审<\/code> 上游，仅可回问/)
+  assert.match(view, /补做指定消融，可交给 <code>消融编码<\/code>/)
+  assert.doesNotMatch(view, /\{\{workflow\./)
+  assert.doesNotMatch(view, /baseline_coding|idea_generator|validation_filter/)
+})

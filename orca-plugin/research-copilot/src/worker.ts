@@ -1,13 +1,14 @@
 // @ts-nocheck -- Node built-in typings (@types/node) are not bundled with the
 // plugin typings; runtime behavior is covered by orca plugin test.
 // ResearchCopilot plugin worker:
-// - project panel: reads the focused project's .research run record and
-//   delegates control/CLI actions to the `research_copilot` Python CLI;
+// - project panel: opens the first role and displays shared workspace memory.
+//   Python controls remain available for legacy runs and offline examples.
 // - Dashboard panel: lists all Orca projects, stores project tags, opens
 //   project workspaces, creates research projects, and manages global
 //   cross-agent settings shared by every project.
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { recordFirstWindow } from './memory.mjs'
+import { WORKFLOW_ROLES, isStudy, prepareStudy, projectWorkflow, roleProfiles, studyDetail } from './workflow'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,7 +18,6 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import type {
   ControlAction,
   ControlOutcome,
-  IntakeStatus,
   EventRow,
   Personalization,
   ProblemInfo,
@@ -58,15 +58,7 @@ const SUBMISSION_STAGE_LABELS: Record<SubmissionStage, string> = {
   rejected: '被拒'
 }
 const DEFAULT_PERSONALIZATION: Personalization = { background: '', accent: '', cardOpacity: 1 }
-const ALL_ROLES = [
-  'limitation_extractor', 'limitation_verifier', 'idea_generator', 'novelty_checker',
-  'baseline_coding', 'subset_coding', 'subset_critic', 'subset_engineering',
-  'fullset_coding', 'fullset_critic', 'fullset_engineering', 'idea_evolver', 'selector',
-  'ablation_planner', 'ablation_coding', 'ablation_critic', 'result_comparison',
-  'initial_drafter', 'peer_reviewer', 'rebuttal_planner', 'rebuttal_coding',
-  'paper_enhancer', 'meta_reviewer', 'validation_filter', 'reference_verifier',
-  'code_auditor', 'score_verifier'
-]
+const workflowRoleIds = Object.keys(WORKFLOW_ROLES)
 const FALLBACK_BASE_AGENTS = {
   default_agent: 'antigravity',
   role_agents: {
@@ -140,10 +132,6 @@ function detectPackageRoot(): string | null {
   return null
 }
 
-function researchEnv(name: string): string | undefined {
-  return process.env[name] || process.env[name.replace('RESEARCH_COPILOT_', 'SCIENTIST_TWO_')]
-}
-
 function orcaBin(): string {
   const explicit = String(process.env.ORCA_CLI_COMMAND || '').trim()
   if (explicit) return explicit
@@ -193,7 +181,7 @@ async function safeHostCall(orca: OrcaWorkerApi, method: string, params?: unknow
 
 // ---------------------------------------------------------------- global agents
 function globalAgentsPath(): string {
-  const explicit = researchEnv('RESEARCH_COPILOT_GLOBAL_AGENTS')
+  const explicit = process.env.RESEARCH_COPILOT_GLOBAL_AGENTS
   if (explicit && explicit.trim()) return path.resolve(explicit.trim())
   return path.join(os.homedir(), '.researchcopilot', 'global-agents.json')
 }
@@ -252,6 +240,12 @@ function readGlobalAgentOverrides(): Record<string, Record<string, any>> {
   return normalizeOverrideMap(readJsonFile(globalAgentsPath()))
 }
 
+// Retired role preferences stay on disk for legacy runs.
+function workflowOverrides() {
+  const overrides = readGlobalAgentOverrides()
+  return Object.fromEntries(workflowRoleIds.filter(id => overrides[id]).map(id => [id, overrides[id]]))
+}
+
 function readGlobalAgentCards(): AgentCard[] {
   const raw = asRecord(readJsonFile(globalAgentsPath()))
   const cards = raw.agent_cards !== undefined ? raw.agent_cards : raw.model_cards
@@ -280,7 +274,7 @@ function writeGlobalAgentCards(agentCards: AgentCard[]): void {
   writeGlobalPayload(readGlobalAgentOverrides(), agentCards)
 }
 
-function baseAgentMap(): Record<string, { agent: string }> {
+function baseAgentMap(legacy = false): Record<string, { agent: string }> {
   let defaultAgent = FALLBACK_BASE_AGENTS.default_agent
   let roleAgents: Record<string, any> = { ...FALLBACK_BASE_AGENTS.role_agents }
   const pkgRoot = detectPackageRoot()
@@ -294,7 +288,7 @@ function baseAgentMap(): Record<string, { agent: string }> {
     }
   }
   const out: Record<string, { agent: string }> = {}
-  for (const role of ALL_ROLES) {
+  for (const role of legacy ? Object.keys(roleAgents) : workflowRoleIds) {
     const configured = roleAgents[role] !== undefined ? roleAgents[role] : roleAgents['*']
     let agent = defaultAgent
     if (typeof configured === 'string' && configured.trim()) agent = configured.trim()
@@ -330,15 +324,9 @@ function mergeAgentEntry(base: unknown, globalEntry: unknown, projectEntry: unkn
 function effectiveGlobalAgents(): Record<string, Record<string, any>> {
   const base = baseAgentMap()
   const overrides = readGlobalAgentOverrides()
-  const roles = ALL_ROLES.slice()
-  for (const role of Object.keys(overrides)) {
-    if (!roles.includes(role)) roles.push(role)
-  }
   const out: Record<string, Record<string, any>> = {}
-  for (const role of roles) {
-    const entry = mergeAgentEntry(base[role], overrides[role], {})
-    if (!entry.agent) entry.agent = FALLBACK_BASE_AGENTS.default_agent
-    out[role] = entry
+  for (const role of workflowRoleIds) {
+    out[role] = { label: WORKFLOW_ROLES[role], ...mergeAgentEntry(base[role], overrides[role], {}) }
   }
   return out
 }
@@ -347,11 +335,10 @@ function effectiveRunAgents(configAgents: unknown, configOverrides: unknown): Re
   const base = asRecord(configAgents)
   const globalOverrides = readGlobalAgentOverrides()
   const projectOverrides = normalizeOverrideMap(configOverrides)
-  const fallback = baseAgentMap()
-  const roles = ALL_ROLES.slice()
-  for (const role of [...Object.keys(base), ...Object.keys(globalOverrides), ...Object.keys(projectOverrides)]) {
-    if (!roles.includes(role)) roles.push(role)
-  }
+  const fallback = baseAgentMap(true)
+  // Existing Python runs keep their own configured roles.
+  const roles = new Set([...Object.keys(base), ...Object.keys(projectOverrides),
+    ...workflowRoleIds.filter(role => role !== 'meta_idea_refiner')])
   const out: Record<string, Record<string, any>> = {}
   for (const role of roles) {
     const entry = mergeAgentEntry(base[role] || fallback[role], globalOverrides[role], projectOverrides[role])
@@ -677,7 +664,7 @@ async function writeProjectSubmissions(orca: OrcaWorkerApi, rows: Record<string,
 
 // ------------------------------------------------------------ personalization
 function personalizationPath(): string {
-  const explicit = researchEnv('RESEARCH_COPILOT_PERSONALIZATION')
+  const explicit = process.env.RESEARCH_COPILOT_PERSONALIZATION
   if (explicit && explicit.trim()) return path.resolve(explicit.trim())
   return path.join(os.homedir(), '.researchcopilot', 'personalization.json')
 }
@@ -840,7 +827,7 @@ async function cliSettings(orca: OrcaWorkerApi): Promise<{ python: string; modul
   } catch {
     settings = {}
   }
-  const python = researchEnv('RESEARCH_COPILOT_PYTHON') || String(settings.pythonCommand || 'python')
+  const python = process.env.RESEARCH_COPILOT_PYTHON || String(settings.pythonCommand || 'python')
   const module = String(settings.cliModule || 'research_copilot')
   return { python, module }
 }
@@ -883,7 +870,7 @@ function cliEnv(projectPath: string, pkgRoot: string | null): NodeJS.ProcessEnv 
   if (pkgRoot) roots.push(pkgRoot)
   if (projectPath && projectPath !== pkgRoot) roots.push(projectPath)
   const existing = process.env.PYTHONPATH || ''
-  const skillPool = researchEnv('RESEARCH_COPILOT_SKILL_POOL') || pluginSkillPool()
+  const skillPool = process.env.RESEARCH_COPILOT_SKILL_POOL || pluginSkillPool()
   return {
     ...process.env,
     ...(skillPool ? { RESEARCH_COPILOT_SKILL_POOL: skillPool } : {}),
@@ -1040,7 +1027,7 @@ function listProblemsFromDisk(projectPath: string): ProblemInfo[] {
 }
 
 function problemDefaults(): { defaultAgent: string; roleAgents: Record<string, string> } {
-  const base = baseAgentMap()
+  const base = baseAgentMap(true)
   let defaultAgent = FALLBACK_BASE_AGENTS.default_agent
   const pkgRoot = detectPackageRoot()
   if (pkgRoot) {
@@ -1048,7 +1035,7 @@ function problemDefaults(): { defaultAgent: string; roleAgents: Record<string, s
     if (typeof sample.default_agent === 'string' && sample.default_agent.trim()) defaultAgent = sample.default_agent.trim()
   }
   const roleAgents: Record<string, string> = {}
-  for (const role of ALL_ROLES) {
+  for (const role of Object.keys(base)) {
     const agent = base[role] && base[role].agent
     if (agent && agent !== defaultAgent) roleAgents[role] = agent
   }
@@ -1191,7 +1178,13 @@ function listRunsFromDisk(projectPath: string): RunSummary[] {
   const rows: RunSummary[] = []
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
-    const run = asRecord(readJsonFile(path.join(runsDir, entry.name, 'run.json')))
+    const dir = path.join(runsDir, entry.name)
+    const study = studyDetail(dir, false)
+    if (study) {
+      rows.push(study.summary)
+      continue
+    }
+    const run = asRecord(readJsonFile(path.join(dir, 'run.json')))
     if (run.run_id) rows.push(summarizeRun(run))
   }
   rows.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))
@@ -1218,6 +1211,8 @@ function readEvents(file: string, tail: number): EventRow[] {
 
 function readDetailFromDisk(projectPath: string, runId: string): RunDetail | null {
   const runDir = path.join(projectPath, '.research', 'runs', runId)
+  const study = studyDetail(runDir)
+  if (study) return study
   const run = asRecord(readJsonFile(path.join(runDir, 'run.json')))
   if (!run.run_id) return null
   const tasks: TaskRow[] = []
@@ -1627,7 +1622,7 @@ async function launchProblemAgentViaCli(
       return {
         ok: true,
         surface: 'chat',
-        sessionId: String(outcome?.sessionId || outcome?.handle || ''),
+        sessionId: String(outcome.orcaSessionId || (String(outcome.handle).startsWith('orca_session_id:') ? outcome.handle : outcome.sessionId || outcome.handle) || ''),
         promptOutcome
       }
     }
@@ -1649,212 +1644,60 @@ async function launchProblemAgentViaCli(
   }
 }
 
-const INTAKE_GUIDE = [
-  '# ResearchCopilot: 研究意图交接',
-  '',
-  '先在对话里问用户想解决什么、已有材料是什么、哪些约束不能改变。分轮问真正影响研究的问题；不要把内部字段做成用户表单。',
-  '在对话里简短复述你理解的目标和约束。用户确认后，才向当前请求专用的 handoff.json 写入完整的 JSON 对象。',
-  '对象字段：request_id（本次请求 ID）、confirmed（true）、title、research_question；可选 domain、baseline、benchmarks、metrics、constraints、deliverables、acceptance。',
-  '只记录确认过的信息。没有准备好的基准和指标可以留空，禁止用示例数据或虚构信息补齐。请不要启动实验、改角色模型、覆盖旧稿或改其他请求的文件。',
-  'ResearchCopilot 检查交接后会自动开始前期研究。实验前仍需要在侧边栏确认；不用让用户手动管理这些文件。'
-].join('\n') + '\n'
+const launchingStudies = new Set<string>()
 
-function intakeHome(project: string, create = false): string {
-  const dir = path.join(project, '.research_copilot')
-  if (create && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
-  if (!existingDir(dir) || fs.realpathSync(dir) !== path.join(fs.realpathSync(project), '.research_copilot')) {
-    throw new Error('研究对话目录不可用')
-  }
-  return dir
-}
-
-function ensureIntakeGuide(project: string): string {
-  const guide = path.join(intakeHome(project, true), 'INTAKE.md')
-  try { fs.writeFileSync(guide, INTAKE_GUIDE, { encoding: 'utf8', flag: 'wx' }) } catch (error) {
-    if (error?.code !== 'EEXIST' || !fs.lstatSync(guide).isFile()) throw error
-  }
-  return guide
-}
-
-function readIntakeJson(file: string): any {
-  const st = fs.lstatSync(file, { throwIfNoEntry: false })
-  if (!st) return null
-  if (!st.isFile() || st.size > 128 * 1024) throw new Error('交接内容太大或不可用')
-  return JSON.parse(fs.readFileSync(file, 'utf8'))
-}
-
-function activeIntake(project: string): { root: string; id: string; runId: string } | null {
-  const home = path.join(project, '.research_copilot')
-  if (!fs.existsSync(home)) return null
-  const dir = intakeHome(project)
-  const req = readIntakeJson(path.join(dir, 'active.json'))
-  if (!req) return null
-  if (typeof req.id !== 'string' || !/^[0-9a-f]{32}$/.test(req.id)) throw new Error('研究对话标识无效')
-  const root = path.join(dir, req.id)
-  if (!fs.lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) throw new Error('研究对话目录不可用')
-  return { root, id: req.id, runId: 'research-' + req.id }
-}
-
-function intakeStatus(project: string): IntakeStatus {
-  try {
-    const req = activeIntake(project)
-    if (!req) return { state: 'idle' }
-    if (fs.existsSync(path.join(req.root, 'started'))) return { state: 'started', runId: req.runId }
-    if (fs.existsSync(path.join(req.root, 'init-failed'))) {
-      return { state: 'failed', message: '研究初始化失败。检查 Python 环境后可以重新打开研究对话。' }
-    }
-    const runPath = path.join(project, '.research', 'runs', req.runId, 'run.json')
-    if (fs.existsSync(path.join(req.root, 'claim'))) {
-      if (fs.existsSync(runPath)) return { state: 'starting', runId: req.runId }
-      return { state: 'starting' }
-    }
-    if (fs.existsSync(path.join(req.root, 'handoff.json'))) return { state: 'ready' }
-    return { state: 'talking' }
-  } catch {
-    return { state: 'invalid', message: '研究需求交接暂不可用，请在原对话中重试。' }
-  }
-}
-
-function validatedIntake(req: { root: string; id: string }) {
-  const d = asRecord(readIntakeJson(path.join(req.root, 'handoff.json')))
-  const title = typeof d.title === 'string' ? d.title.trim() : ''
-  const question = typeof d.research_question === 'string' ? d.research_question.trim() : ''
-  if (d.request_id !== req.id || d.confirmed !== true || !title || !question || title.length > 400 || question.length > 12000) {
-    throw new Error('等待 Agent 在对话中确认研究需求并完成交接。')
-  }
-  const projectFields: Record<string, unknown> = {}
-  for (const key of ['baseline', 'benchmarks', 'acceptance']) {
-    if (d[key] && typeof d[key] === 'object' && !Array.isArray(d[key])) projectFields[key] = d[key]
-  }
-  for (const key of ['metrics', 'constraints', 'deliverables']) {
-    if (Array.isArray(d[key]) && d[key].every((x) => typeof x === 'string')) projectFields[key] = d[key]
-  }
-  return {
-    ...projectFields,
-    schema_version: 1, id: 'intake-' + req.id, title, research_question: question,
-    domain: typeof d.domain === 'string' ? d.domain.trim() : '',
-    // The intake agent cannot choose the runner, path, budget, role assignments, or gates.
-    gates: ['after_ideas', 'before_finalize']
-  }
-}
-
-function watchIntake(orca: OrcaWorkerApi, projectPath: string, workspaceId: string, id: string): void {
-  const expires = Date.now() + 2 * 60 * 60 * 1000;
-  let inFlight = false;
-  const timer = setInterval(async () => {
-    if (inFlight) return;
-    if (Date.now() > expires) { clearInterval(timer); return; }
-    inFlight = true;
-    try {
-      if (activeIntake(projectPath)?.id !== id) { clearInterval(timer); return; }
-      const state = intakeStatus(projectPath).state;
-      if (state === 'started' || state === 'starting' || state === 'failed') { clearInterval(timer); return; }
-      if (state === 'ready') {
-        await advanceIntake(orca, { projectPath, workspaceId });
-      }
-    } catch {
-      clearInterval(timer);
-    } finally {
-      inFlight = false;
-    }
-  }, 3000);
-  timer.unref?.();
-}
-
-async function beginIntake(orca: OrcaWorkerApi, input: any) {
-  const workspaceId = input.workspaceId
+async function beginStudy(orca: OrcaWorkerApi, input: any) {
+  const { workspaceId } = input
   const project = await resolveRunWorkspace(orca, input.projectPath, workspaceId, true)
   if (!project) return { started: false, message: 'Orca 工作区已切换，请刷新后重试' }
   const agent = String(input.agent || '').trim()
   const model = String(input.model || '').trim()
   const effort = String(input.effort || '').trim()
-  if (!agent || (effort && !model)) return { started: false, message: '请先选择 Agent 和适用的模型' }
+  if (!agent || (effort && !model)) return { started: false, message: '请先选择局限提取角色使用的 Agent 和模型' }
+  if (launchingStudies.has(project)) return { started: false, message: '正在打开局限提取对话。' }
+  launchingStudies.add(project)
   try {
-    ensureWorkspaceScaffold(project)
-    const guide = ensureIntakeGuide(project)
-    const home = intakeHome(project)
-    let req = activeIntake(project)
-    // An interrupted conversation can be reopened without clearing its handoff.
-    const state = intakeStatus(project).state
-    if (req && state === 'failed') {
-      fs.renameSync(path.join(home, 'active.json'), path.join(req.root, 'retired-active.json'))
-      req = null
-    } else if (req && state !== 'talking') {
-      return { started: false, message: '已有需求交接或研究运行，请查看侧边栏进度。' }
-    }
-    if (!req) {
-      const id = randomUUID().replace(/-/g, '')
-      const dir = path.join(home, id)
-      fs.mkdirSync(dir)
-      fs.writeFileSync(path.join(home, 'active.json'), JSON.stringify({ id }), { encoding: 'utf8', flag: 'wx' })
-      req = { root: dir, id, runId: 'research-' + id }
-    }
-    const prompt = [
-      '你是本次 ResearchCopilot 的需求访谈 Agent。直接开始和用户对话，不让用户创建或填写问题包。',
-      '请先读此项目下的 .research_copilot/INTAKE.md：' + guide,
-      '每次只询问会改变研究方向或约束的必要信息，已提供的材料不要重复问。',
-      '本次 request_id：' + req.id,
-      '用户在对话确认后，把最终 JSON 一次写入：' + path.join(req.root, 'handoff.json'),
-      '不要自行运行研究命令，系统会接手；告诉用户需求已交接，可以在侧边栏查看进度。'
-    ].join('\n')
-    const launched = await launchProblemAgentViaCli(agent, project, prompt, model, effort)
-    if (!launched.ok && !launched.unsupported) return { started: false, message: launched.message }
+    const pool = process.env.RESEARCH_COPILOT_SKILL_POOL || pluginSkillPool()
+    const library = process.env.RESEARCH_COPILOT_SKILL_LIBRARY || path.join(os.homedir(), '.researchcopilot', 'skills-library.json')
+    const roles = workflowOverrides()
+    roles.limitation_extractor = { agent, ...(model && { model }), ...(effort && { effort }) }
+    const study = prepareStudy(project, roles, pool, library)
+    const launched = await launchProblemAgentViaCli(agent, project, study.prompt, model, effort)
+    if (!launched.ok && !launched.unsupported) return { started: false, runId: study.id, message: launched.message }
     if (!launched.ok) {
-      const args: Record<string, unknown> = { workspaceId, agent, prompt }
+      const args = { workspaceId, agent, prompt: study.prompt }
       if (model) args.model = model
       if (effort) args.effort = effort
-      await orca.host.call('agent.launch', args)
+      const terminal = await orca.host.call('agent.launch', args)
+      recordFirstWindow(study.root, { terminalId: terminal.terminalId })
+    } else {
+      recordFirstWindow(study.root, launched)
     }
-    watchIntake(orca, project, workspaceId, req.id)
-    return { started: true, message: '已打开研究对话。直接告诉 Agent 你想研究什么。' }
-  } catch (error) { return { started: false, message: errorText(error) } }
-}
-
-async function advanceIntake(orca: OrcaWorkerApi, input: any): Promise<IntakeStatus> {
-  const project = await resolveRunWorkspace(orca, input.projectPath, input.workspaceId, true)
-  if (!project) return { state: 'idle' }
-  const req = activeIntake(project)
-  if (!req || intakeStatus(project).state !== 'ready') return intakeStatus(project)
-  let spec: any
-  try { spec = validatedIntake(req) } catch {
-    return { state: 'invalid', message: 'Agent 尚未完成交接，请在原对话中确认研究目标。' }
-  }
-  const claim = path.join(req.root, 'claim')
-  try { fs.writeFileSync(claim, '', { flag: 'wx' }) } catch (error) {
-    if (error?.code === 'EEXIST') return intakeStatus(project)
-    throw error
-  }
-  let terminalRequested = false
-  try {
-    const problemFile = path.join(req.root, 'problem.json')
-    fs.writeFileSync(problemFile, JSON.stringify(spec, null, 2), { encoding: 'utf8', flag: 'wx' })
-    const res = await runCli(orca, project, [
-      'init', '--problem', problemFile, '--adapter', 'orca', '--project-root', project, '--run-id', req.runId, '--json'
-    ])
-    if (!res.ok) {
-      fs.writeFileSync(path.join(req.root, 'init-failed'), '', { flag: 'wx' })
-      return intakeStatus(project)
-    }
-    if (!await resolveRunWorkspace(orca, project, input.workspaceId, true)) {
-      return { state: 'starting', runId: req.runId, message: '已保存研究。请回到原工作区继续。' }
-    }
-    const { python, module } = await cliSettings(orca)
-    terminalRequested = true
-    await orca.host.call('terminal.create', {
-      workspaceId: input.workspaceId, title: 'ResearchCopilot · 开始研究',
-      command: `${commandBinary(python)} -m ${module} run ${req.runId}`
-    })
-    fs.writeFileSync(path.join(req.root, 'started'), '', { flag: 'wx' })
-    orca.panels.post('runs.changed', { runId: req.runId, reason: 'research.intake' })
-    return { state: 'started', runId: req.runId }
-  } catch {
-    return { state: 'starting', runId: req.runId, message: terminalRequested ? '终端启动未确认，请先检查当前终端。' : '研究已交接；请检查运行状态。' }
+    orca.panels.post('runs.changed', { runId: study.id, reason: 'research.begin' })
+    orca.panels.post('projects.changed', { projectPath: project, reason: 'research.begin' })
+    return { started: true, runId: study.id, message: '已打开局限提取对话。请在对话中说明研究目标。' }
+  } catch (error) {
+    return { started: false, message: errorText(error) }
+  } finally {
+    launchingStudies.delete(project)
   }
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
-  orca.panels.handle('research.begin', (input) => beginIntake(orca, input))
-  orca.panels.handle('research.advance', (input) => advanceIntake(orca, input))
+  orca.panels.handle('research.begin', (input) => beginStudy(orca, input))
+  orca.panels.handle('roles.list', async input => {
+    const { projectPath, workspaceId } = input ?? {}
+    if (!projectPath && !workspaceId) return roleProfiles()
+    const project = await resolveRunWorkspace(orca, projectPath, workspaceId, true)
+    if (!project) throw new Error('Orca 工作区已切换，请刷新后重试')
+    return roleProfiles(project)
+  })
+  orca.panels.handle('workflow.open', async ({ projectPath, workspaceId }) => {
+    const project = await resolveRunWorkspace(orca, projectPath, workspaceId, true)
+    if (!project) throw new Error('Orca 工作区已切换，请刷新后重试')
+    const file = projectWorkflow(project)
+    return orca.host.call('editor.open', { workspaceId, path: path.relative(project, file).split(path.sep).join('/') })
+  })
   // ------------------------------------------------------------ project panel
   orca.panels.handle('runs.list', async () => {
     const ctx = await resolveFocusedContext(orca)
@@ -1887,8 +1730,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       submission,
       runs: listRunsFromDisk(ctx.projectPath),
       problems: listProblemsFromDisk(ctx.projectPath),
-      agentCards,
-      intake: intakeStatus(ctx.projectPath)
+      workflowUpdatedAt: fs.statSync(path.join(ctx.projectPath, '.research_copilot', 'WORKFLOW.md'), { throwIfNoEntry: false })?.mtimeMs,
+      agentCards
     }
   })
 
@@ -1911,6 +1754,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!validRunId(runId)) return { ok: false, message: '运行 ID 无效' }
     const projectPath = await resolveRunWorkspace(orca, expectedPath, workspaceId, true)
     if (!projectPath) return { ok: false, message: 'Orca 工作区已切换，请刷新后重试' }
+    if (isStudy(path.join(projectPath, '.research', 'runs', runId))) return { ok: false, message: '请在当前角色的对话中更新共享状态。' }
     const args = ['control', runId, action as ControlAction]
     if (action === 'approve' || action === 'reject') {
       if (!expectedGate?.id || !expectedGate.createdAt) return { ok: false, message: '审批项已失效，请刷新研究记录' }
@@ -1935,6 +1779,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   orca.panels.handle('run.create', async ({ problemPath, adapter, runId, projectPath }) => {
+    if (adapter !== 'demo' && adapter !== 'mock') return { ok: false, message: '请通过“开始研究”打开局限提取对话。' }
     let targetPath: string | null = null
     if (projectPath) {
       targetPath = path.resolve(String(projectPath))
@@ -2158,6 +2003,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     const targetPath = await resolveRunWorkspace(orca, expectedPath, targetWorkspaceId, useFocused)
     if (!targetPath || !targetWorkspaceId) return { started: false, message: 'Orca 工作区与项目不匹配，请刷新后重试' }
+    if (isStudy(path.join(targetPath, '.research', 'runs', runId))) return { started: false, message: '角色通过工作区共享状态交接，无需启动 Python 引擎。' }
     const { python, module } = await cliSettings(orca)
     const command = `${commandBinary(python)} -m ${module} run ${runId}`
     try {
@@ -2217,7 +2063,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       personalization: readPersonalization(),
       personalizationPath: personalizationPath(),
       globalAgents: effectiveGlobalAgents(),
-      globalOverrides: readGlobalAgentOverrides(),
+      globalOverrides: workflowOverrides(),
       globalAgentCards: readGlobalAgentCards(),
       globalPath: globalAgentsPath(),
       defaultParentDir: await defaultParentDir(orca),
@@ -2301,18 +2147,14 @@ export default function activate(orca: OrcaWorkerApi): void {
       fs.writeFileSync(
         path.join(projectDir, 'README.md'),
         `# ${rawName}\n\nResearch project created from the ResearchCopilot Dashboard on ${today}.\n\n` +
-          `Research runs are stored under \`.research/runs/\`. The bundled \`research_copilot/\` package and \`prompts/\` let you run \`python -m research_copilot\` directly in this folder.\n`,
+          `Research runs are stored under \`.research/runs/\`. Edit \`.research_copilot/WORKFLOW.md\` to define handoffs between Orca agents.\n`,
         'utf-8'
       )
       fs.writeFileSync(path.join(projectDir, '.gitignore'), '.research/\n.research_copilot/\n__pycache__/\n*.pyc\n', 'utf-8')
       const pkgRoot = detectPackageRoot()
-      if (pkgRoot) {
-        // Bundle the local engine and prompts so `python -m research_copilot run`
-        // works from the new project's terminal without extra PYTHONPATH setup.
-        ensureWorkspaceScaffold(projectDir)
-      }
-      ensureIntakeGuide(projectDir)
+      projectWorkflow(projectDir)
       if (seedExample === true) {
+        ensureWorkspaceScaffold(projectDir)
         const exampleSrc = pkgRoot ? path.join(pkgRoot, 'examples', 'bandits_fvtg_cp') : ''
         if (exampleSrc && existingDir(exampleSrc)) seedExampleProblemPack(projectDir)
       }
@@ -2607,7 +2449,12 @@ export default function activate(orca: OrcaWorkerApi): void {
         if (!update || typeof update !== 'object') continue
         const roleId = String((update as any).role || '').trim()
         const agentId = String((update as any).agent || '').trim()
-        if (!roleId || !agentId) continue
+        if (!workflowRoleIds.includes(roleId)) continue
+        if (update.clear === true) {
+          delete overrides[roleId]
+          continue
+        }
+        if (!agentId) continue
         const modelId = String((update as any).model || '').trim()
         const effortId = String((update as any).effort || '').trim()
         const next: Record<string, any> = { agent: agentId }
@@ -2626,7 +2473,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         message: `保存 Agent 卡片失败：${errorText(error)}`,
         cards: readGlobalAgentCards(),
         agents: effectiveGlobalAgents(),
-        overrides: readGlobalAgentOverrides()
+        overrides: workflowOverrides()
       }
     }
     orca.panels.post('global.changed', { reason: 'global.agentCards.set' })
@@ -2636,14 +2483,14 @@ export default function activate(orca: OrcaWorkerApi): void {
       message: '已更新 Agent 卡片',
       cards: normalized,
       agents: effectiveGlobalAgents(),
-      overrides: readGlobalAgentOverrides()
+      overrides: workflowOverrides()
     }
   })
 
   orca.panels.handle('global.agents.get', async () => {
     return {
       agents: effectiveGlobalAgents(),
-      overrides: readGlobalAgentOverrides(),
+      overrides: workflowOverrides(),
       agentCards: readGlobalAgentCards(),
       path: globalAgentsPath(),
       baseAgents: baseAgentMap()
@@ -2652,7 +2499,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('global.agents.set', async ({ role, agent, model, effort, clear }) => {
     const roleId = String(role || '').trim()
-    if (!roleId) return { ok: false, message: '缺少角色' }
+    if (!workflowRoleIds.includes(roleId)) return { ok: false, message: '请选择工作流中的角色' }
     const modelId = String(model || '').trim()
     let agentId = String(agent || '').trim()
     try {
@@ -2663,7 +2510,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         const agents = effectiveGlobalAgents()
         orca.panels.post('global.changed', { reason: 'global.agents.set', role: roleId })
         orca.panels.post('projects.changed', { reason: 'global.agents.set' })
-        return { ok: true, message: `已恢复角色默认：${roleId}`, agents, overrides: readGlobalAgentOverrides() }
+        return { ok: true, message: `已恢复角色默认：${roleId}`, agents, overrides: workflowOverrides() }
       }
       if (!agentId && modelId) {
         // Resolve the owning Agent from the catalog when only a model was sent.
@@ -2696,7 +2543,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     orca.panels.post('global.changed', { reason: 'global.agents.set', role: roleId, agent: agentId, model: modelId })
     orca.panels.post('projects.changed', { reason: 'global.agents.set' })
     const selection = modelId ? `${agentId} · ${modelId}` : agentId
-    return { ok: true, message: `已更新全局模型分工：${roleId} → ${selection}`, agents, overrides: readGlobalAgentOverrides() }
+    return { ok: true, message: `已更新全局模型分工：${roleId} → ${selection}`, agents, overrides: workflowOverrides() }
   })
 
   orca.panels.handle('global.agents.reset', async () => {

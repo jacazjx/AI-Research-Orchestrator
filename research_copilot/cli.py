@@ -13,8 +13,8 @@ from . import __version__
 from .adapters import create_adapter
 from .config import build_run_config, load_problem, parse_key_value_overrides
 from .engine import Engine, finalize_terminal_run
-from .environment import setting
 from .models import compact_json, slugify
+from .prompts import PROMPTS_DIR
 from .skill_library import manage_library
 from .store import RunStore, read_run_detail, summarize_run
 
@@ -23,7 +23,7 @@ def _research_root(args: argparse.Namespace) -> Path:
     explicit = getattr(args, "research_root", None)
     if explicit:
         return Path(explicit).resolve()
-    env = setting("RESEARCH_COPILOT_RESEARCH_ROOT")
+    env = os.environ.get("RESEARCH_COPILOT_RESEARCH_ROOT")
     if env:
         return Path(env).resolve()
     return Path.cwd() / ".research"
@@ -270,10 +270,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     info: dict[str, Any] = {
         "research_copilot_version": __version__,
-        "scientist_two_version": __version__,  # Legacy doctor JSON consumers.
         "python": sys.version.split()[0],
         "research_root": str(_research_root(args)),
-        "prompts_dir": str(Path(__file__).resolve().parent.parent / "prompts"),
+        "prompts_dir": str(PROMPTS_DIR),
     }
     orca_bin = args.orca_bin or os.environ.get("ORCA_CLI_COMMAND") or "orca"
     info["orca_bin"] = orca_bin

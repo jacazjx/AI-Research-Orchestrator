@@ -593,6 +593,19 @@
         .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
         .stat-value { font-size: 38px; }
       }
+      .role-guide { min-width: 0; overflow-wrap: anywhere; }
+      .role-guide select { width: 100%; }
+      .role-guide .role-byline { margin: 8px 0 12px; color: var(--orca-muted-foreground, #929bad); font-size: 12px; }
+      .role-guide dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 12px; margin: 0 0 14px; font-size: 12px; line-height: 1.65; }
+      .role-guide dt { font-weight: 600; color: var(--orca-muted-foreground, #929bad); }
+      .role-guide dd { margin: 0; white-space: pre-line; min-width: 0; }
+      .role-guide summary { cursor: pointer; font-weight: 600; padding: 7px 0; }
+      .role-guide pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; line-height: 1.5; margin: 0 0 8px; padding: 8px; border-left: 2px solid var(--orca-primary, #60a5fa); }
+      .role-guide code { font-size: 11px; }
+      @media (max-width: 380px) {
+        .role-guide dl { grid-template-columns: 1fr; gap: 3px; }
+        .role-guide dd { margin-bottom: 7px; }
+      }
     </style>
   </head>
   <body>
@@ -603,12 +616,13 @@
 
         var PHASES = ['limitations', 'ideas', 'baseline', 'experimentation', 'ablation', 'drafting', 'integrity', 'completed'];
         var PHASE_LABELS = {
+          conversation: '研究对话', review: '同行评审', meta_review: '综合评审',
           limitations: '局限', ideas: '想法', baseline: '基线', experimentation: '实验',
           ablation: '消融', drafting: '写作评审', integrity: '完整性审计', completed: '完成'
         };
         var STATUS_LABELS = {
           initialized: '已创建', running: '运行中', paused: '已暂停', waiting_approval: '等待审批',
-          cancelling: '正在取消', completed: '已完成', failed: '失败', cancelled: '已取消'
+          cancelling: '正在取消', completed: '已完成', failed: '失败', cancelled: '已取消', stopped: '已停止'
         };
         var CHECK_LABELS = {
           score_verification: '分数复现 (I1)',
@@ -616,18 +630,8 @@
           reference_verification: '参考文献核验 (I3)',
           method_code_alignment: '方法-代码对齐 (I4)'
         };
-        var ROLE_OPTIONS = [
-          'limitation_extractor', 'limitation_verifier', 'idea_generator', 'novelty_checker',
-          'baseline_coding', 'subset_coding', 'subset_critic', 'subset_engineering',
-          'fullset_coding', 'fullset_critic', 'fullset_engineering', 'idea_evolver', 'selector',
-          'ablation_planner', 'ablation_coding', 'ablation_critic', 'result_comparison',
-          'initial_drafter', 'peer_reviewer', 'rebuttal_planner', 'rebuttal_coding',
-          'paper_enhancer', 'meta_reviewer', 'validation_filter', 'reference_verifier',
-          'code_auditor', 'score_verifier'
-        ];
         var AGENT_OPTIONS = ['claude', 'codex', 'antigravity', 'cursor', 'copilot'];
         var ADAPTER_OPTIONS = [
-          { value: 'orca', label: 'orca（真实多代理）' },
           { value: 'demo', label: 'demo（离线脚本示例）' },
           { value: 'mock', label: 'mock（确定性测试）' }
         ];
@@ -674,7 +678,8 @@
           return AGENT_ICONS[agentName] || AGENT_ICONS.fallback;
         }
         function formatRole(role) {
-          return capitalizeWords(role);
+          var profile = (state.profiles || []).find(function (item) { return item.id === role; });
+          return profile ? profile.label : capitalizeWords(role);
         }
 
         var state = {
@@ -697,7 +702,7 @@
           tab: readStored('researchCopilot.tab', 'flow'),
           view: 'dashboard',
           problemPath: '',
-          adapter: 'orca',
+          adapter: 'demo',
           runIdInput: '',
           startAfterCreate: false,
           note: '',
@@ -745,7 +750,7 @@
         var installedAgentsLoad = null;
         var app = document.getElementById('app');
 
-        function safeGet(key) { try { var current = window.localStorage.getItem(key); return current === null && key.indexOf('researchCopilot.') === 0 ? window.localStorage.getItem(key.replace('researchCopilot.', 'scientistTwo.')) : current; } catch (e) { return null; } }
+        function safeGet(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
         function safeSet(key, value) { try { window.localStorage.setItem(key, value); } catch (e) {} }
         function readStored(key, fallback) {
           var v = safeGet(key);
@@ -1001,17 +1006,12 @@
             state.projectName = res.projectName || (nextProjectPath ? nextProjectPath.split(/[\\/]/).filter(Boolean).pop() : null);
             state.runs = Array.isArray(res.runs) ? res.runs : [];
             state.problems = Array.isArray(res.problems) ? res.problems : [];
-            state.intake = res.intake || { state: 'idle' };
-            if (state.intake.state === 'ready' && nextProjectPath && nextWorkspaceId) {
-              var advance = await orca.plugin.request('research.advance', { projectPath: nextProjectPath, workspaceId: nextWorkspaceId });
-              if (workspace !== workspaceRevision) return;
-              state.intake = advance || state.intake;
-              if (advance && advance.state === 'started' && advance.runId) {
-                pendingSelectedRunId = advance.runId;
-                pendingRefresh = true;
-              }
-            }
             state.agentCards = Array.isArray(res.agentCards) ? res.agentCards : [];
+            if (projectChanged || state.workflowUpdatedAt !== res.workflowUpdatedAt) {
+              state.workflowUpdatedAt = res.workflowUpdatedAt;
+              state.profiles = [];
+              if (state.view === 'settings') void loadRoleProfiles();
+            }
             if (projectChanged) {
               state.error = null;
               state.notice = null;
@@ -1050,7 +1050,7 @@
             state.refreshing = false;
             state.loaded = true;
             state.lastUpdated = fmtTime(new Date());
-            if (state.projectPath && !state.runs.length) {
+            if (state.projectPath) {
               setTimeout(function () { void ensureProblemModels(false); }, 0);
             }
             if ((!state.modelCatalog || state.modelCatalog.error) && !modelCatalogLoad) {
@@ -1217,6 +1217,13 @@
               state.installedAgents = res && Array.isArray(res.agents) ? res.agents : [];
               state.installedAgentsLoaded = true;
               state.installedAgentsError = null;
+              var agents = state.installedAgents;
+              if (agents.length && !agents.some(function (item) { return item.id === state.problemAgent; })) {
+                state.problemAgent = (agents.find(function (item) { return item.default; }) || agents[0]).id;
+                state.problemModel = '';
+                state.problemEffort = '';
+                void ensureProblemModels(true);
+              }
             }
           }).catch(function (e) {
             state.installedAgents = [];
@@ -1525,9 +1532,10 @@
             if (revision !== workspaceRevision) return;
             if (!res.started) state.error = res.message || '无法打开研究对话';
             else {
-              state.intake = { state: 'talking' };
               state.notice = res.message;
+              state.cardOpen['new-study'] = false;
             }
+            if (res.runId) await refreshList(res.runId, true);
           } catch (e) {
             if (revision === workspaceRevision) state.error = errText(e);
           } finally {
@@ -1538,10 +1546,11 @@
 
         function renderResearchConversation() {
           var busy = Boolean(state.busy);
-          var currentAgent = AGENT_OPTIONS.indexOf(state.problemAgent) >= 0 ? state.problemAgent : 'claude';
-          var agentOptions = AGENT_OPTIONS.map(function (agentName) {
-            return '<option value="' + esc(agentName) + '"' + (agentName === currentAgent ? ' selected' : '') + '>' + esc(capitalizeWords(agentName)) + '</option>';
-          }).join('');
+          var currentAgent = state.problemAgent;
+          var agentOptions = installedAgentList().length ? buildAgentPickerOptions(currentAgent) :
+            AGENT_OPTIONS.concat(AGENT_OPTIONS.indexOf(currentAgent) < 0 ? [currentAgent] : []).map(function (name) {
+              return '<option value="' + esc(name) + '"' + (name === currentAgent ? ' selected' : '') + '>' + esc(capitalizeWords(name)) + '</option>';
+            }).join('');
           var catalog = state.problemModels && state.problemModels.agent === currentAgent ? state.problemModels : null;
           var models = catalog && Array.isArray(catalog.models) ? catalog.models : [];
           var currentModel = '';
@@ -1588,27 +1597,93 @@
           else if (catalog && catalog.loaded && !models.length) modelHint = '该 Agent 暂未提供模型列表，将跟随 Orca 默认。';
           else if (!chosenModel) modelHint = '不指定模型与思考深度时，完全跟随 Orca 默认设置。';
           else modelHint = '模型与思考深度会通过 orca agent launch 的 --model / --effort 传入。';
-          var step = state.intake && state.intake.state || 'idle';
-          var statusText = step === 'talking' ? '在 Orca 对话中告诉 Agent 你的目标和约束。'
-            : step === 'starting' || step === 'ready' ? '正在交接研究需求…'
-            : step === 'invalid' ? '请在原对话中和 Agent 确认研究需求。'
-            : '选一个 Agent，直接告诉它你想研究什么。';
           var body = '<div class="stack">' +
-            '<div class="callout tone-accent"><div class="small">' + esc((state.intake && state.intake.message) || statusText) + '</div></div>' +
+            '<div class="small">从局限提取开始。每个角色读取共享记忆，根据证据把工作交给下一位。</div>' +
             '<div class="grid-2">' +
-              '<label class="field"><span>对话 Agent</span><select data-field="problemAgent">' + agentOptions + '</select></label>' +
+              '<label class="field"><span>局限提取 Agent</span><select data-field="problemAgent">' + agentOptions + '</select></label>' +
               '<label class="field"><span>模型</span><select data-field="problemModel"' + (modelDisabled ? ' disabled' : '') + '>' + modelOptions + '</select></label>' +
               '<label class="field"><span>思考深度</span><select data-field="problemEffort"' + (effortDisabled ? ' disabled' : '') + '>' + effortOptions + '</select></label>' +
             '</div>' +
             (modelHint ? '<span class="small muted">' + esc(modelHint) + '</span>' : '') +
             '<div class="row">' +
               '<button type="button" class="btn primary" data-action="launch-problem-agent"' +
-                (busy || step === 'ready' || step === 'starting' || step === 'invalid' ? ' disabled' : '') + '>' +
-                (state.busy === 'launch-agent' ? '正在打开对话…' : (step === 'talking' || step === 'failed') ? '重新打开研究对话' : '开始研究') + '</button>' +
+                (busy ? ' disabled' : '') + '>' +
+                (state.busy === 'launch-agent' ? '正在打开对话…' : '开始研究') + '</button>' +
+              '<button type="button" class="btn" data-action="workflow-open">编辑工作流</button>' +
             '</div>' +
-            '<span class="small muted">整理好需求后系统自动进入前期研究；开始实验前会请你确认。</span>' +
+            '<span class="small muted">在 Orca 中编辑 WORKFLOW.md，保存后对新研究生效。</span>' +
           '</div>';
-          return card('workspace-init', '开始研究', '', body);
+          if (!state.runs.length) return card('workspace-init', '开始研究', '', body);
+          if (state.cardOpen['new-study'] === undefined) state.cardOpen['new-study'] = false;
+          return card('new-study', '发起另一项研究', '入口角色与工作流', body);
+        }
+
+        async function editWorkflow() {
+          var revision = workspaceRevision;
+          try {
+            await orca.plugin.request('workflow.open', { projectPath: state.projectPath, workspaceId: state.workspaceId });
+          } catch (e) {
+            if (revision === workspaceRevision) { state.error = errText(e); render(); }
+          }
+        }
+
+        function renderStudy(d) {
+          var run = d.run, flow = d.workflow, plan = flow.plan;
+          var label = function (role) { return flow.roleLabels[role] || role; };
+          var steps = flow.tasks.map(function (task) {
+            return '<div class="event-main"><div class="event-head">' + badge(task.idea_id, 'neutral', true) +
+              '<span class="event-name">' + esc(label(task.role)) + '</span></div>' +
+              '<div class="small">' + esc(plan.steps[task.id]) + '</div></div>';
+          }).join('');
+          var planned = '<div class="stack">' +
+            (plan.goal ? '<div class="small">' + esc(plan.goal) + '</div>' : '') +
+            (steps || '<div class="small muted">没有待执行的计划。</div>') + '</div>';
+
+          var status = run.status === 'waiting_approval' ? '等你回复' : STATUS_LABELS[run.status] || run.status;
+          var names = { ready: '待认领', active: '已认领', waiting: '等你回复' };
+          var live = '<div class="stack"><div class="row">' + badge(status, statusTone(run.status)) +
+            (flow.tasks.length ? badge(PHASE_LABELS[run.phase] || run.phase, 'accent') : '') + '</div>';
+          if (flow.blocker) live += '<div class="small">' + esc(flow.blocker) + '</div>';
+          flow.tasks.forEach(function (task) {
+            live += callout(task.state === 'waiting' ? 'warning' : 'accent',
+              label(task.role) + ' · ' + names[task.state],
+              '<div class="event-msg">' + esc(task.id + ' · ' + task.idea_id) + '</div>' +
+              (task.question ? '<div class="small">' + esc(task.question) + '</div>' : '') +
+              (task.evidence ? '<div class="event-msg">输入依据 · ' + esc(task.evidence) + '</div>' : '') +
+              (task.owner ? '<code class="path">' + esc(task.owner) + '</code>' :
+                (run.status === 'paused' ? '' : '<code class="path">node state.mjs prompt ' + esc(task.id) + '</code>')));
+          });
+          Object.keys(flow.outputs).forEach(function (id) {
+            live += callout('success', '已交付 · ' + id, '<code class="path">' + esc(flow.outputs[id]) + '</code>');
+          });
+          if (flow.roleSessions) {
+            var windows = Object.keys(flow.roleSessions).filter(function (id) { return flow.roleSessions[id].length; });
+            var contacts = windows.map(function (id) {
+              return flow.roleSessions[id].map(function (slot) {
+                return '<div class="event-main"><div class="event-name">' + esc(label(id)) + ' · ' + esc(slot.idea_id) +
+                  (slot.task_id ? ' · ' + esc(slot.task_id) : '') + '</div>' +
+                  (slot.session_id ? '<code class="path">' + esc('orca_session_id:' + slot.session_id) + '</code>' : '') +
+                  (slot.terminal_handle ? '<code class="path">' + esc(slot.terminal_handle) + '</code>' : '') + '</div>';
+              }).join('');
+            }).join('');
+            live += '<div class="event-main"><div class="event-name">角色会话 · ' + windows.length + ' 个角色已登记</div>' +
+              '<div class="event-msg">发送前请确认窗口仍可用。</div>' + contacts + '</div>';
+          }
+          live += '<code class="path">' + esc(flow.directory) + '</code></div>';
+
+          var lessons = flow.lessons.slice().reverse().map(function (item) {
+            return '<div class="event-main"><div class="event-head">' +
+              (item.kind === 'experience' ? badge('经验', 'success') : badge('教训', 'warning')) +
+              '<span class="event-name">' + esc(label(item.role)) + ' · ' + esc(item.idea_id) + '</span>' +
+              '<time class="event-time">' + esc(fmtTaskTime(item.ts)) + '</time></div>' +
+              '<div class="small">' + esc(item.takeaway) + '</div>' +
+              '<div class="event-msg">' + esc(item.observation) + '</div>' +
+              '<div class="event-msg">依据 · ' + esc(item.evidence) + '</div></div>';
+          }).join('');
+          return card('study-plan', '当前计划', plan.title, planned) +
+            card('study-status', '当前状态', flow.rev == null ? '旧版记录' : '第 ' + flow.rev + ' 版', live) +
+            card('study-lessons', '经验与教训', lessons ? '最近 30 条，按时间倒序' : '',
+              '<div class="stack">' + (lessons || '<div class="small muted">暂无经验或教训。</div>') + '</div>');
         }
 
         function renderPanelSettingsCard() {
@@ -1640,7 +1715,7 @@
             '<label class="checkbox-row"><input type="checkbox" data-field="startAfterCreate"' + (state.startAfterCreate ? ' checked' : '') + ' /> 创建后在 Orca 终端启动运行</label>' +
             '<div class="row"><button type="button" class="btn primary" data-action="create"' + (disabled ? ' disabled' : '') + '>' +
             (state.busy === 'create-run' ? '正在创建…' : '开始研究运行') + '</button>' +
-            '<span class="small muted">使用 orca 适配器时，每个角色任务会启动选定的 Orca 代理；编码任务自动使用隔离 worktree。</span></div>' +
+            '<span class="small muted">仅供本地演示或测试，使用旧版 Python 引擎。</span></div>' +
             '</div>';
           return card('start-run', '开始研究运行', '在当前项目中基于问题包创建新的研究运行。', body);
         }
@@ -1847,8 +1922,7 @@
 
         function buildReassignZones(baseAgents, cards) {
           var agents = baseAgents || {};
-          var roleOrder = ROLE_OPTIONS.slice();
-          Object.keys(agents).forEach(function (role) { if (roleOrder.indexOf(role) < 0) roleOrder.push(role); });
+          var roleOrder = Object.keys(agents);
           var assignments = {};
           roleOrder.forEach(function (role) {
             var entry = agents[role] || {};
@@ -1982,7 +2056,8 @@
           if (state.installedAgentsError) hintParts.push('Agent 列表读取失败：' + state.installedAgentsError);
           if (state.modelCatalog && state.modelCatalog.error) hintParts.push('模型列表读取失败：' + state.modelCatalog.error);
           hintParts.push('单击角色可选中，Ctrl/⌘ 点击增选，Shift 点击按顺序范围选择，也可在卡片空白处按住鼠标拖动框选；拖动任意已选角色到其他 Agent 卡片即可批量改派。同一 Agent 可重复添加多张卡片，点击卡片左上角设置按钮可设置该卡片使用的模型与思考深度。项目内改派优先于全局设置，松手后自动保存并作用于后续任务。');
-          return card('settings-reassign', '跨代理分工与改派', '按 Agent 卡片展示角色；支持单击、Ctrl/⌘ 增选、Shift 范围选择、鼠标框选与批量拖动改派。项目内分工优先级高于 Dashboard 的全局分工；只影响尚未派发的后续任务，已派发的 Orca 代理不会被中断。',
+          if (state.cardOpen['legacy-reassign'] === undefined) state.cardOpen['legacy-reassign'] = false;
+          return card('legacy-reassign', '旧版 Python 运行改派', '按 Agent 卡片展示角色；支持单击、Ctrl/⌘ 增选、Shift 范围选择、鼠标框选与批量拖动改派。项目内分工优先级高于 Dashboard 的全局分工；只影响尚未派发的后续任务，已派发的 Orca 代理不会被中断。',
             '<div class="stack">' +
             '<div class="row-between">' +
               '<div class="reassign-hint">选择角色后拖到其他 Agent 卡片即可改派。</div>' +
@@ -1996,6 +2071,62 @@
             '<div class="agent-zones" role="listbox" aria-multiselectable="true">' + zonesHtml + '</div>' +
             '<div class="reassign-hint">' + esc(hintParts.join('；')) + '</div>' +
             '</div>' + renderAddAgentModal() + renderCardSettingsModal(cards));
+        }
+
+        var profileRequest = 0;
+        async function loadRoleProfiles() {
+          var request = ++profileRequest;
+          var revision = workspaceRevision;
+          var scope = state.projectPath && state.workspaceId
+            ? { projectPath: state.projectPath, workspaceId: state.workspaceId } : {};
+          state.profileError = '';
+          try {
+            var profiles = await orca.plugin.request('roles.list', scope);
+            if (request !== profileRequest || revision !== workspaceRevision) return;
+            state.profiles = profiles;
+          } catch (err) {
+            if (request !== profileRequest || revision !== workspaceRevision) return;
+            state.profileError = errText(err);
+          }
+          if (state.view === 'settings') render();
+        }
+
+        function renderRoleGuide() {
+          var profiles = state.profiles || [];
+          if (state.profileError || !profiles.length) {
+            return card('role-guide', '角色说明', '', '<div class="small muted">' + esc(state.profileError || '正在读取角色说明…') + '</div>');
+          }
+          var active = profiles.find(function (p) { return p.id === state.profileId; }) || profiles[0];
+          var groups = {};
+          var labels = {};
+          profiles.forEach(function (p) {
+            labels[p.id] = p.label;
+            if (!groups[p.group]) groups[p.group] = [];
+            groups[p.group].push(p);
+          });
+          var options = Object.keys(groups).map(function (group) {
+            return '<optgroup label="' + esc(group) + '">' + groups[group].map(function (p) {
+              return '<option value="' + esc(p.id) + '"' + (active.id === p.id ? ' selected' : '') + '>' +
+                esc(p.group + ' · ' + p.label) + '</option>';
+            }).join('') + '</optgroup>';
+          }).join('');
+          var fields = active.sections.map(function (section) {
+            var body;
+            if (section.title === '结果格式') {
+              body = section.body.split(/```json\n([\s\S]*?)\n```/).map(function (part, i) {
+                if (i !== 1) return esc(part.trim());
+                return '<details><summary>查看 result.json 格式</summary><pre>' + esc(part) + '</pre></details>';
+              }).join('');
+            } else {
+              var formatted = section.body.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, function (id) { return labels[id] || id; });
+              body = esc(formatted).replace(/`([^`\n]+)`/g, '<code>$1</code>');
+            }
+            return '<dt>' + esc(section.title) + '</dt><dd>' + body + '</dd>';
+          }).join('');
+          return card('role-guide', '角色说明 · ' + profiles.length + ' 个角色', '按当前项目工作流生成，已启动的研究沿用各自的工作流。',
+            '<div class="role-guide"><select data-field="profileId" aria-label="查看角色说明">' + options + '</select>' +
+            '<div class="role-byline">' + esc(active.english) + '</div><dl>' + fields + '</dl>' +
+            '<code class="path">' + esc(active.prompt) + '</code></div>');
         }
 
         function render() {
@@ -2041,16 +2172,13 @@
 
           if (state.view === 'settings') {
             html.push('<div class="settings-head"><span class="settings-title">设置</span></div>');
-            html.push(renderPanelSettingsCard());
-            if (d) {
-              html.push(renderReassignCard(d.run || {}));
-            } else {
-              var reassignHint = !state.projectPath
-                ? '未检测到 Orca 工作区，请先在 Orca 中打开一个项目。'
-                : '返回主页面开始研究，运行创建后即可调整角色分工。';
-              html.push('<div class="card" style="margin-bottom:10px">' + emptyBlock('没有可设置的角色分工', reassignHint) + '</div>');
+            html.push(renderRoleGuide());
+            if (state.projectPath) {
+              html.push(card('study-settings', '研究工作流', '在 Dashboard 设置角色分工。修改后的工作流对新研究生效。', '<button class="btn" data-action="workflow-open">编辑工作流</button>'));
             }
-            html.push('<div class="card"><div class="card-body" style="padding:10px 12px"><div class="small muted">项目内分工优先于 Dashboard 的全局分工。插件级设置（Python 命令、CLI 模块名）可在 Orca「设置 → 插件 → ResearchCopilot」中修改。</div></div></div>');
+            html.push(renderPanelSettingsCard());
+            if (d && !d.workflow) html.push(renderReassignCard(d.run || {}));
+            html.push('<div class="card"><div class="card-body" style="padding:10px 12px"><div class="small muted">旧运行及离线示例的 Python 设置位于 Orca「设置 → 插件 → ResearchCopilot」。</div></div></div>');
             app.innerHTML = html.join('');
             window.scrollTo(0, scrollY);
             return;
@@ -2059,9 +2187,9 @@
           if (!state.projectPath) {
             html.push('<div class="card" style="margin-bottom:10px">' +
               emptyBlock('未检测到 Orca 工作区', '请先在 Orca 中打开一个项目。') + '</div>');
-          } else if (!hasRuns) {
+          } else {
             html.push(renderResearchConversation());
-            if (hasProblems) html.push('<details class="card"><summary class="small">高级：从已有研究配置启动</summary>' + renderStartRunCard() + '</details>');
+            if (!hasRuns && hasProblems) html.push('<details class="card"><summary class="small">离线演示与测试</summary>' + renderStartRunCard() + '</details>');
           }
           if (state.showSubmission) html.push(renderSubmissionTrackerCard());
 
@@ -2078,7 +2206,9 @@
             html.push('<div class="loading" role="status">正在加载运行详情…</div>');
           }
 
-          if (d) {
+          if (d && d.workflow) {
+            html.push(renderStudy(d));
+          } else if (d) {
             var run = d.run || {};
             var summary = d.summary || {};
             var progress = d.progress || {};
@@ -2338,6 +2468,7 @@
           var roleChipEl = target.closest('.role-chip[data-role-drag]');
           if (roleChipEl) {
             if (ignoreNextRoleClick) { ignoreNextRoleClick = false; return; }
+            state.profileId = roleChipEl.getAttribute('data-role-drag');
             handleRoleChipClick(roleChipEl, event);
             return;
           }
@@ -2371,7 +2502,7 @@
           var actionBtn = target.closest('[data-action]');
           if (!actionBtn || actionBtn.disabled) return;
           var action = actionBtn.getAttribute('data-action');
-          if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; if (state.view === 'settings') { void ensureModelCatalog(false); void ensureInstalledAgents(false); } render(); window.scrollTo(0, 0); return; }
+          if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; if (state.view === 'settings') { void loadRoleProfiles(); void ensureModelCatalog(false); void ensureInstalledAgents(false); } render(); window.scrollTo(0, 0); return; }
           if (action === 'refresh') { void refreshList(undefined, false); return; }
           if (['pause', 'resume', 'cancel', 'approve', 'reject'].indexOf(action) !== -1) {
             if (actionBtn.getAttribute('data-run-id') !== state.selectedRunId ||
@@ -2410,6 +2541,7 @@
           if (action === 'card-settings-cancel') { state.cardSettingsId = null; state.cardSettingsModel = ''; state.cardSettingsEffort = ''; render(); return; }
           if (action === 'engine') { void startEngine(); return; }
           if (action === 'create') { void startRun(); return; }
+          if (action === 'workflow-open') { void editWorkflow(); return; }
           if (action === 'launch-problem-agent') { void launchProblemAgent(); return; }
           if (action === 'sub-reject') { void saveSubmission({ stage: 'rejected' }, '已标记为被拒'); return; }
           if (action === 'sub-restart') { void saveSubmission({ stage: 'preparing' }, '已重新开始投稿流程'); return; }
@@ -2429,6 +2561,11 @@
             return;
           }
           var field = target.getAttribute('data-field');
+          if (field === 'profileId') {
+            state.profileId = target.value;
+            render();
+            return;
+          }
           if (field === 'newAgentChoice') {
             state.newAgentChoice = target.value || '';
             return;

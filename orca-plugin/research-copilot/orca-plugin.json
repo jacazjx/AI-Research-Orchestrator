@@ -2,8 +2,8 @@
   "manifestVersion": 2,
   "id": "research-copilot",
   "name": "ResearchCopilot",
-  "version": "0.2.0",
-  "description": "ResearchCopilot: project research console for ResearchCopilot runs plus a global Dashboard listing every Orca project, project tags, research-project creation, new-run creation, and global cross-agent settings.",
+  "version": "0.3.0",
+  "description": "Research agents share workspace memory and hand off tasks in Orca. View open branches, evidence and results in the project panel and Dashboard.",
   "engines": {
     "orca": ">=1.4.248"
   },

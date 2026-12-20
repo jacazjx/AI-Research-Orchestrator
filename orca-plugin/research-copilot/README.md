@@ -3,9 +3,45 @@
 ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca worker（`src/worker.ts`）：
 
 - **ResearchCopilot（项目科研工作台）**：右侧栏项目面板，展示并控制当前 Orca 项目中的研究运行。标题“科研工作台”右侧显示与 Orca 项目同名的项目名，下面以小字显示项目全局绝对地址。研究记录保存在项目 `.research/runs/<run_id>/`，面板只读取/操作同一份记录，关闭后重新打开不会丢失状态。
-- **Dashboard（全局科研工作台）**：从 Orca 右侧栏打开，显示跨项目的只读统计、列表和全局设置。
+- **Dashboard（全局科研工作台）**：应用本地补丁后，从 Orca 左侧导航栏打开全屏页面，显示跨项目的统计、列表和全局设置。
 
-## 项目面板功能
+## 0.3.0 在 Orca 中开展研究
+
+1. 点击「编辑工作流」查看或修改项目中的 `.research_copilot/WORKFLOW.md`。[默认工作流](WORKFLOW.md)定义交接路径，[共享记忆规范](STATE.md)定义如何认领任务、记录证据和处理分支。项目已有自定义工作流时保留原文件。协作图须按默认模板一行写一条箭头。
+2. 选择负责局限提取的 Agent，点击「开始研究」。插件只打开第一个角色。它和你确认目标、预算与交付物，记录到共享记忆后交接给新颖性检查。
+3. 16 个角色在同一工作区按需接力。当前角色根据证据选择下一步，先提交交接，再通过 Orca 原生会话通知接手者。接手者自己认领、执行和更新状态。局限提取会话可以退出。
+4. 面板列出各分支的任务、认领会话、待答问题和交付物。待认领任务可以按原编号补发。页面刷新只读取状态，暂停或取消时还需由执行者停止在途计算。
+
+| 模块 | 角色 | 数量 |
+| --- | --- | --- |
+| 构思 | [提取局限](../../prompts/roles/limitation_extractor.md)、[新颖性检查](../../prompts/roles/novelty_checker.md)、[想法演化](../../prompts/roles/idea_evolver.md) | 3 |
+| 评估 | [子集编码](../../prompts/roles/subset_coding.md)、[子集评议](../../prompts/roles/subset_critic.md)、[全集编码](../../prompts/roles/fullset_coding.md)、[全集评议](../../prompts/roles/fullset_critic.md) | 4 |
+| 分析 | [消融规划](../../prompts/roles/ablation_planner.md)、[消融编码](../../prompts/roles/ablation_coding.md)、[消融评议与改进](../../prompts/roles/ablation_critic.md) | 3 |
+| 写作 | [论文初稿](../../prompts/roles/initial_drafter.md)、[修订论文](../../prompts/roles/paper_enhancer.md) | 2 |
+| 同行评审 | [同行评审](../../prompts/roles/peer_reviewer.md)、[逐条回应](../../prompts/roles/rebuttal_planner.md) | 2 |
+| 元评审 | [元评审](../../prompts/roles/meta_reviewer.md)、[元评审后改进](../../prompts/roles/meta_idea_refiner.md) | 2 |
+
+全局设置中的角色分工支持单击查看角色说明，拖动仍可改派。项目设置可按模块查阅同一套 16 个角色。旧版运行的改派单独折叠。
+
+开发版读取仓库 `prompts/common.md` 与 `prompts/roles/*.md`。每次修改后在仓库根目录运行 `python scripts/gen_prompts.py` 更新独立安装使用的 `role-prompts.json`。新研究保存提示词副本，角色交接按本次研究的版本执行。旧版 Python 引擎只读取 `research_copilot/legacy_prompts/`。
+
+每次任务的交付入口为 `artifacts/<task_id>/result.json`。在设置页选择角色，展开「查看 result.json 格式」可看到具体字段与类型。角色说明同时列出附件路径、内容格式及可以咨询的角色。正式交接仍按工作流中的箭头进行。
+
+角色的沟通对象由 WORKFLOW.md 自动生成。箭头两端可以互相咨询，正式交接只能沿箭头方向进行。非相邻角色通过共享材料了解结果。Dashboard 展示默认工作流，项目设置展示该项目的工作流。每次新建研究时保存一份副本，后续修改不会改变已启动的研究。
+
+在研究目录运行 `node state.mjs contacts subset_critic` 可查看子集评议者的联系人、方向和已登记的 Orca 窗口。角色认领时更新 `state.json` 的 `role_sessions`，并行候选分别登记。空列表表示尚未登记窗口。角色文件中的 `{{workflow.contacts}}` 和 `{{workflow.handoffs}}` 由插件在展示和创建研究时展开，无需手动维护名单。
+
+每项研究使用独立的 `.research/runs/agent-<id>/memory/`。在本次研究目录中使用 Node.js 18 或更新版本读取记忆。
+
+| 文件 | 用途 | 查看命令 |
+| --- | --- | --- |
+| `plan.json` | 当前目标、约束和仍需执行的任务。作废内容直接移除 | `node state.mjs plan` |
+| `state.json` | 当前状态、认领会话、未解决问题和有效成果位置 | `node state.mjs show` |
+| `lessons.jsonl` | 经验与教训。只有角色主动提交 learn 时追加 | `node state.mjs lessons` |
+
+计划和状态都不保留历史版本。旧格式研究继续按原文件读取，不改写其记录。
+
+## 旧版 Python 运行与通用面板功能
 
 - 卡片式布局、清晰边框；统计卡片（局限/想法/实验轮次/评审与审计、证据指标、审计检查）不折叠且内容居中、状态标吸底居中；其余内容卡片点击标题折叠/展开，折叠状态保存在 `localStorage`。
 - 文字与数字全部为原生文本渲染（清晰锐利）；主数字 44px 粗体（证据指标 29px），颜色与状态徽章一致并跟随 Orca 亮/暗主题。
@@ -13,8 +49,6 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 - 查看运行列表、阶段进度、活动任务、最近事件、任务记录、最优想法、候选 vs 基线指标、消融结果、稿件/代码/报告路径、CoE 四项审计结果。
 - 控制：人工 gate 审批/拒绝、暂停/继续、取消、“在终端推进”、意外终止后顶部状态卡片的“继续”按钮（保留进度并重新拉起流程）、运行中脉冲进度条、设置页按 Agent 卡片选择/拖动 Role 改派（支持单击、Ctrl/⌘ 增选、Shift 范围选择、空白处鼠标框选与批量拖动；顶部“添加 Agent”按钮通过浮动窗口选择 Agent 并允许重复添加；卡片左上角设置按钮打开浮动窗口，可为该卡片选择模型并通过进度条选择思考深度；项目内改派优先级高于 Dashboard 全局设置；只影响之后派发的任务）。
 - 顶部设置按钮为切换开关：点击进入设置页，再点一次返回主面板（无单独返回按钮）。
-- **从对话开始研究**：在没有运行的项目里选择访谈 Agent、模型（可选）和思考深度，然后点“开始研究”。Orca 按所选 Agent 的 Chat | CLI 偏好打开对话；Agent 读取项目中的 `.research_copilot/INTAKE.md`，问清目标、已有材料和约束。使用者不需要创建、填写或选择问题包。
-- **后台交接**：仅在 Agent 记录已确认、属于本次对话的目标后，插件检查后会创建并启动一次运行。插件后台仍在活动且项目保持聚焦时，不需要回侧边栏再点一次；若切换项目或重启 Orca，回原项目打开侧边栏会继续检查。运行保留独立审批：生成想法后先确认实验，最终审计后再确认定稿。旧的已准备研究配置仍可通过高级入口使用；不会覆盖。
 - **投稿进度跟踪（项目内设置）**：跟踪本项目的**投稿全生命周期**（与研究运行进度无关）：准备中 → 初稿完成 → 已投稿 → 审稿中 → 修回 → 已录用 → 已发表，可标记“被拒”并重新开始或清除记录；点击阶段节点即保存，另可填写投稿目标（期刊/会议）、稿件标题与备注。记录（含阶段历史）保存在插件存储中，Dashboard 只读取并展示汇总统计。是否在侧边栏主页面显示该卡片由设置页的“面板显示”开关决定（默认显示，设置保存在 `localStorage`）。
 
 ## Dashboard 功能
@@ -64,7 +98,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 再显式登记。当前只快照 UTF-8 Markdown，不导入或运行脚本、不自动联网更新，
 技能也不会增加宿主权限或改变研究问题与角色输出契约。
 
-新运行把当次目录中的已登记技能和内容指纹冻结到自己的 `.research/runs/<run_id>/skills/`。
+新研究把启用的技能清单与 Markdown 正文保存到 `.research/runs/<run_id>/skills/`，包括用户的自定义修改。
 修改插件目录只影响之后新建的运行，旧运行不会回读新版；已有且没有技能快照的运行也不会被自动补装。
 有必要时 CLI 可明确设置 `RESEARCH_COPILOT_SKILL_POOL` 指向已审查的兼容内置目录，
 用 `RESEARCH_COPILOT_SKILL_LIBRARY` 指定本机用户技能库文件。
@@ -74,7 +108,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 - `workspace:read`：读取项目/工作区、定位当前项目、订阅工作区变化
 - `workspace:write`：在 Orca 中打开项目工作区（`workspace.open`）
 - `terminal:send`：在 Orca 终端启动 `python -m research_copilot run`
-- `agent:launch`：按 Orca 用户的 Chat | CLI 设置打开新对话（聊天窗口或终端），支持选择 Agent、模型与思考深度（`--model` / `--effort`），并自动发送填写问题包的引导提示词
+- `agent:launch`：按 Orca 用户的 Chat | CLI 设置打开新对话（聊天窗口或终端），支持选择 Agent、模型与思考深度（`--model` / `--effort`），并发送工作流和协作说明
 - `settings:own`：配置 Python 命令与 CLI 模块名（默认 `python` / `research_copilot`）
 - `storage:own`：保存项目标签等插件数据
 - `notifications:show`
@@ -94,7 +128,7 @@ orca plugin shot local.research-copilot --panel dashboard --out dashboard.png --
 ```
 
 - `orca plugin test` 运行 `src/worker.test.ts`（读取 `.research` 与问题包、读取 Orca 项目名、通过 Python CLI 执行 pause/resume/reassign、向任意项目创建运行、启动终端、项目列表/标签/投稿进度、排序与分组内置顶、自定义分组与组成员校验、项目归档、创建空问题包模板与就绪检测、启动 Agent 填写问题包、工作区初始化、复制示例问题包、项目文件夹选择器接口、打开项目工作区、全局分工与项目优先级、页面个性化设置的校验/持久化/重置）。
-- worker 通过 `python -m research_copilot` 调用控制/创建命令；在仓库内开发时会自动把仓库根目录加入 `PYTHONPATH`。若作为独立插件安装到其他项目，请在项目里安装 `research-copilot` 包（`pip install -e <repo>`），或在插件设置里把 `pythonCommand` / `cliModule` 指向可用的环境。通过 Dashboard 新建的科研项目会自带 `research_copilot/` 与 `prompts/`。
+- 普通项目只创建工作流文件。只有导入离线示例时才附带 Python 引擎和 prompts 目录。旧运行控制及技能管理仍使用 Python。
 
 ## 加载到 Orca
 
@@ -106,13 +140,9 @@ orca plugin dev watch ./orca-plugin/research-copilot
 orca plugin install ./orca-plugin/research-copilot --approve
 ```
 
-安装后从 Orca 右侧栏打开 **ResearchCopilot** 或 **Dashboard**。
+Orca 默认将两个面板放在右侧。要把 **Dashboard** 移到左侧，在仓库根目录运行 `python scripts/orca_dashboard_left_patch.py apply`，然后重启 Orca。**ResearchCopilot** 项目面板保留在右侧。脚本会修改本机 Orca 安装文件，原版备份在 `~/.researchcopilot/orca-patch/`。将 `apply` 换成 `revert` 并重启可恢复原版。
 
 
-## 从旧名称升级
+## 命令行配置
 
-- Orca 把 `local.research-copilot` 当成新的插件 ID。重新加载或安装此目录，并在需要时批准权限。先确认新插件可用，再在 Orca 中停用旧插件；不要为了改名删除旧目录或研究记录。
-- 项目的 `.research/` 运行、技能快照、以及 `~/.researchcopilot/` 下的技能库、全局分工与外观文件不改路径。旧插件 ID 隔离的设置（例如自定义 CLI、项目标签、分组、排序与投稿条目）不会自动转移；按需在新插件里重设。
-- 安装新版 Python 包后，用 `research-copilot` 或 `python -m research_copilot`。旧命令和旧的 `python -m scientist_two` 仍可调用新版 CLI。环境变量优先使用 `RESEARCH_COPILOT_*`；旧的 `SCIENTIST_TWO_*` 是回退。已有项目如果只含旧版引擎，在该项目使用的 Python 环境安装新版即可，不必删掉旧副本。
-- 新交接清单是 `.research-copilot-handoff.json`。没有新清单时仍读旧清单；两个都存在时以新清单为准。不要手工改旧运行已冻结的技能或历史记录。
-- 旧左侧 Dashboard 入口不随插件 ID 迁移。新版支持的是右侧栏面板。
+使用 `research-copilot` 或 `python -m research_copilot` 运行 Python CLI。环境变量统一使用 `RESEARCH_COPILOT_*`，工作区文件交接使用 `.research-copilot-handoff.json`。

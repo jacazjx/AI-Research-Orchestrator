@@ -1,7 +1,6 @@
-"""ScientistTwo-style autonomous research system, adapted to the Orca platform.
+"""ResearchCopilot research engine for Orca.
 
-The package implements the closed research loop from *ScientistTwo: Pioneering the
-Human Knowledge Frontier with Autonomous AI* (arXiv:2609.19644):
+The Python engine implements the research loop described in arXiv:2609.19644.
 
     limitations -> seed ideas -> subset/full experiments -> idea evolution
     -> ablation studies -> peer-review/rebuttal drafting -> meta-review

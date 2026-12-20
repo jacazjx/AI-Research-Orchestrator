@@ -563,7 +563,7 @@
       .personalization-row:first-child { padding-top: 0; }
       .personalization-row:last-of-type { border-bottom: none; padding-bottom: 0; }
       .personalization-row .pr-title { font-size: 12px; font-weight: 600; color: var(--orca-foreground, #e5e7eb); }
-      .settings-grid-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 12px; align-items: start; }
+      .settings-grid-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 12px; align-items: start; }
       @media (max-width: 720px) {
         .page-heading h1 { font-size: 19px; }
         .project-list.grid { grid-template-columns: 1fr; }
@@ -666,6 +666,19 @@
       .rc-skill-wide { grid-column: 1 / -1; }
       .rc-skill-form textarea { width: 100%; min-height: 130px; padding: 8px; resize: vertical; box-sizing: border-box; color: inherit; background: var(--orca-background, #1a1a1a); border: 1px solid var(--orca-border, #444); border-radius: 7px; font: inherit; }
       @media (max-width: 680px) { .rc-skill-row { grid-template-columns: minmax(0, 1fr); } }
+      .role-guide { min-width: 0; overflow-wrap: anywhere; }
+      .role-guide select { width: 100%; }
+      .role-guide .role-byline { margin: 8px 0 12px; color: var(--orca-muted-foreground, #929bad); font-size: 12px; }
+      .role-guide dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 12px; margin: 0 0 14px; font-size: 12px; line-height: 1.65; }
+      .role-guide dt { font-weight: 600; color: var(--orca-muted-foreground, #929bad); }
+      .role-guide dd { margin: 0; white-space: pre-line; min-width: 0; }
+      .role-guide summary { cursor: pointer; font-weight: 600; padding: 7px 0; }
+      .role-guide pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; line-height: 1.5; margin: 0 0 8px; padding: 8px; border-left: 2px solid var(--orca-primary, #60a5fa); }
+      .role-guide code { font-size: 11px; }
+      @media (max-width: 380px) {
+        .role-guide dl { grid-template-columns: 1fr; gap: 3px; }
+        .role-guide dd { margin-bottom: 7px; }
+      }
     </style>
   </head>
   <body>
@@ -674,27 +687,21 @@
       (function () {
         'use strict';
 
-        var ROLE_OPTIONS = [
-          'limitation_extractor', 'limitation_verifier', 'idea_generator', 'novelty_checker',
-          'baseline_coding', 'subset_coding', 'subset_critic', 'subset_engineering',
-          'fullset_coding', 'fullset_critic', 'fullset_engineering', 'idea_evolver', 'selector',
-          'ablation_planner', 'ablation_coding', 'ablation_critic', 'result_comparison',
-          'initial_drafter', 'peer_reviewer', 'rebuttal_planner', 'rebuttal_coding',
-          'paper_enhancer', 'meta_reviewer', 'validation_filter', 'reference_verifier',
-          'code_auditor', 'score_verifier'
-        ];
         var AGENT_OPTIONS = ['claude', 'codex', 'antigravity', 'cursor', 'copilot'];
         var STATUS_LABELS = {
           initialized: '已创建', running: '运行中', paused: '已暂停', waiting_approval: '等待审批',
-          cancelling: '正在取消', completed: '已完成', failed: '失败', cancelled: '已取消'
+          cancelling: '正在取消', completed: '已完成', failed: '失败', cancelled: '已取消', stopped: '已停止'
         };
         var RESEARCH_PHASES = [
+          { id: 'conversation', label: '研究对话', color: '#64748b' },
           { id: 'limitations', label: '局限', color: '#94a3b8' },
           { id: 'ideas', label: '想法', color: '#60a5fa' },
           { id: 'baseline', label: '基线', color: '#818cf8' },
           { id: 'experimentation', label: '实验', color: '#38bdf8' },
           { id: 'ablation', label: '消融', color: '#a78bfa' },
-          { id: 'drafting', label: '写作评审', color: '#fbbf24' },
+          { id: 'drafting', label: '写作', color: '#fbbf24' },
+          { id: 'review', label: '同行评审', color: '#f472b6' },
+          { id: 'meta_review', label: '综合评审', color: '#2dd4bf' },
           { id: 'integrity', label: '完整性审计', color: '#fb923c' },
           { id: 'completed', label: '完成', color: '#4ade80' }
         ];
@@ -765,7 +772,8 @@
           return AGENT_ICONS[agentName] || AGENT_ICONS.fallback;
         }
         function formatRole(role) {
-          return capitalizeWords(role);
+          var entry = state.globalAgents && state.globalAgents[role];
+          return (entry && entry.label) || capitalizeWords(role);
         }
 
         var state = {
@@ -1620,6 +1628,7 @@
           render();
           try {
             var roleUpdates = cleanRoles.map(function (role) {
+              if (agentName === '__auto__') return { role: role, clear: true };
               var row = { role: role, agent: agentName, model: model || '' };
               if (model && effort) row.effort = effort;
               return row;
@@ -1633,7 +1642,7 @@
               if (res.agents) state.globalAgents = res.agents;
               if (res.overrides) state.globalOverrides = res.overrides;
               var effortLabel = model && effort ? catalogEffortLabel(agentName, model, effort) : '';
-              var targetLabel = model
+              var targetLabel = agentName === '__auto__' ? '按需选择' : model
                 ? catalogModelLabel(agentName, model) + (effortLabel ? ' · ' + effortLabel : '') + '（' + capitalizeWords(agentName) + '）'
                 : capitalizeWords(agentName);
               state.notice = cleanRoles.length === 1
@@ -2071,12 +2080,11 @@
 
         function buildReassignZones(baseAgents, cards) {
           var agents = baseAgents || {};
-          var roleOrder = ROLE_OPTIONS.slice();
-          Object.keys(agents).forEach(function (role) { if (roleOrder.indexOf(role) < 0) roleOrder.push(role); });
+          var roleOrder = Object.keys(agents);
           var assignments = {};
           roleOrder.forEach(function (role) {
-            var entry = agents[role] || {};
-            assignments[role] = { agent: entry.agent || 'antigravity', model: entry.model || '', effort: entry.effort || '' };
+            var entry = state.globalOverrides[role] || {};
+            assignments[role] = { agent: entry.agent || '__auto__', model: entry.model || '', effort: entry.effort || '' };
           });
           var zones = [];
           var byKey = {};
@@ -2087,6 +2095,7 @@
             zones.push(zone); byKey[key] = zone;
             return zone;
           }
+          addZone({ agent: '__auto__' });
           (Array.isArray(cards) ? cards : []).forEach(function (card) { if (card && card.agent) addZone(card); });
           roleOrder.forEach(function (role) {
             var a = assignments[role];
@@ -2102,11 +2111,13 @@
 
         function renderReassignZones(zones) {
           return zones.map(function (zone) {
-            var modelLabel = zone.model
+            var automatic = zone.agent === '__auto__';
+            var zoneName = automatic ? '按需选择' : capitalizeWords(zone.agent);
+            var modelLabel = automatic ? '交接时选用可用 Agent' : zone.model
               ? (catalogModelLabel(zone.agent, zone.model) + (zone.effort ? ' · ' + catalogEffortLabel(zone.agent, zone.model, zone.effort) : ''))
               : '默认模型';
             var chips = zone.roles.map(function (role) {
-              var currentLabel = capitalizeWords(zone.agent) + ' · ' + modelLabel;
+              var currentLabel = zoneName + ' · ' + modelLabel;
               var selected = Boolean(state.selectedRoles && state.selectedRoles[role]);
               return '<div class="role-chip' + (selected ? ' selected' : '') + '" draggable="true" role="option" aria-selected="' + (selected ? 'true' : 'false') + '" data-role-drag="' + esc(role) + '" data-current-zone="' + esc(zone.key) + '" title="单击选择，Ctrl/⌘ 增选，Shift 范围选择；拖动到其他 Agent 卡片即可批量修改全局默认（当前：' + esc(currentLabel) + '）">' + esc(formatRole(role)) + '</div>';
             }).join('');
@@ -2115,7 +2126,8 @@
               : '';
             return '<div class="agent-zone" data-drop-zone="' + esc(zone.key) + '" data-drop-kind="card" data-drop-agent="' + esc(zone.agent) + '" data-drop-model="' + esc(zone.model || '') + '" data-drop-effort="' + esc(zone.effort || '') + '">' +
               gear +
-              '<div class="agent-zone-head"><span class="agent-icon">' + agentIcon(zone.agent) + '</span><span class="agent-name" title="' + esc(capitalizeWords(zone.agent)) + '">' + esc(capitalizeWords(zone.agent)) + '</span></div>' +
+              '<div class="agent-zone-head">' + (automatic ? '' : '<span class="agent-icon">' + agentIcon(zone.agent) + '</span>') +
+              '<span class="agent-name" title="' + esc(zoneName) + '">' + esc(zoneName) + '</span></div>' +
               '<div class="agent-zone-model" title="' + esc(modelLabel) + '">' + esc(modelLabel) + '</div>' +
               '<span class="agent-count">' + zone.roles.length + '</span>' +
               '<div class="role-list">' + (chips || '<div class="agent-zone-empty">拖动角色到这里</div>') + '</div>' +
@@ -2194,12 +2206,12 @@
           var hintParts = [];
           if (state.installedAgentsError) hintParts.push('Agent 列表读取失败：' + state.installedAgentsError);
           if (state.modelCatalog && state.modelCatalog.error) hintParts.push('模型列表读取失败：' + state.modelCatalog.error);
-          hintParts.push('优先级：项目内改派 > 全局设置 > 问题包默认。单击角色可选中，Ctrl/⌘ 点击增选，Shift 点击按顺序范围选择，也可在卡片空白处按住鼠标拖动框选；拖动任意已选角色到其他 Agent 卡片即可批量修改全局默认。同一 Agent 可重复添加多张卡片，点击卡片左上角设置按钮可设置该卡片使用的模型与思考深度。松手后自动保存。');
-          return card('global-reassign', '跨代理分工（全局项目设置）',
-            '按 Agent 卡片展示角色；支持单击、Ctrl/⌘ 增选、Shift 范围选择、鼠标框选与批量拖动改派。项目内部的分工设置优先级更高；修改只影响之后派发的任务。',
+          hintParts.push('拖回「按需选择」可清除指定分工。首次提取局限使用启动时选择的 Agent。');
+          return card('global-reassign', '研究角色分工',
+            '单击角色查看职责与交接条件，拖动到其他 Agent 卡片即可改派。',
             '<div class="stack">' +
             '<div class="row-between">' +
-              '<div class="reassign-hint">选择角色后拖到其他 Agent 卡片即可修改全局默认。</div>' +
+              '<div class="reassign-hint">全局分工在新研究开始时生效。</div>' +
               '<div class="row">' +
                 '<button type="button" class="btn" data-action="add-agent-toggle"' + (state.busy ? ' disabled' : '') + '>＋ 添加 Agent</button>' +
                 '<button type="button" class="btn ghost" data-action="reset-global"' + (state.busy ? ' disabled' : '') + '>恢复全局默认</button>' +
@@ -2278,7 +2290,7 @@
               if (rank < 0) return;
               var gate = run.pending_gate || {};
               rows.push({ project: project, run: run, rank: rank, time: Date.parse(run.updated_at || run.created_at || '') || 0,
-                label: ['待审批', '运行失败', '已暂停'][rank], tone: ['warning', 'danger', 'neutral'][rank],
+                label: run.adapter === 'agent' && rank === 0 ? '等你回复' : ['待审批', '运行失败', '已暂停'][rank], tone: ['warning', 'danger', 'neutral'][rank],
                 reason: rank === 0 ? (gate.message || '打开项目查看审批内容') : rank === 1 ? (run.error || '打开项目查看失败原因') : '打开项目检查是否继续' });
             });
           });
@@ -2559,6 +2571,54 @@
             '</div>';
         }
 
+        async function loadRoleProfiles() {
+          state.profileError = '';
+          try {
+            state.profiles = await orca.plugin.request('roles.list', {});
+          } catch (err) {
+            state.profileError = errText(err);
+          }
+          if (state.view === 'settings') render();
+        }
+
+        function renderRoleGuide() {
+          var profiles = state.profiles || [];
+          if (state.profileError || !profiles.length) {
+            return card('role-guide', '角色说明', '', '<div class="small muted">' + esc(state.profileError || '正在读取角色说明…') + '</div>');
+          }
+          var active = profiles.find(function (p) { return p.id === state.profileId; }) || profiles[0];
+          var groups = {};
+          var labels = {};
+          profiles.forEach(function (p) {
+            labels[p.id] = p.label;
+            if (!groups[p.group]) groups[p.group] = [];
+            groups[p.group].push(p);
+          });
+          var options = Object.keys(groups).map(function (group) {
+            return '<optgroup label="' + esc(group) + '">' + groups[group].map(function (p) {
+              return '<option value="' + esc(p.id) + '"' + (active.id === p.id ? ' selected' : '') + '>' +
+                esc(p.group + ' · ' + p.label) + '</option>';
+            }).join('') + '</optgroup>';
+          }).join('');
+          var fields = active.sections.map(function (section) {
+            var body;
+            if (section.title === '结果格式') {
+              body = section.body.split(/```json\n([\s\S]*?)\n```/).map(function (part, i) {
+                if (i !== 1) return esc(part.trim());
+                return '<details><summary>查看 result.json 格式</summary><pre>' + esc(part) + '</pre></details>';
+              }).join('');
+            } else {
+              var formatted = section.body.replace(/\b[a-z]+(?:_[a-z]+)+\b/g, function (id) { return labels[id] || id; });
+              body = esc(formatted).replace(/`([^`\n]+)`/g, '<code>$1</code>');
+            }
+            return '<dt>' + esc(section.title) + '</dt><dd>' + body + '</dd>';
+          }).join('');
+          return card('role-guide', '角色说明 · ' + profiles.length + ' 个角色', '按默认工作流生成。自定义关系请查看项目设置。',
+            '<div class="role-guide"><select data-field="profileId" aria-label="查看角色说明">' + options + '</select>' +
+            '<div class="role-byline">' + esc(active.english) + '</div><dl>' + fields + '</dl>' +
+            '<code class="path">' + esc(active.prompt) + '</code></div>');
+        }
+
         function render() {
           if (!state.loaded) {
             app.innerHTML = '<div class="loading">正在加载项目列表…</div>';
@@ -2601,11 +2661,12 @@
 
           if (state.view === 'settings') {
             html.push('<div class="settings-head"><span class="settings-title">全局设置</span></div>');
-            html.push(renderSkillManager());
             html.push('<div class="settings-grid-row">');
-            html.push(renderPersonalizationCard());
             html.push(renderGlobalReassignCard());
+            html.push(renderRoleGuide());
             html.push('</div>');
+            html.push(renderSkillManager());
+            html.push(renderPersonalizationCard());
             html.push('<div class="card"><div class="card-body" style="padding:10px 12px"><div class="small muted">全局跨代理分工保存在 <code class="path">' + esc(state.globalPath || '—') + '</code>，对所有项目生效；用户项目内部的分工设置优先级更高。页面个性化设置保存在 <code class="path">' + esc(state.personalizationPath || '—') + '</code>。插件级设置（Python 命令、CLI 模块名）可在 Orca「设置 → 插件 → ResearchCopilot」中修改。</div></div></div>');
             app.className = state.animateNext ? 'rc-animate' : '';
             state.animateNext = false;
@@ -2708,6 +2769,7 @@
           var roleChipEl = target.closest('.role-chip[data-role-drag]');
           if (roleChipEl) {
             if (ignoreNextRoleClick) { ignoreNextRoleClick = false; return; }
+            state.profileId = roleChipEl.getAttribute('data-role-drag');
             handleRoleChipClick(roleChipEl, event);
             return;
           }
@@ -2778,7 +2840,7 @@
           var actionBtn = target.closest('[data-action]');
           if (actionBtn && !actionBtn.disabled) {
             var action = actionBtn.getAttribute('data-action');
-            if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; state.newProjectOpen = false; state.animateNext = true; state.error = null; state.notice = null; if (state.view === 'settings') { void ensureModelCatalog(false); void ensureInstalledAgents(false); void skillRequest('skills.list', {}); } render(); window.scrollTo(0, 0); return; }
+            if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; state.newProjectOpen = false; state.animateNext = true; state.error = null; state.notice = null; if (state.view === 'settings') { void loadRoleProfiles(); void ensureModelCatalog(false); void ensureInstalledAgents(false); void skillRequest('skills.list', {}); } render(); window.scrollTo(0, 0); return; }
             if (action && action.indexOf('skill-pool-') === 0 && state.view === 'settings') { handleSkillAction(action, actionBtn.getAttribute('data-skill-id')); return; }
             if (action === 'refresh') { void refreshProjects(false); return; }
             if (action === 'toggle-new-project') {
@@ -2898,6 +2960,11 @@
             return;
           }
           var field = target.getAttribute('data-field');
+          if (field === 'profileId') {
+            state.profileId = target.value;
+            render();
+            return;
+          }
           if (field === 'newAgentChoice') {
             state.newAgentChoice = target.value || '';
             return;

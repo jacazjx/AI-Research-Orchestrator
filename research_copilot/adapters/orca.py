@@ -35,7 +35,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ..environment import setting
 from .. import prompts
 from ..models import find_key, slugify, utcnow
 from ..store import RunStore
@@ -82,14 +81,14 @@ class OrcaAdapter(WorkerAdapter):
         self.settled_grace_seconds = float(opts.get("settled_grace_seconds", 5.0))
         handoff_grace = opts.get("handoff_grace_seconds")
         if handoff_grace is None:
-            handoff_grace = setting("RESEARCH_COPILOT_HANDOFF_GRACE_SECONDS") or 180.0
+            handoff_grace = os.environ.get("RESEARCH_COPILOT_HANDOFF_GRACE_SECONDS") or 180.0
         self.handoff_grace_seconds = max(0.0, float(handoff_grace))
         self.continuation_probe_seconds = max(0.0, float(opts.get("continuation_probe_seconds", 4.0)))
         self.orca_run_id: str | None = opts.get("orca_run_id")
         self.workspace_selector = opts.get("workspace_selector") or "current"
         # Optional explicit launch surface (chat | terminal). Empty means follow
         # the user's Orca Chat | CLI setting.
-        self.surface = str(opts.get("surface") or setting("RESEARCH_COPILOT_ORCA_SURFACE") or "").strip().lower()
+        self.surface = str(opts.get("surface") or os.environ.get("RESEARCH_COPILOT_ORCA_SURFACE") or "").strip().lower()
         if self.surface not in {"", "chat", "terminal"}:
             raise ValueError(f"unknown orca surface: {self.surface}")
         self._warnings: list[str] = []
@@ -288,7 +287,6 @@ class OrcaAdapter(WorkerAdapter):
         return info, workspace, selector
 
     _HANDOFF_FILE = ".research-copilot-handoff.json"
-    _LEGACY_HANDOFF_FILE = ".scientist-two-handoff.json"
     _GENERATED_DIRS = {".git", ".research", ".research_copilot", "__pycache__", "node_modules", ".venv", ".pytest_cache"}
 
     @classmethod
@@ -296,7 +294,7 @@ class OrcaAdapter(WorkerAdapter):
         return bool(rel) and not any(ch in rel for ch in ("\\", ":", "\0")) and all(
             part and part not in {".", ".."} and part.casefold() not in cls._GENERATED_DIRS
             for part in rel.split("/")
-        ) and rel not in {cls._HANDOFF_FILE, cls._LEGACY_HANDOFF_FILE}
+        ) and rel != cls._HANDOFF_FILE
 
     @classmethod
     def _copy_workspace_inputs(cls, src: Path, dst: Path) -> tuple[int, set[str]]:
@@ -305,8 +303,6 @@ class OrcaAdapter(WorkerAdapter):
         if not src.is_dir() or src == dst or dst in src.parents:
             raise ValueError(f"invalid workspace input source: {src}")
         manifest = src / cls._HANDOFF_FILE
-        if not manifest.exists() and not manifest.is_symlink():
-            manifest = src / cls._LEGACY_HANDOFF_FILE
         if manifest.is_symlink() or (manifest.exists() and not manifest.is_file()):
             raise ValueError(f"invalid handoff manifest: {manifest}")
         declared = manifest.is_file()

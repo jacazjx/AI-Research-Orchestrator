@@ -28,7 +28,7 @@ import struct
 import sys
 from pathlib import Path
 
-PLUGIN_TAB_KEY = "plugin:local.scientist-two/dashboard"
+PLUGIN_TAB_KEY = "plugin:local.research-copilot/dashboard"
 MARKER = "research-dashboard"
 DISPLAY_NAME = "Dashboard"
 PATCH_MARKER = "data-research-copilot-dashboard"
@@ -47,12 +47,12 @@ LEGACY_PATCHES: list[tuple[str, str, str]] = [
     (
         "hide Dashboard from right sidebar panel lists",
         "j=(0,Z.useMemo)(()=>k?A:[],[A,k])",
-        "j=(0,Z.useMemo)(()=>k?A.filter(e=>e.tabKey!==`plugin:local.scientist-two/dashboard`):[],[A,k])",
+        f"j=(0,Z.useMemo)(()=>k?A.filter(e=>e.tabKey!==`{PLUGIN_TAB_KEY}`):[],[A,k])",
     ),
     (
         "hide Dashboard from right sidebar installed tabs",
         "F=(0,Z.useMemo)(()=>qie(M),[M])",
-        "F=(0,Z.useMemo)(()=>new Set([...qie(M)].filter(e=>e!==`plugin:local.scientist-two/dashboard`)),[M])",
+        f"F=(0,Z.useMemo)(()=>new Set([...qie(M)].filter(e=>e!==`{PLUGIN_TAB_KEY}`)),[M])",
     ),
     (
         "lazy full-page plugin panel component",
@@ -63,7 +63,8 @@ LEGACY_PATCHES: list[tuple[str, str, str]] = [
         "render full-page Dashboard view",
         "t===`plugins`?(0,$.jsx)(G3e,{}):null,",
         "t===`plugins`?(0,$.jsx)(G3e,{}):null,"
-        "t===`research-dashboard`?(0,$.jsx)(`div`,{className:`flex min-h-0 flex-1 flex-col overflow-hidden`,\"data-research-copilot-dashboard\":``,children:(0,$.jsx)(RCDash,{tabKey:`plugin:local.scientist-two/dashboard`,visible:!0})}):null,",
+        "t===`research-dashboard`?(0,$.jsx)(`div`,{className:`flex min-h-0 flex-1 flex-col overflow-hidden`,\"data-research-copilot-dashboard\":``,children:(0,$.jsx)(RCDash,{tabKey:`"
+        + PLUGIN_TAB_KEY + "`,visible:!0})}):null,",
     ),
     (
         "hide right sidebar on global Dashboard",
@@ -123,12 +124,12 @@ PATCHES: list[tuple[str, str, str]] = [
     (
         "hide Dashboard from right sidebar panel lists",
         "j=(0,Z.useMemo)(()=>k?A:[],[A,k])",
-        "j=(0,Z.useMemo)(()=>k?A.filter(e=>e.tabKey!==`plugin:local.scientist-two/dashboard`):[],[A,k])",
+        f"j=(0,Z.useMemo)(()=>k?A.filter(e=>e.tabKey!==`{PLUGIN_TAB_KEY}`):[],[A,k])",
     ),
     (
         "hide Dashboard from right sidebar installed tabs",
         "F=(0,Z.useMemo)(()=>Aie(M),[M])",
-        "F=(0,Z.useMemo)(()=>new Set([...Aie(M)].filter(e=>e!==`plugin:local.scientist-two/dashboard`)),[M])",
+        f"F=(0,Z.useMemo)(()=>new Set([...Aie(M)].filter(e=>e!==`{PLUGIN_TAB_KEY}`)),[M])",
     ),
     (
         "lazy full-page plugin panel component",
@@ -141,7 +142,8 @@ PATCHES: list[tuple[str, str, str]] = [
         "t===`plugins`?(0,$.jsx)(oye,{}):null,",
         "t===`plugins`?(0,$.jsx)(oye,{}):null,"
         "t===`research-dashboard`?(0,$.jsx)(`div`,{className:`flex min-h-0 flex-1 flex-col overflow-hidden`,\"data-research-copilot-dashboard\":``,"
-        "children:(0,$.jsx)(Z.Suspense,{fallback:null,children:(0,$.jsx)(RCDash,{tabKey:`plugin:local.scientist-two/dashboard`,visible:!0})})}):null,",
+        "children:(0,$.jsx)(Z.Suspense,{fallback:null,children:(0,$.jsx)(RCDash,{tabKey:`"
+        + PLUGIN_TAB_KEY + "`,visible:!0})})}):null,",
     ),
     (
         "hide right sidebar on global Dashboard",
@@ -157,7 +159,7 @@ PATCHES: list[tuple[str, str, str]] = [
         "open/toggle Dashboard action",
         "function yge(){return Y.getState().openSettingsPage()}",
         "function yge(){return Y.getState().openSettingsPage()}"
-        "function rcOpen(){let e=Y.getState();"
+        "function rcGo(){let e=Y.getState();"
         "if(e.activeView===`research-dashboard`){Y.setState({activeView:e.previousViewBeforeResearchDashboard||`terminal`});return}"
         "Y.setState({previousViewBeforeResearchDashboard:e.activeView,activeView:`research-dashboard`})}",
     ),
@@ -165,7 +167,7 @@ PATCHES: list[tuple[str, str, str]] = [
         "left rail active selector",
         "let{workspacesActive:s,activityActive:c,listShowsWorkspaces:l,activityInbox:u}=o,d=y(`activeView`,Cge),f=y(`settings`,Sge),",
         "let{workspacesActive:s,activityActive:c,listShowsWorkspaces:l,activityInbox:u}=o,d=y(`activeView`,Cge),"
-        "rcActive=y(`activeView`)===`research-dashboard`,f=y(`settings`,Sge),",
+        "rcShown=y(`activeView`)===`research-dashboard`,f=y(`settings`,Sge),",
     ),
     (
         "left rail item id",
@@ -175,7 +177,7 @@ PATCHES: list[tuple[str, str, str]] = [
     (
         "left rail keyboard navigation order",
         "let B=z,V=[`workspaces`,...u?[`activity`]:[],...L,I.more?`more`:`customize`,...N?[`revealCurrent`]:[],...P?[`workspaceBoard`]:[],`account`],H=h&&M.includes(h)?h:null,U=s?`workspaces`:c?`activity`:H?L.includes(H)?H:`more`:d?`account`:null,",
-        "let B=z,V=[`workspaces`,...rcActive?[`researchDashboard`]:[],...u?[`activity`]:[],...L,I.more?`more`:`customize`,...N?[`revealCurrent`]:[],...P?[`workspaceBoard`]:[],`account`],H=h&&M.includes(h)?h:null,U=rcActive?`researchDashboard`:s?`workspaces`:c?`activity`:H?L.includes(H)?H:`more`:d?`account`:null,",
+        "let B=z,V=[`workspaces`,...rcShown?[`researchDashboard`]:[],...u?[`activity`]:[],...L,I.more?`more`:`customize`,...N?[`revealCurrent`]:[],...P?[`workspaceBoard`]:[],`account`],H=h&&M.includes(h)?h:null,U=rcShown?`researchDashboard`:s?`workspaces`:c?`activity`:H?L.includes(H)?H:`more`:d?`account`:null,",
     ),
     (
         "left rail Dashboard item",
@@ -183,7 +185,7 @@ PATCHES: list[tuple[str, str, str]] = [
         "children:[je,(0,$.jsx)(cU,{tooltip:`Dashboard`,children:(0,$.jsx)(sU,{itemId:`researchDashboard`,"
         "icon:(0,$.jsx)(`svg`,{width:15,height:15,viewBox:`0 0 24 24`,fill:`none`,stroke:`currentColor`,strokeWidth:1.75,strokeLinecap:`round`,strokeLinejoin:`round`,\"aria-hidden\":!0,"
         "children:(0,$.jsx)(`path`,{d:`M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z`})}),"
-        "label:`Dashboard`,active:rcActive,tabStop:rcActive,onClick:rcOpen})}),Me,Ne,Pe]",
+        "label:`Dashboard`,active:rcShown,tabStop:rcShown,onClick:rcGo})}),Me,Ne,Pe]",
     ),
     (
         "close full-page view when returning to a workspace",
@@ -390,15 +392,9 @@ def _write_text(path: Path, text: str) -> None:
         f.write(text)
 
 
-def apply_patch(resources: Path) -> int:
-    app_file = find_app_chunk(resources)
-    original = _read_text(app_file)
+def dashboard_renderer(original: str) -> str:
     if is_patched(original):
-        if sync_asar_header(resources, app_file, app_file.read_bytes()):
-            print(f"Already patched: {app_file} (synced app.asar header)")
-        else:
-            print(f"Already patched: {app_file}")
-        return 0
+        return original
     patched = original
     patches = select_patches(original)
     for label, old, new in patches:
@@ -408,6 +404,17 @@ def apply_patch(resources: Path) -> int:
         patched = patched.replace(old, new, 1)
     if "research-dashboard" not in patched or PATCH_MARKER not in patched:
         raise SystemExit("Patch validation failed; no changes written")
+    return patched
+
+
+def apply_patch(resources: Path) -> int:
+    app_file = find_app_chunk(resources)
+    original = _read_text(app_file)
+    patched = dashboard_renderer(original)
+    if patched == original:
+        sync_asar_header(resources, app_file, app_file.read_bytes())
+        print(f"Already patched: {app_file}")
+        return 0
 
     bdir = backup_dir()
     bdir.mkdir(parents=True, exist_ok=True)
@@ -421,12 +428,16 @@ def apply_patch(resources: Path) -> int:
         "backup": str(backup),
         "plugin_tab_key": PLUGIN_TAB_KEY,
         "asar_entry": _entry_rel_path(resources, app_file),
-        "stock_size": boot_meta["size"] if boot_meta else None,
+        "stock_size": backup.stat().st_size,
         "stock_hash": boot_meta["hash"] if boot_meta else None,
     }
-    (bdir / "patch.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     _write_text(app_file, patched)
-    synced = sync_asar_header(resources, app_file, app_file.read_bytes())
+    try:
+        synced = sync_asar_header(resources, app_file, app_file.read_bytes())
+    except (OSError, SystemExit):
+        _write_text(app_file, original)
+        raise
+    (bdir / "patch.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"Patched: {app_file}")
     print(f"Backup:  {backup}")
     print(f"app.asar header: {'synced to patched size/hash' if synced else 'unchanged'}")
@@ -454,6 +465,8 @@ def status(resources: Path) -> int:
     backup = backup_path(app_file)
     print(f"App chunk: {app_file}")
     print(f"Patched:   {is_patched(text)}")
+    if PLUGIN_TAB_KEY in text:
+        print(f"Dashboard: {PLUGIN_TAB_KEY}")
     print(f"Backup:    {backup} ({'exists' if backup.exists() else 'missing'})")
     actual = app_file.read_bytes()
     meta = read_asar_metadata(resources, app_file)

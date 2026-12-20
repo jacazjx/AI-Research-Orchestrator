@@ -9,7 +9,7 @@ from typing import Any
 from .models import compact_json
 from .roles import ROLE_SPECS
 
-PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+PROMPTS_DIR = Path(__file__).resolve().parent / "legacy_prompts"
 
 
 def _read_prompt_file(path: Path) -> str:
