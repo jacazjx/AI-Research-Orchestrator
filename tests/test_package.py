@@ -27,13 +27,15 @@ class PackageTests(unittest.TestCase):
                          {"research-copilot", "dashboard"})
         entries = load_pool(plugin / "skills")
         self.assertEqual(len(entries), 20)
-        added = {
+        packages = {
+            "manuscript-writing", "revision-closure", "literature-discovery", "statistical-analysis",
+            "submission-preflight", "reproducibility-handoff", "paper-architecture-diagram",
             "grill-me", "clarify-research-idea", "research-novelty-positioning", "anti-defensive-writing",
             "writing-quality-check", "latex-citation-curator", "paper-writing", "paper-review", "paper-policy", "paper-figures-tables",
         }
         bodies = {meta["id"]: body.decode("utf-8") for meta, body in entries}
         registered = {meta["id"]: meta.get("resources", []) for meta, _ in entries}
-        for name in added:
+        for name in packages:
             with self.subTest(name=name):
                 body = bodies[name]
                 self.assertEqual(body.splitlines()[1], f"name: {name}")
@@ -43,6 +45,15 @@ class PackageTests(unittest.TestCase):
                 actual = {p.relative_to(package).as_posix() for p in package.rglob("*")
                           if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"}
                 self.assertEqual(actual, {"SKILL.md", *registered[name]})
+        writing = plugin / "skills" / "manuscript-writing"
+        original = (writing / "README.md").read_text(encoding="utf-8")
+        self.assertEqual(bodies["manuscript-writing"].split("---\n", 2)[2].lstrip("\n"), original)
+        self.assertIn("README_CN.md", registered["manuscript-writing"])
+        for name in ("paper-architecture-diagram", "literature-discovery"):
+            original = (plugin / "skills" / name / "UPSTREAM.md").read_text(encoding="utf-8")
+            self.assertEqual(bodies[name].splitlines()[2:], original.splitlines()[2:])
+        for folder in ("compiler", "research-manager", "rigor-reviewer", "data-availability/nature-data"):
+            self.assertIn(f"{folder}/SKILL.md", registered["reproducibility-handoff"])
         self.assertIn("references/quality-scoring.md", registered["latex-citation-curator"])
         self.assertIn("scripts/fetch_verified_bibtex.py", registered["latex-citation-curator"])
         self.assertIn("references/hard-rules.yaml", registered["paper-policy"])

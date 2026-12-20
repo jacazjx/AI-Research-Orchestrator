@@ -922,13 +922,13 @@ test('intake uses the same readable study files for each provider and honors dis
       const { root, prompt } = create(agent)
       assert.ok(prompt.includes('skills/grill-me/SKILL.md'))
       const catalog = JSON.parse(fs.readFileSync(path.join(root, 'skills/index.json'), 'utf8'))
-      for (const id of [...portableSkills, 'paper-figures-tables']) {
+      const manifest = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf8'))
+      for (const { id, resources } of manifest.skills.filter(s => s.resources?.length)) {
         const entry = catalog.skills.find(row => row.id === id)
         const body = fs.readFileSync(path.join(root, 'skills', entry.path), 'utf8')
         assert.ok(body.includes('name: ' + id))
         assert.ok(entry.resources.includes('ORCA.md'))
-        const manifest = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf8'))
-        assert.deepEqual(entry.resources, manifest.skills.find(s => s.id === id).resources)
+        assert.deepEqual(entry.resources, resources)
         for (const file of ['SKILL.md', ...entry.resources]) {
           const original = fs.readFileSync(path.join(pool, id, file))
           const frozen = fs.readFileSync(path.join(root, 'skills', id, file))

@@ -46,6 +46,8 @@
 
 所有角色可在研究目录运行 `node state.mjs skills` 查看已启用的技能和文件位置。Codex、Claude 和 Antigravity（agy）都可以直接按 UTF-8 读取研究目录下的 `skills/<id>/SKILL.md`。技能随研究保存，后续修改技能库只影响新研究。
 
+撰写论文时可直接查阅 Zhuang Liu 写作指南的[中文原版](orca-plugin/research-copilot/skills/manuscript-writing/README_CN.md)和[英文原版](orca-plugin/research-copilot/skills/manuscript-writing/README.md)。`manuscript-writing` 的入口保留英文全文，跨 Agent 说明单独存放。
+
 论文阶段可按需使用 [共享技能目录](orca-plugin/research-copilot/README.md#共享技能池) 中的 `paper-writing`、`paper-review`、`paper-policy`、`writing-quality-check`、`latex-citation-curator` 和 `paper-figures-tables`，分别处理整稿组织、内部评审、规则适用性、阅读障碍、引文和图表。
 
 同行评审在 `review.md` 与 `result.json` 中单独报告可读性。评审者检查叙事、语言、符号与图表，在 `issues.csv` 标出阅读障碍的原文位置、影响、修改建议和复读标准。逐条回应和修订沿用同一编号，独立评审者重读修订稿后再判断问题是否解决。

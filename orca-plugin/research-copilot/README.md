@@ -121,6 +121,13 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 `submission-preflight`。项目专属的指标或规则不写入内置通用技能。
 整理已有成果的复现材料 → `reproducibility-handoff`；架构图、方法流程图和机制示意图 → `paper-architecture-diagram`。
 
+早期目录沿用原来的技能 ID。以下文件可直接查阅。
+
+- [manuscript-writing](skills/manuscript-writing/SKILL.md) 收录 Zhuang Liu 的[完整英文写作指南](skills/manuscript-writing/README.md)与[中文原版](skills/manuscript-writing/README_CN.md)。入口只补充技能头，保留原章节、示例和 LaTeX 命令。许可为 CC BY 4.0。
+- [literature-discovery](skills/literature-discovery/SKILL.md) 保留 Google DeepMind 的 OpenAlex 说明、实体索引、命令工具及 uv 和 credentials 前置说明（Apache 2.0）。[statistical-analysis](skills/statistical-analysis/SKILL.md) 保留 K-Dense 的统计分析技能、五份参考资料及假设检查脚本（MIT）。
+- [reproducibility-handoff](skills/reproducibility-handoff/SKILL.md) 收录 Orchestra Research 的三个 ARA 子技能（MIT）和 Yuan1z 的 nature-data（Apache 2.0）。[revision-closure](skills/revision-closure/SKILL.md) 与 [submission-preflight](skills/submission-preflight/SKILL.md) 保留项目原有用法，附上 DELONG-L 对应的完整参考资料（MIT）。
+- [paper-architecture-diagram](skills/paper-architecture-diagram/SKILL.md) 采用 plbbl 的完整说明。因上游明确将图像排除在 MIT 许可之外，[参考图索引](skills/paper-architecture-diagram/references/README.md)与[示例索引](skills/paper-architecture-diagram/examples/README.md)链接到上游素材，需要联网查看。
+
 添加技能：创建 `skills/<id>/SKILL.md`，在索引填入
 `id`、`title`、`description`、`version`、`path`、`source`、`license`。
 路径必须是 `<id>/SKILL.md`，同一 ID 只能出现一次。先审查第三方内容与许可证，
