@@ -2135,6 +2135,8 @@
           var planned = '<div class="stack">' +
             '<div class="event-main"><div class="event-name">研究目标</div><div class="small" style="white-space:pre-wrap">' +
             esc(plan.research_goal || (run.status === 'cancelled' ? '研究已取消' : '待与用户确认')) + '</div></div>' +
+            (plan.review_target ? '<div class="event-main"><div class="event-name">投稿目标与对照方向</div><div class="small">' +
+              esc([plan.review_target.venue, plan.review_target.edition, plan.review_target.direction].join(' · ')) + '</div></div>' : '') +
             '<div class="event-name">当前任务</div>' +
             (steps || '<div class="small muted">没有待执行的计划。</div>') + '</div>';
 

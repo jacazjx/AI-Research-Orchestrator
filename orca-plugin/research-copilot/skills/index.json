@@ -390,7 +390,7 @@
       "id": "paper-review",
       "title": "论文内部评审与结构诊断",
       "description": "从作者自查或独立模拟评审的角度检查主张、技术依据和阅读路径，排序关键问题并提出可复核的修改要求。",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "path": "paper-review/SKILL.md",
       "source": "DELONG-L, Academic-Paper-Skills (2026-10-17). Original package plus Orca guide. https://github.com/DELONG-L/Academic-Paper-Skills/tree/main/paper-review",
       "license": "MIT",

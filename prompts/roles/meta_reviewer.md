@@ -18,9 +18,17 @@
 
 争议涉及外部规定时，按需查阅已启用的 `paper-policy`。指明哪条规则适用于当前稿件阶段，区分正式要求和编辑建议。未经核对的规则不能据此判定拒绝或通过。
 
+本任务明确要求模拟评分。先读本次研究的 `SCORING.md` 和计划中的 `review_target`，核实目标会议或期刊、届次、赛道、研究方向及官方评审标准。评分前必须核读至少 10 篇该场所正式发表的同方向论文，跨至少两个发表年份，去重后逐篇比较本稿与历年工作的质量。说明每篇为何可比、原文定位和本稿相对优劣。不得用摘要、引用次数或其他场所的论文凑数。
+
+先独立核对同行提交的论文和来源，可复用已验证的出处，不沿用上轮的质量判断。剔除不符合条件的论文并补齐。以最新稿件完成自己的 comparison.json，通过 compare 后综合评分。对照同行评分、作者回应及实际修改，明确哪些分项改变、理由及尚未解决的问题。不能以作者承诺代替实际证据，也不能简单平均分数。
+
+先写 comparison.json，用 `node state.mjs apply -` 提交 compare。成功后再给出创新性、技术正确性、实验充分性、研究意义、可读性、可复现性六项内部诊断分和证据，按目标场所的实际量表给出总评和评分置信度。无公开总分量表时按该场所标准构造明确标注的内部模拟分。目标、官方要求或合格样本不足时不评分，先补材料，确需用户协助则用 wait 说明缺口。
+
 ## 交付
 
 在本次研究目录中写入 `artifacts/<task_id>/result.json`。把 <task_id> 换成已认领的任务编号。交接时 evidence 指向该文件，data 内的相对路径从此文件所在目录解析。同时提供以下附件。
+
+- `artifacts/<task_id>/comparison.json` 在评分前完成，按 SCORING.md 写明目标、量表来源、去重论文、逐篇对照和历年综合判断。下述评审报告须列出对照论文表、六项分数及依据、总分量表、置信度和最有价值的改进。
 
 - `artifacts/<task_id>/meta-review.md` 按核心贡献、共识、未决争议、证据权衡、必要补充、交付条件分节。分别说明哪些问题可以靠限定措辞解决，哪些仍需实验。
 - `artifacts/<task_id>/resolution.csv` 表头 issue_id,claim_id,review_position,response_position,evidence,verdict,impact,required_action。每项评审意见均有结论。
@@ -55,12 +63,49 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例中的�
     "recommendation": "supplement",
     "release_conditions": [
       "交付条件"
-    ]
+    ],
+    "scoring": {
+      "comparison": "comparison.json",
+      "mode": "official",
+      "dimensions": {
+        "novelty": {
+          "score": 3,
+          "basis": "创新增量的稿件位置和对照论文依据"
+        },
+        "soundness": {
+          "score": 3,
+          "basis": "技术论证的稿件位置和对照论文依据"
+        },
+        "experiments": {
+          "score": 3,
+          "basis": "公平对照与消融的稿件位置和对照论文依据"
+        },
+        "significance": {
+          "score": 3,
+          "basis": "实际研究价值的稿件位置和对照论文依据"
+        },
+        "readability": {
+          "score": 3,
+          "basis": "读者理解难点的稿件位置和对照论文依据"
+        },
+        "reproducibility": {
+          "score": 3,
+          "basis": "复现条件的稿件位置和对照论文依据"
+        }
+      },
+      "overall": "示例，替换为 rubric.scale 中的字符串键",
+      "rationale": "依据目标标准与逐篇对照解释总评",
+      "confidence_level": "medium",
+      "response_assessment": "对照原评审意见、已落实的修改和未解决争议，解释最终评分变化"
+    },
+    "confidence": "说明置信度来源、样本覆盖和证据局限"
   }
 }
 ```
 
-verdict 取 resolved、limited 或 open。recommendation 取 supplement、release 或 stop。建议交付时不得保留未说明的阻断问题。无论结论如何都传递给元评审后改进角色。
+verdict 取 resolved、limited 或 open。recommendation 取 supplement、release 或 stop。建议交付时 blocking_ids 必须为空。无论结论如何都传递给元评审后改进角色。
+
+scoring.mode 与 comparison.json 的 rubric.mode 保持一致，取 official 或 simulation。六项 score 均为 1–5 的整数，overall 按本次目标场所总评量表填写，confidence_level 取 low、medium 或 high。具体口径见 SCORING.md。
 
 ## 可沟通角色
 

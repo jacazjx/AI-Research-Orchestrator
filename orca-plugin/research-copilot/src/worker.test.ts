@@ -993,6 +993,11 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       assert.match(profile.sections[3].body, /artifacts\/<task_id>\/result\.json/)
       const example = JSON.parse(profile.sections[4].body.split('```json')[1].split('```')[0])
       assert.equal(example.role, profile.id)
+      if (['peer_reviewer', 'meta_reviewer'].includes(profile.id)) {
+        assert.equal(example.data.scoring.comparison, 'comparison.json')
+        assert.equal(Object.keys(example.data.scoring.dimensions).length, 6)
+        assert.match(profile.sections[2].body, /至少 10 篇/)
+      }
       assert.ok(Object.keys(example.data).length > 0)
       if (profile.id === 'peer_reviewer') {
         assert.deepEqual(Object.keys(example.data.readability), ['reader_summary','narrative','language','notation','figures_tables','verdict'])
@@ -1054,6 +1059,8 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     const start = results.find(r => r.started)
     assert.ok(start, JSON.stringify(results))
     const dir = path.join(project, '.research', 'runs', start.runId)
+    assert.match(fs.readFileSync(path.join(dir, 'SCORING.md'), 'utf8'), /至少 10 篇/)
+    assert.ok(fs.existsSync(path.join(dir, 'review.mjs')))
     const roster = JSON.parse(fs.readFileSync(path.join(dir, 'roles.json'), 'utf8'))
     assert.deepEqual(Object.keys(roster).sort(), diagramRoles)
     assert.equal(roster.peer_reviewer.agent, 'codex')

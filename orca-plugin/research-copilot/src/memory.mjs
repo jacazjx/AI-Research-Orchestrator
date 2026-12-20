@@ -1,6 +1,7 @@
 // Shared by the plugin and the per-study Node CLI. No scheduler and no agent calls.
 import fs from 'node:fs'
 import path from 'node:path'
+import { isReviewer, reviewTarget, checkComparison, checkReviewHandoff } from './review.mjs'
 
 // One entry per participant. Group headings are not roles.
 export const WORKFLOW_ROLES = {
@@ -225,13 +226,15 @@ export function taskPrompt(root, task) {
     '共享研究目录为 ' + root,
     '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal。'),
     '当前任务：' + plan.steps[task.id],
+    plan.review_target ? '投稿目标与研究方向：' + JSON.stringify(plan.review_target) : '',
+    isReviewer(task.role) ? '本任务明确要求模拟评分。先读 SCORING.md，核实目标场所的评审标准，逐篇比较至少 10 篇跨年份同场所同方向论文，提交 compare 成功后再打分。' : '',
     '接手和交接前都要核对最新研究目标。如果任务偏离目标，先澄清，不得自行改题。',
     '你的交付目录是 ' + path.join(root, 'artifacts', task.id) + '。按角色文件写入 result.json 和附件，交接时引用 artifacts/' + task.id + '/result.json。',
     '认领会自动登记你的窗口。咨询前运行 node state.mjs contacts ' + task.role + '，仅联系名单中的直接相邻角色。上游可回问，只有下游可接手任务。其他信息从共享材料获取。',
     '请阅读 prompts/common.md 和本次角色文件 ' + file + '。只执行已分配的职责。',
     '先读 STATE.md、WORKFLOW.md、roles.json。进入研究目录，用 node state.mjs plan 读当前计划，node state.mjs show 读当前状态。按需用 node state.mjs lessons 查阅经验教训。',
     '按 STATE.md 认领任务，未成功认领不得开始。按任务编号查看计划和输入证据。',
-    interview ? '首次立项请先读取并使用 grill-me 技能（' + interview.path + '）。先查已有资料，再分轮询问研究方向、动机和目标，确认 benchmark、基线、指标、目标期刊或会议、资源约束和研究边界。等研究者确认后再用 brief 写入 research_goal。' : '',
+    interview ? '首次立项请先读取并使用 grill-me 技能（' + interview.path + '）。先查已有资料，再分轮询问研究方向、动机和目标，确认 benchmark、基线、指标、目标期刊或会议、资源约束和研究边界。等研究者确认后再用 brief 写入 research_goal 和已明确的 review_target。' : '',
     '技能从共享研究目录的 skills/<id>/ 读取。若有 ORCA.md 先读跨平台说明，再读完整 SKILL.md 和所需参考资料。文件内相对路径从引用文件所在目录解析。未授权时不要安装依赖、执行脚本或保存凭据。',
     '可选技能目录：' + path.join(root, 'skills', 'index.json'),
     skills.length ? (interview ? '其他技能按需选择。' : '可按需选择技能，也可以不用。') + '已启用：' + skills.map(s => s.id).join('、') : '本次研究未启用技能。',
@@ -329,6 +332,7 @@ function updateMemory(root, change) {
       requireValue(task.owner && change.evidence, '先确认原会话停止，记录依据')
       releaseContact(s, task, true)
       delete task.owner
+      delete task.compared_version
       task.state = 'ready'
     } else {
       requireValue(task.owner === actor, '只有认领者可以提交任务')
@@ -336,6 +340,11 @@ function updateMemory(root, change) {
       if ((action === 'plan' || action === 'answer') && (change.research_goal !== undefined || change.goal !== undefined)) {
         requireValue(plan.research_goal && change.user_confirmed === true, '变更研究目标须先取得用户确认')
         plan.research_goal = text(change.research_goal ?? change.goal, 'research_goal')
+      }
+      if (['brief', 'plan', 'answer'].includes(action) && change.review_target !== undefined) {
+        requireValue(action === 'brief' || change.user_confirmed === true, '变更投稿目标须先取得用户确认')
+        plan.review_target = reviewTarget(change.review_target)
+        for (const open of s.tasks) delete open.compared_version
       }
       if (action === 'wait') {
         task.state = 'waiting'
@@ -352,6 +361,10 @@ function updateMemory(root, change) {
       } else if (action === 'plan') {
         plan.steps[task.id] = text(change.request, 'request')
         if (change.title !== undefined) plan.title = text(change.title, 'title')
+      } else if (action === 'compare') {
+        const comparison = checkComparison(root, task, plan.review_target)
+        requireValue(!fs.existsSync(path.join(root, 'artifacts', task.id, 'result.json')), '请在写评分结果前完成 compare，重新比较前移走已作废的 result.json')
+        task.compared_version = comparison.manuscript_version
       } else if (action === 'learn') {
         requireValue(['experience','lesson'].includes(change.kind), '需要选择经验或教训')
         const entry = {
@@ -364,6 +377,7 @@ function updateMemory(root, change) {
       } else if (action === 'handoff') {
         requireValue(plan.research_goal && change.evidence, '交接需要已确认目标和证据')
         requireValue(Array.isArray(change.next) && change.next.length, '需要指定接手角色与任务')
+        if (isReviewer(task.role)) checkReviewHandoff(root, task, plan.review_target, change)
         const allowed = routes()[task.role]
         for (const [i, item] of change.next.entries()) {
           requireValue(item.role !== 'outputs' && allowed.includes(item.role), '协作图没有这条交接路径')
@@ -389,7 +403,10 @@ function updateMemory(root, change) {
     s.status = status(s)
   }
   if (!s.tasks.length) {
-    if (action === 'cancel') plan.research_goal = ''
+    if (action === 'cancel') {
+      plan.research_goal = ''
+      delete plan.review_target
+    }
     plan.steps = {}
   }
   s.rev++

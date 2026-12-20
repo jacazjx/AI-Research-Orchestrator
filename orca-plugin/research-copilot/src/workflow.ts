@@ -104,8 +104,10 @@ export function prepareStudy(project: string, roles: object, pool: string, libra
   fs.mkdirSync(root, { recursive: true })
   snapshotSkills(root, pool, library)
   fs.writeFileSync(path.join(root, 'WORKFLOW.md'), content)
-  fs.copyFileSync(path.join(path.dirname(template), 'STATE.md'), path.join(root, 'STATE.md'))
-  for (const file of ['memory.mjs', 'state.mjs']) {
+  for (const file of ['STATE.md', 'SCORING.md']) {
+    fs.copyFileSync(path.join(path.dirname(template), file), path.join(root, file))
+  }
+  for (const file of ['memory.mjs', 'state.mjs', 'review.mjs']) {
     fs.copyFileSync(path.join(path.dirname(template), 'src', file), path.join(root, file))
   }
   snapshotPrompts(root, roles, graph)

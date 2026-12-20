@@ -10,6 +10,41 @@ import { apply, contacts, current, readPlan, readLessons, initialize, routesFor,
 
 const workflow = fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8')
 
+const target = { venue: 'Venue A', edition: '2026 main', direction: 'few-shot classification' }
+const comparison = () => ({
+  manuscript_version: 'paper-v2', target,
+  rubric: { mode: 'official', source_url: 'https://example.org/guide', locator: 'Section 3',
+    criteria: 'Empirical and technical contribution', scale: { 2:'weak', 4:'fair', 7:'strong' } },
+  papers: Array.from({ length: 10 }, (_, i) => ({
+    title: 'Reference ' + i, url: 'https://example.org/paper/' + i, doi: '10.9999/' + i,
+    venue: target.venue, direction: target.direction, year: 2023 + i % 3, published: true,
+    match: 'Same task', locator: 'Table 3', comparison: 'Stronger baselines than the current draft'
+  })),
+  synthesis: 'Recent work includes more matched baselines.'
+})
+function writeReview(root, task, file, data) {
+  fs.writeFileSync(path.join(root, 'artifacts', task.id, file), JSON.stringify(data))
+}
+function score(task) {
+  const dimensions = Object.fromEntries(
+    ['novelty','soundness','experiments','significance','readability','reproducibility']
+      .map(id => [id, { score: 3, basis: 'Table 4 compared to Reference 2' }]))
+  return { task_id: task.id, role: task.role, idea_id: task.idea_id, data: {
+    manuscript_version: 'paper-v2', confidence: 'Partial coverage', blocking_ids: [],
+    recommendation: task.role === 'peer_reviewer' ? 'revise' : 'supplement',
+    scoring: { comparison: 'comparison.json', mode: 'official', overall: '4',
+      rationale: 'Missing matched controls', dimensions, confidence_level: 'medium',
+      response_assessment: 'The revision clarifies the scope but the control is missing.' }
+  } }
+}
+function finishComparison(root, task, step, index = 0) {
+  if (!['peer_reviewer', 'meta_reviewer'].includes(task.role)) return 'results.md'
+  writeReview(root, task, 'comparison.json', comparison())
+  step('compare', {}, index)
+  writeReview(root, task, 'result.json', score(task))
+  return 'artifacts/' + task.id + '/result.json'
+}
+
 function create(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-memory-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
@@ -59,16 +94,97 @@ test('direct neighbors can ask in either direction while a reverse handoff stays
   assert.ok(!contacts(root, 'subset_critic').some(p => p.role === 'novelty_checker'))
 })
 
+for (const role of ['peer_reviewer', 'meta_reviewer']) {
+  test(role + ' scores only after a venue-specific, multi-year comparison', t => {
+    const { root, step, pass } = create(t)
+    fs.writeFileSync(path.join(root, 'WORKFLOW.md'), workflow.replace('human --> limitation_extractor',
+      'human --> limitation_extractor\n  limitation_extractor --> ' + role))
+    step('claim')
+    step('brief', { title: 'Paper', research_goal: 'Classify tables' })
+    pass(role)
+    const task = step('claim').tasks[0]
+    const handoff = () => step('handoff', { evidence: 'artifacts/' + task.id + '/result.json',
+      next: [{ role: role === 'peer_reviewer' ? 'rebuttal_planner' : 'meta_idea_refiner', idea_id:'A', request:'Check' }] })
+    const compare = data => {
+      writeReview(root, task, 'comparison.json', data)
+      return step('compare')
+    }
+    assert.throws(handoff, /先用 compare/)
+    assert.throws(() => compare(comparison()), /确认投稿目标/)
+    step('wait', { message: 'Target?' })
+    step('answer', { user_confirmed:true, review_target:target })
+    for (const [change, reason] of [
+      [c => c.papers.pop(), /10 篇/],
+      [c => c.papers[0].title = 'Reference 1', /重复/],
+      [c => c.papers[0].doi = 'https:\/\/doi.org\/10.9999\/1', /重复/],
+      [c => c.papers[0].url = c.papers[1].url + '#intro', /重复/],
+      [c => c.papers[0].direction = 'other', /同方向/],
+      [c => c.papers[0].venue = 'Venue B', /目标场所/],
+      [c => c.papers[0].published = false, /正式发表/],
+      [c => c.papers.forEach(p => p.year = 2024), /两个发表年份/],
+      [c => c.papers[0].comparison = '', /质量比较/],
+      [c => c.rubric.mode = 'simulation', /模拟评分/],
+    ]) {
+      const data = comparison()
+      change(data)
+      assert.throws(() => compare(data), reason)
+    }
+    const data = comparison()
+    if (role === 'meta_reviewer') Object.assign(data.rubric, {
+      mode:'simulation', reason:'Qualitative only', scale:{1:'poor',2:'weak',3:'average',4:'strong',5:'excellent'}
+    })
+    const result = score(task)
+    writeReview(root, task, 'result.json', result)
+    assert.throws(() => compare(data), /写评分结果前/)
+    fs.unlinkSync(path.join(root, 'artifacts', task.id, 'result.json'))
+    compare(data)
+    step('plan', { user_confirmed:true, review_target:{ ...target, edition:'2026 other track' }, request:'Compare again' })
+    assert.throws(handoff, /先用 compare/)
+    assert.throws(() => compare(data), /投稿目标不一致/)
+    step('plan', { user_confirmed:true, review_target:target, request:'Compare original track' })
+    compare(data)
+    result.data.scoring.mode = data.rubric.mode
+    const save = () => writeReview(root, task, 'result.json', result)
+    result.data.scoring.overall = '6'
+    save()
+    assert.throws(handoff, /评分量表/)
+    result.data.scoring.overall = '4'
+    result.data.scoring.dimensions.readability.score = 0
+    save()
+    assert.throws(handoff, /readability/)
+    result.data.scoring.dimensions.readability.score = 3
+    result.data.manuscript_version = 'v1'
+    save()
+    assert.throws(handoff, /版本/)
+    result.data.manuscript_version = data.manuscript_version
+    if (role === 'meta_reviewer') {
+      result.data.scoring.response_assessment = ''
+      save()
+      assert.throws(handoff, /回应/)
+      result.data.scoring.response_assessment = 'The clarified method resolves R2.'
+    } else {
+      result.data.recommendation = 'accept'
+      result.data.issues = [{ severity:'major', category:'readability' }]
+      save()
+      assert.throws(handoff, /可读性/)
+      result.data.recommendation = 'revise'
+    }
+    save()
+    assert.equal(handoff().next.length, 1)
+  })
+}
+
 test('each feedback loop rejoins the study and a parallel candidate cannot finish it early', t => {
   const { root, pass, step, routes } = create(t)
   step('claim')
-  step('brief', { title: 'Feedback', research_goal: '验证初始问题' })
+  step('brief', { title: 'Feedback', review_target: target, research_goal: '验证初始问题' })
   const visited = new Set()
   const walk = sequence => {
     for (const to of sequence.split(' ')) {
       const task = current(root).tasks[0]
       visited.add(task.role + '>' + to)
-      pass(to)
+      const evidence = finishComparison(root, task, step)
+      step('handoff', { evidence, next: [{role: to, request: 'evaluate', idea_id: 'candidate-0'}] })
       step('claim')
     }
   }
@@ -90,7 +206,7 @@ test('each feedback loop rejoins the study and a parallel candidate cannot finis
     const s = step('claim', {}, 1)
     assert.equal(s.tasks[1].role, role)
     assert.equal(s.status, 'waiting_approval')
-    if (i + 1 < main.length) step('handoff', { next: [{ role: main[i + 1], request: 'check', idea_id: 'A' }] }, 1)
+    if (i + 1 < main.length) step('handoff', { evidence: finishComparison(root, s.tasks[1], step, 1), next: [{ role: main[i + 1], request: 'check', idea_id: 'A' }] }, 1)
   }
   assert.equal(step('deliver', {}, 1).status, 'waiting_approval')
   assert.equal(step('answer').status, 'running')
@@ -111,6 +227,7 @@ test('only one session can claim a task, and interruption preserves the original
   const { root, step, pass } = create(t)
   const cli = fileURLToPath(new URL('./state.mjs', import.meta.url))
   fs.copyFileSync(cli, path.join(root, 'state.mjs'))
+  fs.copyFileSync(new URL('./review.mjs', import.meta.url), path.join(root, 'review.mjs'))
   fs.copyFileSync(new URL('./memory.mjs', import.meta.url), path.join(root, 'memory.mjs'))
   const claims = await Promise.allSettled(['one','two'].map(actor =>
     promisify(execFile)(process.execPath, ['state.mjs','claim','t0','limitation_extractor','0'],

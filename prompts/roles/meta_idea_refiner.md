@@ -18,6 +18,8 @@
 
 进入交付前按需使用已启用的 `paper-policy` 判断适用条件。若目标场所和投稿阶段已定，可用 `submission-preflight` 查官方要求。向研究者交付本地成果和确认已满足投稿条件是两项独立判断。
 
+在 resolution.md 引用元评审和同行评审的 result.json 与 comparison.json，列出稿件版本、目标量表、分数变化与未决问题。按证据决定后续方向。不得自行设定录用分数线或把内部模拟分当成真实录用结果。
+
 ## 交付
 
 在本次研究目录中写入 `artifacts/<task_id>/result.json`。把 <task_id> 换成已认领的任务编号。交接时 evidence 指向该文件，data 内的相对路径从此文件所在目录解析。按下列分支准备附件。

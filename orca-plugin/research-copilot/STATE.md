@@ -24,6 +24,12 @@
 
 运行 `node state.mjs skills` 查看当前研究启用的技能和相对研究目录的文件位置。所有角色可自行按需选用，不必加载整库。
 
+## 投稿目标和评审
+
+投稿目标明确时，在 brief 中附 `"review_target":{"venue":"会议 A","edition":"2027 主会","direction":"小样本表格分类"}`。venue 使用稳定的会议或期刊名，edition 写届次和赛道，期刊写当前年份和文章类型。方向要具体到能筛选同类论文。暂未决定时省略这个字段。后续用 plan 或 answer 补充或修改时一并给出 user_confirmed 为 true，保持 research_goal 与之相符。变更后正在进行的比较需要重做。
+
+同行评审和元评审分别遵循 [SCORING.md](SCORING.md)。先写本任务 comparison.json，提交 `{"action":"compare","task":"t9-1","rev":12}`（换成当前任务和版本）。成功后才写带评分的 result.json 并交接。评分报告与对照论文存放在任务目录，不写进共享计划或状态的历史记录。
+
 ## 读取和认领
 
 进入本次研究目录，阅读本规范、WORKFLOW.md、roles.json 和 prompts/common.md。按当前任务的角色标识读取 roles.json 中 prompt 指向的文件。以本次研究保存的角色说明为准。需要 Node.js 18 或更新版本。
@@ -44,6 +50,7 @@
 | plan | 用 request 完整替换自己的任务要求，不影响并行分支。可同时更新题目 title。变更研究目标遵循上面的确认规则。 |
 | wait / answer | wait 的 message 只写当前待答问题。answer 清除问题，若答复改变工作内容，用 request 替换当前要求。用户明确改变研究目标时按上述规则更新 research_goal。 |
 | learn | 在交接或停止前，按需提交 kind、observation、takeaway、evidence。经验用 experience，教训用 lesson。说明什么条件下观察到了什么、以后怎么做、依据在哪里。不记录普通认领、切换或等待。 |
+| compare | 两位评审在评分前分别登记本稿与历年论文的比较。成功后当前任务仅增加 compared_version，表示可以对这个版本评分。 |
 | handoff | 提供 evidence 和非空 next。每项写 role、idea_id 和完整 request，可分别指定 evidence。移除原任务及其计划，创建接手任务及相应计划。 |
 | recover | 先确认原会话停止或明确放弃，提供 evidence。解除原认领并保留当前要求、输入和待答问题。超时和沉默不能证明退出。 |
 | stop | 结束本候选并移除它的计划，不影响其他分支。值得保留的负结果先写入研究材料，可复用的教训用 learn 记录。 |
