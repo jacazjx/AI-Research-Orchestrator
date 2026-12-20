@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 
 from examples.bandits_fvtg_cp.demo_adapter import DemoAdapter
-from scientist_two.config import build_run_config, load_problem
-from scientist_two.engine import Engine
-from scientist_two.store import RunStore
+from research_copilot.config import build_run_config, load_problem
+from research_copilot.engine import Engine
+from research_copilot.store import RunStore
 from tests.util import REPO_ROOT
 
 PROBLEM_PATH = REPO_ROOT / "examples" / "bandits_fvtg_cp" / "problem.json"

@@ -30,9 +30,9 @@
 从仓库根目录运行：
 
 ~~~bash
-SCIENTIST_TWO_SKILL_LIBRARY="$(mktemp -d)/skills-library.json" \
+RESEARCH_COPILOT_SKILL_LIBRARY="$(mktemp -d)/skills-library.json" \
   python -m unittest tests.test_skill_pool tests.test_skill_library -q
-orca plugin test orca-plugin/scientist-two --json
+orca plugin test orca-plugin/research-copilot --json
 ~~~
 
 提交说明交代做了什么、与相邻技能的边界、来源和许可、通过了哪些检查、哪些未验证。来源或行为尚未验证时，不作为新内置技能发布。

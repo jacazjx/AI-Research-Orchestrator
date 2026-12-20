@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "scientist-two-orca"
+name = "research-copilot"
 version = "0.1.0"
 description = "ScientistTwo-style autonomous research loop adapted to the Orca multi-agent platform"
 readme = "README.md"
@@ -12,10 +12,12 @@ license = { text = "MIT" }
 dependencies = []
 
 [project.scripts]
-scientist-two = "scientist_two.cli:main"
+research-copilot = "research_copilot.cli:main"
+# Backward-compatible command for existing scripts.
+scientist-two = "research_copilot.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["scientist_two*"]
+include = ["research_copilot*", "scientist_two"]
 
 [tool.setuptools.package-data]
-scientist_two = ["templates/**/*"]
+research_copilot = ["templates/**/*"]

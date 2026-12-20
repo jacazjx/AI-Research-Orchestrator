@@ -5,8 +5,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from scientist_two.config import build_run_config, load_problem
-from scientist_two.store import RunStore
+from research_copilot.config import build_run_config, load_problem
+from research_copilot.store import RunStore
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 

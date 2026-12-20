@@ -4,8 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scientist_two.config import build_run_config, load_problem
-from scientist_two.store import RunStore
+from research_copilot.config import build_run_config, load_problem
+from research_copilot.store import RunStore
 from tests.util import make_problem
 
 

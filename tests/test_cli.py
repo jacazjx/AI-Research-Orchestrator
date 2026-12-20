@@ -13,10 +13,10 @@ from tests.util import REPO_ROOT, make_problem
 
 def run_cli(args: list[str], research_root: Path, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     env = os.environ.copy()
-    env["SCIENTIST_TWO_RESEARCH_ROOT"] = str(research_root)
+    env["RESEARCH_COPILOT_RESEARCH_ROOT"] = str(research_root)
     env["PYTHONPATH"] = str(REPO_ROOT) + os.pathsep + env.get("PYTHONPATH", "")
     return subprocess.run(
-        [sys.executable, "-m", "scientist_two", *args],
+        [sys.executable, "-m", "research_copilot", *args],
         cwd=str(cwd or REPO_ROOT),
         env=env,
         capture_output=True,
@@ -122,7 +122,7 @@ class CliTests(unittest.TestCase):
     def test_resume_failed_run_cli(self) -> None:
         res = run_cli(["init", "--problem", str(self.problem), "--adapter", "mock", "--run-id", "resume-cli", "--project-root", str(self.tmp), "--json"], self.research_root)
         self.assertEqual(res.returncode, 0, res.stderr)
-        from scientist_two.store import RunStore
+        from research_copilot.store import RunStore
 
         store = RunStore(self.research_root)
         run = store.load_run("resume-cli")
@@ -160,7 +160,7 @@ class CliTests(unittest.TestCase):
         res = run_cli(["doctor", "--json"], self.research_root)
         self.assertEqual(res.returncode, 0, res.stderr)
         info = json.loads(res.stdout)
-        self.assertIn("scientist_two_version", info)
+        self.assertIn("research_copilot_version", info)
         self.assertIn("orca_bin", info)
 
     def test_cancel_finalizes_immediately(self) -> None:

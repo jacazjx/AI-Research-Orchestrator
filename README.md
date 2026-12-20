@@ -1,17 +1,16 @@
-# ResearchCopilot · ScientistTwo（Orca 适配版）
+# ResearchCopilot
 
 基于 **ScientistTwo: Pioneering the Human Knowledge Frontier with Autonomous AI**
 （[arXiv:2609.19644](https://arxiv.org/abs/2609.19644)，项目页
-[scientist-two.github.io](https://scientist-two.github.io/)）复刻的多代理自动化科研系统，
-面向 **Orca 多平台 Agent 聚合框架** 做了完整的平台适配。仓库同时内置与参考页面
+[scientist-two.github.io](https://scientist-two.github.io/)）论文流程的独立 **Orca** 实现，不是官方移植。仓库同时内置与参考页面
 [`#theory/Bandits (FVTG-CP)`](https://scientist-two.github.io/#theory/Bandits%20(FVTG-CP))
 对应的示例问题包与离线可复现实验基准。
 
-> 一句话：**ScientistTwo 的科研闭环（局限 → 想法 → 基线/实验 → 演化 → 消融 → 写作/评审/答辩/元评审 → CoE 完整性审计）+ Orca 的工作区、代理调度与可见可控的侧栏面板。**
+> 一句话：**ResearchCopilot 的科研闭环（局限 → 想法 → 基线/实验 → 演化 → 消融 → 写作/评审/答辩/元评审 → CoE 完整性审计）+ Orca 的工作区、代理调度与可见可控的侧栏面板。**
 
 ---
 
-## 1. 这版复刻了什么
+## 1. 研究流程
 
 | ScientistTwo 论文中的环节 | 本仓库实现 | Orca 平台适配方式 |
 |---|---|---|
@@ -38,7 +37,7 @@
 在仓库根目录执行：
 
 ```bash
-python -m scientist_two doctor
+python -m research_copilot doctor
 ```
 
 ### 2.1 离线端到端演示（Bandits / FVTG-CP）
@@ -46,12 +45,12 @@ python -m scientist_two doctor
 `demo` 适配器是**脚本化角色回复 + 仓库内置 FVTG-CP 参考实现**，会真实运行基准、消融、答辩补充实验和分数复现，用于在不消耗 LLM/Orca 代理预算的情况下验证整条流水线与面板：
 
 ```bash
-python -m scientist_two init \
+python -m research_copilot init \
   --problem examples/bandits_fvtg_cp/problem.json \
   --adapter demo --run-id bandits-fvtg-cp-demo
 
-python -m scientist_two run bandits-fvtg-cp-demo
-python -m scientist_two status bandits-fvtg-cp-demo
+python -m research_copilot run bandits-fvtg-cp-demo
+python -m research_copilot status bandits-fvtg-cp-demo
 ```
 
 完成后在 `.research/runs/bandits-fvtg-cp-demo/` 可见：
@@ -70,11 +69,11 @@ python -m scientist_two status bandits-fvtg-cp-demo
 
 ```bash
 orca agent installed --json
-python -m scientist_two init \
+python -m research_copilot init \
   --problem examples/bandits_fvtg_cp/problem.json \
   --adapter orca --orca-backend agent \
   --run-id bandits-orca
-python -m scientist_two run bandits-orca
+python -m research_copilot run bandits-orca
 ```
 
 Orca 适配器默认使用 `agent` 后端：
@@ -82,13 +81,13 @@ Orca 适配器默认使用 `agent` 后端：
 - **隔离编码任务**：`orca worktree create --environment local --name sw-<task> --json` 建工作树 → 同步当前 Git 跟踪文件（包含这些文件的未提交修改）及交接清单指定的文件→ `orca agent launch --agent <agent> --worktree <id> --prompt <短指令> --json`。短指令让代理读取完整任务规范 `prompts/<task>.md`，并把结构化结果写到绝对路径 `results/<task>.json`。
 - **分析类任务**：`orca agent launch --worktree current` 在当前工作区启动指定 Orca 代理。
 - 每个角色的代理按优先级解析：项目内改派（`control ... reassign` / `--role-agent`）> Dashboard 全局分工（`~/.researchcopilot/global-agents.json`）> 问题包 `default_agent` / `role_agents`。
-- **Continue with another agent / 交接续跑**：当 worker 终端退出、或 chat 会话结束但尚未写结果文件时（例如额度耗尽停在中途），适配器不会立刻判失败，而是通过 Orca `search`（按启动时记录的 pane key / 唯一结果文件名）或 `agent list` 检测 Orca「让其他 Agent 继续」新创建的交接会话，持续跟随该会话并等待结果文件写入；一旦结果文件出现即正常完成任务。未检测到交接时默认等待 `180s`（`adapter_options.handoff_grace_seconds` 或环境变量 `SCIENTIST_TWO_HANDOFF_GRACE_SECONDS` 可调），随后才按无结果失败。
+- **Continue with another agent / 交接续跑**：当 worker 终端退出、或 chat 会话结束但尚未写结果文件时（例如额度耗尽停在中途），适配器不会立刻判失败，而是通过 Orca `search`（按启动时记录的 pane key / 唯一结果文件名）或 `agent list` 检测 Orca「让其他 Agent 继续」新创建的交接会话，持续跟随该会话并等待结果文件写入；一旦结果文件出现即正常完成任务。未检测到交接时默认等待 `180s`（`adapter_options.handoff_grace_seconds` 或环境变量 `RESEARCH_COPILOT_HANDOFF_GRACE_SECONDS` 可调），随后才按无结果失败。
 - 可选 `--orca-backend orchestration` 使用 Orca 受管 worker（`orchestration run-create` / `worker-start --spec-file` / `worker-show` / `worker-read` / `worker-stop`）；若当前进程没有绑定的 Orca Run 导致 `run-create` 失败，会自动回退到 `agent` 后端并记录警告。
-- 运行过程可用 `python -m scientist_two status <run> --json` 或 Orca 面板查看；中途暂停后可用 `control <run> resume` 或面板/终端继续，所有状态都在磁盘上，进程重启不丢。
+- 运行过程可用 `python -m research_copilot status <run> --json` 或 Orca 面板查看；中途暂停后可用 `control <run> resume` 或面板/终端继续，所有状态都在磁盘上，进程重启不丢。
 
 ### 工作区交接与历史
 
-默认 `agent` 后端为隔离任务创建工作树；源工作区及指定前序工作树只交接 Git 已跟踪的普通文件，以及根目录 `.scientist-two-handoff.json` 明确列出的新增源码。非 Git 目录要显式提供这份清单，例如：
+默认 `agent` 后端为隔离任务创建工作树；源工作区及指定前序工作树只交接 Git 已跟踪的普通文件，以及根目录 `.research-copilot-handoff.json` 明确列出的新增源码。非 Git 目录要显式提供这份清单，例如：
 
 ```json
 {"schema_version": 1, "files": ["src/method.py", "configs/run.json"]}
@@ -101,7 +100,7 @@ Orca 适配器默认使用 `agent` 后端：
 
 ### 2.3 Orca 插件（项目工作台 + 全局 Dashboard）
 
-插件位于 `orca-plugin/scientist-two/`，名称 **ResearchCopilot**，提供两个原生 HTML 面板（`src/panel.html`、`src/dashboard.html`）+ worker（`src/worker.ts`）：
+插件位于 `orca-plugin/research-copilot/`，名称 **ResearchCopilot**，提供两个原生 HTML 面板（`src/panel.html`、`src/dashboard.html`）+ worker（`src/worker.ts`）：
 
 **ResearchCopilot（项目科研工作台）**：跟随 Orca 当前聚焦项目，展示并控制 `.research/` 中的研究运行。
 
@@ -111,59 +110,59 @@ Orca 适配器默认使用 `agent` 后端：
 - 控制：审批/拒绝 gate、暂停/继续、取消运行、“在终端推进”、意外终止后顶部状态卡片的“继续”按钮（保留当前进度，自动重新派发失败/取消任务或消费迟到的结果文件）、运行中脉冲进度条（暂停/失败的停止脉冲）、设置页按 Agent 卡片选择/拖动 Role 改派（支持单击、Ctrl/⌘ 增选、Shift 范围选择、空白处鼠标框选和批量拖动；顶部“添加 Agent”按钮在浮动窗口中选择 Agent 并允许重复添加；卡片左上角设置按钮打开浮动设置窗口，可选择所用模型并通过进度条选择思考深度；项目内改派优先级高于全局设置）
 - 顶部设置按钮为切换开关（点击进入设置，再点一次返回）；不再包含“新建研究运行”卡片（统一移到 Dashboard）
 
-**Dashboard（全局科研工作台）**：Orca 插件清单只支持右侧栏 `panels`；仓库提供本地兼容补丁 `scripts/orca_dashboard_left_patch.py`，在 Orca 左侧导航栏（与工作区同级）加入 Dashboard 图标，点击后以全屏页面打开 Dashboard，并从右侧栏隐藏重复标签（`apply` / `revert` / `status`，需要重启 Orca 生效）。点击项目卡片仍会进入正常 Orca 项目主页面。
+**Dashboard（全局科研工作台）**：通过 Orca 右侧栏的 Dashboard 面板打开。
 
 - 列出所有 Orca 项目（长条卡片：名称、全局路径、类型、运行/问题包数量、最新运行状态）
 - 项目标签设置：可标记为“科研项目”/“其他项目”；只有科研项目（用户标记或在 Dashboard 新建）正常展示，其余项目以折叠形式放在页面最底部“其他项目”
 - 点击卡片通过 `workspace.open` 进入正常 Orca 项目页面
-- 新建科研项目：创建文件夹项目、可选复制 Bandits (FVTG-CP) 示例包与内置 `scientist_two/`+`prompts/`，注册到 Orca 并自动标记科研项目
+- 新建科研项目：创建文件夹项目、可选复制 Bandits (FVTG-CP) 示例包与内置 `research_copilot/`+`prompts/`，注册到 Orca 并自动标记科研项目
 - 新建研究运行：选择科研项目/问题包/适配器（orca、demo、mock）/运行 ID，可勾选创建后在 Orca 终端启动
 - 全局设置（齿轮切换）：全局“跨代理分工”，按 Agent 卡片选择/拖动 Role 修改全局默认（同样支持单击、Ctrl/⌘ 增选、Shift 范围选择、鼠标框选与批量拖动；顶部“添加 Agent”按钮在浮动窗口中重复添加 Agent 卡片，卡片左上角设置按钮打开浮动窗口选择该卡片使用的模型与思考深度）；优先级 **项目内改派 > 全局设置 > 问题包默认**，保存在 `~/.researchcopilot/global-agents.json`，Python 引擎派发任务时实时读取
 
 开发/验证命令：
 
 ```bash
-cd orca-plugin/scientist-two
+cd orca-plugin/research-copilot
 orca plugin validate . --json
 orca plugin test . --json       # worker 测试（读取记录、控制操作、终端启动、项目列表/标签/打开、全局分工）
 orca plugin check . --json      # 校验插件清单与 worker
-orca plugin shot local.scientist-two --panel scientist-two --out panel.png --json
-orca plugin shot local.scientist-two --panel dashboard --out dashboard.png --json
+orca plugin shot local.research-copilot --panel research-copilot --out panel.png --json
+orca plugin shot local.research-copilot --panel dashboard --out dashboard.png --json
 npx tsc -p . --noEmit
 ```
 
 加载到 Orca 开发调试（会请求插件权限，确认后生效）：
 
 ```bash
-orca plugin dev watch ./orca-plugin/scientist-two
-# 或安装：orca plugin install ./orca-plugin/scientist-two --approve
+orca plugin dev watch ./orca-plugin/research-copilot
+# 或安装：orca plugin install ./orca-plugin/research-copilot --approve
 ```
 
-若要让 Dashboard 出现在 Orca 左侧导航栏：`python scripts/orca_dashboard_left_patch.py apply`（备份位于 `~/.researchcopilot/orca-patch/`，可用 `revert` 还原；Orca 升级后重新运行 apply 即可）。
+旧版左侧 Dashboard 入口绑定了旧插件 ID，不适用于新插件；请使用右侧栏的 Dashboard。
 
-插件能力：`workspace:read`（读取项目/工作区）、`workspace:write`（在 Orca 中打开项目）、`terminal:send`（在终端启动运行）、`agent:launch`（按 Orca 用户的 Chat | CLI 设置打开新对话，可选择 Agent、模型与思考深度，并自动发送填写空问题包的引导提示词）、`settings:own`（Python 命令/模块名）、`storage:own`（项目标签）、`notifications:show`。研究状态仍保存在项目 `.research/`；项目标签保存在插件存储；全局跨代理分工保存在 `~/.researchcopilot/global-agents.json`（可用 `SCIENTIST_TWO_GLOBAL_AGENTS` 覆盖）。
+插件能力：`workspace:read`（读取项目/工作区）、`workspace:write`（在 Orca 中打开项目）、`terminal:send`（在终端启动运行）、`agent:launch`（按 Orca 用户的 Chat | CLI 设置打开新对话，可选择 Agent、模型与思考深度，并自动发送填写空问题包的引导提示词）、`settings:own`（Python 命令/模块名）、`storage:own`（项目标签）、`notifications:show`。研究状态仍保存在项目 `.research/`；项目标签保存在插件存储；全局跨代理分工保存在 `~/.researchcopilot/global-agents.json`（可用 `RESEARCH_COPILOT_GLOBAL_AGENTS` 覆盖）。
 
 ---
 
 ## 3. 命令行参考
 
 ```text
-python -m scientist_two init --problem <problem.json> [--adapter demo|orca|mock|module:Class]
+python -m research_copilot init --problem <problem.json> [--adapter demo|orca|mock|module:Class]
     [--run-id ID] [--project-root DIR] [--gate after_ideas,...] [--budget k=v]
     [--role-agent role=agent] [--role-model role=model]
     [--orca-backend agent|orchestration] [--orca-bin PATH] [--no-sync-working-tree] [--json]
 
-python -m scientist_two run [RUN_ID] [--adapter ...] [--max-steps N] [--poll-interval S] [--json]
-python -m scientist_two step [RUN_ID] ...
+python -m research_copilot run [RUN_ID] [--adapter ...] [--max-steps N] [--poll-interval S] [--json]
+python -m research_copilot step [RUN_ID] ...
 
-python -m scientist_two status [RUN_ID] [--tail N] [--json]
-python -m scientist_two list [--json]
-python -m scientist_two events [RUN_ID] [--tail N] [--json]
+python -m research_copilot status [RUN_ID] [--tail N] [--json]
+python -m research_copilot list [--json]
+python -m research_copilot events [RUN_ID] [--tail N] [--json]
 
-python -m scientist_two control [RUN_ID] pause|resume|approve|reject|cancel|reassign|set-budget
+python -m research_copilot control [RUN_ID] pause|resume|approve|reject|cancel|reassign|set-budget
     [--role R] [--agent A] [--model M] [--note TEXT] [--key K] [--value V] [--json]
 
-python -m scientist_two doctor [--json]
+python -m research_copilot doctor [--json]
 ```
 
 控制语义：
@@ -174,7 +173,7 @@ python -m scientist_two doctor [--json]
 - **reassign**：修改后续任务的 `role -> 模型（及所属 Agent）` 映射（`--agent` 可选，`--model` 可指定模型；记录为项目/运行级 override，优先于全局分工），不影响已派发任务。
 - **gate**：`after_limitations`、`after_ideas`、`after_baseline`、`after_selection`、`after_ablation`、`before_finalize`。问题包 `"gates": ["after_ideas", "before_finalize"]` 或 `init --gate ...` 开启。
 
-研究根目录默认 `./.research`，可用环境变量 `SCIENTIST_TWO_RESEARCH_ROOT` 或全局参数 `--research-root` 覆盖。
+研究根目录默认 `./.research`，可用环境变量 `RESEARCH_COPILOT_RESEARCH_ROOT` 或全局参数 `--research-root` 覆盖。
 
 ---
 
@@ -195,7 +194,7 @@ python -m scientist_two doctor [--json]
 核心代码：
 
 ```text
-scientist_two/
+research_copilot/
 ├─ engine.py        # 可恢复状态机：全部阶段、循环、预算、gate、重试、修复与定稿
 ├─ store.py         # 磁盘记录、控制操作、事件与详情视图
 ├─ roles.py         # 27 个角色定义（提示文件、是否隔离、超时、必需字段）
@@ -209,7 +208,7 @@ scientist_two/
    └─ base.py
 prompts/            # 公共规则 + 27 个角色提示
 examples/bandits_fvtg_cp/   # Bandits (FVTG-CP) 示例问题包、基准、参考实现、demo 适配器
-orca-plugin/scientist-two/  # Orca 侧栏面板插件（TSX 面板 + TS worker + 测试）
+orca-plugin/research-copilot/  # Orca 侧栏面板插件（HTML 面板 + TS worker + 测试）
 tests/              # Python 单元/端到端测试 + 假 Orca CLI
 ```
 
@@ -245,7 +244,7 @@ tests/              # Python 单元/端到端测试 + 假 Orca CLI
 python -m unittest discover -s tests -v
 
 # Orca 插件
-cd orca-plugin/scientist-two
+cd orca-plugin/research-copilot
 orca plugin validate . --json
 orca plugin test . --json
 orca plugin check . --json
@@ -262,6 +261,6 @@ npx tsc -p . --noEmit
 ## 7. 参考
 
 - ScientistTwo 论文：[arXiv:2609.19644](https://arxiv.org/abs/2609.19644)（HTML: [arxiv.org/html/2609.19644](https://arxiv.org/html/2609.19644)）
-- 项目主页：[scientist-two.github.io](https://scientist-two.github.io/)
+- 参考论文项目主页：[scientist-two.github.io](https://scientist-two.github.io/)
 - 示例页面：[theory / Bandits (FVTG-CP)](https://scientist-two.github.io/#theory/Bandits%20(FVTG-CP))；PDF: [Bandits_FVTG-CP.pdf](https://scientist-two.github.io/generated-papers/theory/Bandits_FVTG-CP.pdf)
 - Orca CLI 技能文档：`orca skills get orca-cli`、`orca skills get orchestration`、`orca skills get orca-plugin-authoring`

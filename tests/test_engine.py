@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scientist_two.adapters.mock import MockAdapter, mock_metrics
-from scientist_two.engine import Engine
-from scientist_two.store import RunStore, read_run_detail, summarize_run
+from research_copilot.adapters.mock import MockAdapter, mock_metrics
+from research_copilot.engine import Engine
+from research_copilot.store import RunStore, read_run_detail, summarize_run
 from tests.util import setup_run
 
 

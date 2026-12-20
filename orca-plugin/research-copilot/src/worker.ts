@@ -2,7 +2,7 @@
 // plugin typings; runtime behavior is covered by orca plugin test.
 // ResearchCopilot plugin worker:
 // - project panel: reads the focused project's .research run record and
-//   delegates control/CLI actions to the `scientist_two` Python CLI;
+//   delegates control/CLI actions to the `research_copilot` Python CLI;
 // - Dashboard panel: lists all Orca projects, stores project tags, opens
 //   project workspaces, creates research projects, and manages global
 //   cross-agent settings shared by every project.
@@ -127,15 +127,19 @@ function errorText(error: unknown): string {
 function detectPackageRoot(): string | null {
   try {
     const here = path.dirname(fileURLToPath(import.meta.url))
-    // In a repo checkout the worker lives at <repo>/orca-plugin/scientist-two/src.
+    // In a repo checkout the worker lives at <repo>/orca-plugin/research-copilot/src.
     const candidate = path.resolve(here, '..', '..', '..')
-    if (fs.existsSync(path.join(candidate, 'scientist_two', '__init__.py'))) {
+    if (fs.existsSync(path.join(candidate, 'research_copilot', '__init__.py'))) {
       return candidate
     }
   } catch {
     // ignore
   }
   return null
+}
+
+function researchEnv(name: string): string | undefined {
+  return process.env[name] || process.env[name.replace('RESEARCH_COPILOT_', 'SCIENTIST_TWO_')]
 }
 
 function orcaBin(): string {
@@ -187,7 +191,7 @@ async function safeHostCall(orca: OrcaWorkerApi, method: string, params?: unknow
 
 // ---------------------------------------------------------------- global agents
 function globalAgentsPath(): string {
-  const explicit = process.env.SCIENTIST_TWO_GLOBAL_AGENTS
+  const explicit = researchEnv('RESEARCH_COPILOT_GLOBAL_AGENTS')
   if (explicit && explicit.trim()) return path.resolve(explicit.trim())
   return path.join(os.homedir(), '.researchcopilot', 'global-agents.json')
 }
@@ -671,7 +675,7 @@ async function writeProjectSubmissions(orca: OrcaWorkerApi, rows: Record<string,
 
 // ------------------------------------------------------------ personalization
 function personalizationPath(): string {
-  const explicit = process.env.SCIENTIST_TWO_PERSONALIZATION
+  const explicit = researchEnv('RESEARCH_COPILOT_PERSONALIZATION')
   if (explicit && explicit.trim()) return path.resolve(explicit.trim())
   return path.join(os.homedir(), '.researchcopilot', 'personalization.json')
 }
@@ -834,8 +838,8 @@ async function cliSettings(orca: OrcaWorkerApi): Promise<{ python: string; modul
   } catch {
     settings = {}
   }
-  const python = process.env.SCIENTIST_TWO_PYTHON || String(settings.pythonCommand || 'python')
-  const module = String(settings.cliModule || 'scientist_two')
+  const python = researchEnv('RESEARCH_COPILOT_PYTHON') || String(settings.pythonCommand || 'python')
+  const module = String(settings.cliModule || 'research_copilot')
   return { python, module }
 }
 
@@ -870,18 +874,18 @@ function pluginSkillPool(): string | undefined {
 }
 
 function cliEnv(projectPath: string, pkgRoot: string | null): NodeJS.ProcessEnv {
-  // Prefer the bundled/development ScientistTwo package over a possibly older
+  // Prefer the bundled/development ResearchCopilot package over a possibly older
   // copy that a user project may have copied into its own root. `python -m`
   // puts cwd first on sys.path, so runCli also runs from pkgRoot when present.
   const roots: string[] = []
   if (pkgRoot) roots.push(pkgRoot)
   if (projectPath && projectPath !== pkgRoot) roots.push(projectPath)
   const existing = process.env.PYTHONPATH || ''
-  const skillPool = process.env.SCIENTIST_TWO_SKILL_POOL || pluginSkillPool()
+  const skillPool = researchEnv('RESEARCH_COPILOT_SKILL_POOL') || pluginSkillPool()
   return {
     ...process.env,
-    ...(skillPool ? { SCIENTIST_TWO_SKILL_POOL: skillPool } : {}),
-    SCIENTIST_TWO_RESEARCH_ROOT: path.join(projectPath, '.research'),
+    ...(skillPool ? { RESEARCH_COPILOT_SKILL_POOL: skillPool } : {}),
+    RESEARCH_COPILOT_RESEARCH_ROOT: path.join(projectPath, '.research'),
     PYTHONIOENCODING: 'utf-8',
     PYTHONPATH: [...roots, existing].filter(Boolean).join(path.delimiter)
   }
@@ -895,8 +899,8 @@ async function runCli(
 ): Promise<{ ok: boolean; stdout: string; stderr: string }> {
   const { python, module } = await cliSettings(orca)
   const pkgRoot = detectPackageRoot()
-  // Run from the package root so `python -m scientist_two` always loads this
-  // plugin's ScientistTwo package instead of a stale in-project copy (which
+  // Run from the package root so `python -m research_copilot` always loads this
+  // plugin's ResearchCopilot package instead of a stale in-project copy (which
   // would reject newer CLI flags such as --effort / --clear-model).
   const cwd = pkgRoot || projectPath
   try {
@@ -1063,11 +1067,11 @@ function ensureWorkspaceScaffold(projectPath: string): string[] {
   }
   const pkgRoot = detectPackageRoot()
   if (pkgRoot && !samePath(pkgRoot, projectPath)) {
-    const pkgSrc = path.join(pkgRoot, 'scientist_two')
-    const pkgDest = path.join(projectPath, 'scientist_two')
+    const pkgSrc = path.join(pkgRoot, 'research_copilot')
+    const pkgDest = path.join(projectPath, 'research_copilot')
     if (existingDir(pkgSrc) && !existingDir(pkgDest)) {
       copyDirRecursive(pkgSrc, pkgDest)
-      initialized.push('scientist_two/')
+      initialized.push('research_copilot/')
     }
     const promptsSrc = path.join(pkgRoot, 'prompts')
     const promptsDest = path.join(projectPath, 'prompts')
@@ -2096,13 +2100,13 @@ export default function activate(orca: OrcaWorkerApi): void {
       fs.writeFileSync(
         path.join(projectDir, 'README.md'),
         `# ${rawName}\n\nResearch project created from the ResearchCopilot Dashboard on ${today}.\n\n` +
-          `Research runs are stored under \`.research/runs/\`. The bundled \`scientist_two/\` package and \`prompts/\` let you run \`python -m scientist_two\` directly in this folder.\n`,
+          `Research runs are stored under \`.research/runs/\`. The bundled \`research_copilot/\` package and \`prompts/\` let you run \`python -m research_copilot\` directly in this folder.\n`,
         'utf-8'
       )
       fs.writeFileSync(path.join(projectDir, '.gitignore'), '.research/\n__pycache__/\n*.pyc\n', 'utf-8')
       const pkgRoot = detectPackageRoot()
       if (pkgRoot) {
-        // Bundle the local engine and prompts so `python -m scientist_two run`
+        // Bundle the local engine and prompts so `python -m research_copilot run`
         // works from the new project's terminal without extra PYTHONPATH setup.
         ensureWorkspaceScaffold(projectDir)
       }

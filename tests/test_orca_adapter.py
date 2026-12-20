@@ -9,10 +9,10 @@ import time
 import unittest
 from pathlib import Path
 
-from scientist_two.adapters.orca import OrcaAdapter
-from scientist_two.config import build_run_config, load_problem
-from scientist_two.models import utcnow
-from scientist_two.store import RunStore
+from research_copilot.adapters.orca import OrcaAdapter
+from research_copilot.config import build_run_config, load_problem
+from research_copilot.models import utcnow
+from research_copilot.store import RunStore
 from tests.util import make_problem
 
 FAKE_ORCA = Path(__file__).resolve().parent / "fake_orca.py"
@@ -83,8 +83,8 @@ class OrcaAdapterTest(unittest.TestCase):
             "started_at": started_at or utcnow(),
             "context": {},
         }
-        from scientist_two import prompts
-        from scientist_two.roles import ROLE_SPECS
+        from research_copilot import prompts
+        from research_copilot.roles import ROLE_SPECS
 
         prompt_text = (
             f"You are role `{role}`. Read the full task specification at `{prompt_file}` and execute it carefully.\n"
@@ -254,7 +254,7 @@ class OrcaAdapterTest(unittest.TestCase):
     def test_rejects_invalid_handoff_before_copying(self) -> None:
         dest = self.tmp / "handoff-dest"
         dest.mkdir()
-        manifest = self.project / ".scientist-two-handoff.json"
+        manifest = self.project / ".research-copilot-handoff.json"
         for rel in ("../outside.txt", ".research/results.json", "missing.txt"):
             with self.subTest(rel=rel):
                 manifest.write_text(json.dumps({"schema_version": 1, "files": [rel]}), encoding="utf-8")
@@ -267,7 +267,7 @@ class OrcaAdapterTest(unittest.TestCase):
         (prior / "pkg").mkdir(parents=True)
         (prior / "pkg" / "impl.py").write_text("prior candidate implementation\n", encoding="utf-8")
         (prior / "old-draft.md").write_text("obsolete", encoding="utf-8")
-        (prior / ".scientist-two-handoff.json").write_text(json.dumps({"schema_version": 1, "files": ["pkg/impl.py"]}), encoding="utf-8")
+        (prior / ".research-copilot-handoff.json").write_text(json.dumps({"schema_version": 1, "files": ["pkg/impl.py"]}), encoding="utf-8")
         adapter = self.make_adapter()
         task, prompt_file, result_file, prompt_text = self.make_task(isolated=True)
         task["context"]["source_codebase_path"] = str(prior)
@@ -275,7 +275,7 @@ class OrcaAdapterTest(unittest.TestCase):
         wt_path = Path(meta["workspace"]["path"])
         self.assertFalse((wt_path / "old-draft.md").exists())
         self.assertTrue((prior / "old-draft.md").exists())
-        self.assertEqual(json.loads((wt_path / ".scientist-two-handoff.json").read_text())["files"], ["pkg/impl.py"])
+        self.assertEqual(json.loads((wt_path / ".research-copilot-handoff.json").read_text())["files"], ["pkg/impl.py"])
         self.assertEqual((wt_path / "pkg" / "impl.py").read_text(encoding="utf-8"), "prior candidate implementation\n")
         self.assertEqual(meta["worktree"].get("seeded_from"), str(prior.resolve()))
         # Main project sync still ran alongside source seeding.

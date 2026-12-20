@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scientist_two.adapters.mock import MockAdapter
-from scientist_two.engine import Engine
-from scientist_two.prompts import build_prompt
+from research_copilot.adapters.mock import MockAdapter
+from research_copilot.engine import Engine
+from research_copilot.prompts import build_prompt
 from tests.util import setup_run
 
 
@@ -91,5 +91,5 @@ class ResearchHygieneTests(unittest.TestCase):
         text = build_prompt(self.problem, self.eng.run, task, path)
         context = text.split("## Task Context", 1)[1].split("```json\n", 1)[1].split("\n```", 1)[0]
         self.assertEqual(json.loads(context)["full_context_path"], str(self.store.task_file(self.eng.run_id, "t1")))
-        self.assertIn(".scientist-two-handoff.json", text)
+        self.assertIn(".research-copilot-handoff.json", text)
         self.assertNotIn("at `None`", text)

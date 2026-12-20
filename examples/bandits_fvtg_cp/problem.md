@@ -45,7 +45,7 @@ python -m examples.bandits_fvtg_cp.benchmark.run_benchmark --method fvtg_cp --sp
 python -m examples.bandits_fvtg_cp.benchmark.run_benchmark --method fvtg_cp --split full --no-thermostat
 ```
 
-## How the ScientistTwo loop uses this pack
+## How the ResearchCopilot loop uses this pack
 
 1. **Limitations**: extract the three failure modes above from the baseline spec.
 2. **Ideas + novelty**: generate candidate mechanisms and score novelty against OCP literature.
@@ -61,11 +61,11 @@ python -m examples.bandits_fvtg_cp.benchmark.run_benchmark --method fvtg_cp --sp
 ## Example run (offline, scripted reference adapter)
 
 ```bash
-python -m scientist_two init \
+python -m research_copilot init \
   --problem examples/bandits_fvtg_cp/problem.json \
   --adapter demo --run-id bandits-fvtg-cp-demo
-python -m scientist_two run bandits-fvtg-cp-demo
-python -m scientist_two status bandits-fvtg-cp-demo
+python -m research_copilot run bandits-fvtg-cp-demo
+python -m research_copilot status bandits-fvtg-cp-demo
 ```
 
 The demo adapter uses the bundled FVTG-CP reference implementation and scripted role

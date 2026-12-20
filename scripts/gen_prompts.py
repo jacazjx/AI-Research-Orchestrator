@@ -1,4 +1,4 @@
-"""Generates prompts/roles/*.md for ScientistTwo roles (maintenance helper)."""
+"""Generates prompts/roles/*.md for ResearchCopilot roles (maintenance helper)."""
 
 from pathlib import Path
 

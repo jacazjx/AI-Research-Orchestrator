@@ -1,4 +1,4 @@
-"""ScientistTwo closed-loop research engine.
+"""ResearchCopilot closed-loop research engine.
 
 The engine is a resumable state machine persisted in ``run.json``.  Each call to
 :meth:`Engine.step` polls running tasks, applies their structured results, and
@@ -2893,7 +2893,7 @@ def _blank_drafting(meta_refinements: int = 0) -> dict[str, Any]:
 
 
 def _render_final_report(run: dict[str, Any], summary: dict[str, Any]) -> str:
-    lines = [f"# ScientistTwo Run Report: {run.get('title')}", ""]
+    lines = [f"# ResearchCopilot Run Report: {run.get('title')}", ""]
     lines.append(f"- Run id: `{run['run_id']}`")
     lines.append(f"- Problem: `{run.get('problem_id')}`")
     lines.append(f"- Status: **{summary.get('status')}** ({summary.get('outcome')})")

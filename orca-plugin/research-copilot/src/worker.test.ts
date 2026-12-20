@@ -11,9 +11,9 @@ const CAPS = ['workspace:read', 'workspace:write', 'storage:own', 'settings:own'
 const TEST_GLOBAL_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'st-plugin-global-'))
 const TEST_GLOBAL_FILE = path.join(TEST_GLOBAL_DIR, 'global-agents.json')
 const TEST_PERSONALIZATION_FILE = path.join(TEST_GLOBAL_DIR, 'personalization.json')
-process.env.SCIENTIST_TWO_GLOBAL_AGENTS = TEST_GLOBAL_FILE
-process.env.SCIENTIST_TWO_PERSONALIZATION = TEST_PERSONALIZATION_FILE
-process.env.SCIENTIST_TWO_SKILL_LIBRARY = path.join(TEST_GLOBAL_DIR, "skills-library.json")
+process.env.RESEARCH_COPILOT_GLOBAL_AGENTS = TEST_GLOBAL_FILE
+process.env.RESEARCH_COPILOT_PERSONALIZATION = TEST_PERSONALIZATION_FILE
+process.env.RESEARCH_COPILOT_SKILL_LIBRARY = path.join(TEST_GLOBAL_DIR, "skills-library.json")
 
 function makeProject(options = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-plugin-'))
@@ -81,7 +81,7 @@ function baseHostResults(project, projectName = 'Demo Project', workspaceId = 'w
       projects: [{ id: 'p1', name: projectName, kind: 'git', hostId: 'local', path: project, hidden: false }],
       truncated: false
     },
-    'settings.get': { settings: { pythonCommand: 'python', cliModule: 'scientist_two' } }
+    'settings.get': { settings: { pythonCommand: 'python', cliModule: 'research_copilot' } }
   }
 }
 
@@ -223,13 +223,13 @@ test('control actions update the run record through the Python CLI', async () =>
   assert.equal(termCalls.length, 2)
   const params: any = termCalls[0]?.params
   assert.equal(params.workspaceId, 'w1')
-  assert.ok(String(params.command).includes('scientist_two run r2'))
+  assert.ok(String(params.command).includes('research_copilot run r2'))
   // Plain `python` must not be wrapped in quotes: PowerShell rejects `"python" -m ...`.
-  assert.equal(String(params.command), 'python -m scientist_two run r2')
+  assert.equal(String(params.command), 'python -m research_copilot run r2')
   const paramsOther: any = termCalls[1]?.params
   assert.equal(paramsOther.workspaceId, 'w2')
   assert.ok(String(paramsOther.title).includes('ResearchCopilot'))
-  assert.ok(String(paramsOther.command).includes('scientist_two run r3'))
+  assert.ok(String(paramsOther.command).includes('research_copilot run r3'))
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
   fs.rmSync(project, { recursive: true, force: true })
@@ -424,7 +424,7 @@ test('creates an empty problem pack, launches an agent to fill it and initialize
   assert.ok(fs.readFileSync(path.join(project, 'problem.md'), 'utf-8').includes('Agent 填写指引'))
   assert.ok(!fs.existsSync(path.join(project, 'examples', 'new-problem')))
   assert.ok(fs.existsSync(path.join(project, 'examples', '__init__.py')))
-  assert.ok(fs.existsSync(path.join(project, 'scientist_two', '__init__.py')))
+  assert.ok(fs.existsSync(path.join(project, 'research_copilot', '__init__.py')))
   assert.ok(fs.existsSync(path.join(project, 'prompts', 'common.md')))
   const template = JSON.parse(fs.readFileSync(problemFile, 'utf-8'))
   assert.equal(template.id, 'new-problem')
@@ -640,7 +640,7 @@ test('new research projects seed the example problem pack at the project root', 
     assert.ok(fs.existsSync(path.join(projectDir, 'problem.md')))
     assert.ok(fs.existsSync(path.join(projectDir, 'examples', 'bandits_fvtg_cp', 'benchmark', 'metrics.py')))
     assert.ok(!fs.existsSync(path.join(projectDir, 'examples', 'bandits_fvtg_cp', 'problem.json')))
-    assert.ok(fs.existsSync(path.join(projectDir, 'scientist_two', '__init__.py')))
+    assert.ok(fs.existsSync(path.join(projectDir, 'research_copilot', '__init__.py')))
     assert.ok(fs.existsSync(path.join(projectDir, 'prompts', 'common.md')))
     const problem = JSON.parse(fs.readFileSync(path.join(projectDir, 'problem.json'), 'utf-8'))
     assert.equal(problem.id, 'bandits-fvtg-cp')
@@ -806,10 +806,10 @@ test('dashboard personalization validates, persists and resets', async () => {
 
 test('CLI calls prefer the bundled package over a stale project copy', async () => {
   const project = makeProject()
-  // Simulate a project that still contains an old scientist_two copy (e.g. one
+  // Simulate a project that still contains an old research_copilot copy (e.g. one
   // without newer flags like --effort). `python -m` would otherwise import the
   // project copy because cwd is first on sys.path.
-  const stale = path.join(project, 'scientist_two')
+  const stale = path.join(project, 'research_copilot')
   fs.mkdirSync(stale, { recursive: true })
   fs.writeFileSync(path.join(stale, '__init__.py'), 'raise RuntimeError("stale project copy imported")\n')
   fs.writeFileSync(

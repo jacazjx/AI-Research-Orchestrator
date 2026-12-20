@@ -1,4 +1,4 @@
-"""Worker adapter interface used by the ScientistTwo engine."""
+"""Worker adapter interface used by the ResearchCopilot engine."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ class PollResult:
 
 
 class WorkerAdapter:
-    """Dispatches one ScientistTwo role task and reports when it has a result."""
+    """Dispatches one ResearchCopilot role task and reports when it has a result."""
 
     name = "base"
 

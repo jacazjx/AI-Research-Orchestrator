@@ -241,7 +241,7 @@ declare module 'orca' {
       input: { runId: string; projectPath: string; workspaceId: string }
       output: RunDetail
     }
-    /** Apply a control action through the scientist-two CLI. */
+    /** Apply a control action through the research-copilot CLI. */
     'run.control': {
       input: {
         runId: string
@@ -261,7 +261,7 @@ declare module 'orca' {
       }
       output: ControlOutcome
     }
-    /** Launch `scientist-two run <runId>` in an Orca terminal of the targeted/focused workspace. */
+    /** Launch `research-copilot run <runId>` in an Orca terminal of the targeted/focused workspace. */
     'run.engine': {
       input: { runId: string; projectPath?: string; workspaceId?: string }
       output: { started: boolean; command?: string; message: string }

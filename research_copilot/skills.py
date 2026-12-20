@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 from pathlib import Path
 from typing import Any
 
-POOL_ENV = "SCIENTIST_TWO_SKILL_POOL"
-_DEFAULT_POOL = Path(__file__).resolve().parent.parent / "orca-plugin" / "scientist-two" / "skills"
+from .environment import setting
+
+POOL_ENV = "RESEARCH_COPILOT_SKILL_POOL"
+_DEFAULT_POOL = Path(__file__).resolve().parent.parent / "orca-plugin" / "research-copilot" / "skills"
 _SKILL_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 _METADATA = ("id", "title", "description", "version", "path", "source", "license")
 _MAX_INDEX = 64 * 1024
@@ -36,7 +37,7 @@ def _read_member(root: Path, rel: str, limit: int) -> bytes:
 
 def load_pool(root: Path | None = None) -> list[tuple[dict[str, str], bytes]]:
     """Load only the indexed SKILL.md files; never scan or execute pool contents."""
-    explicit = os.environ.get(POOL_ENV)
+    explicit = setting(POOL_ENV)
     if root is None and not explicit and not _DEFAULT_POOL.is_dir():
         return []  # standalone engine or old checkout, no implicit skill source
     root = (root or (Path(explicit) if explicit else _DEFAULT_POOL)).expanduser().resolve()

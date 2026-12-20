@@ -1,7 +1,7 @@
 """Fake Orca CLI used by tests/test_orca_adapter.py.
 
 It logs every invocation to FAKE_ORCA_LOG and implements just enough of the
-Orca commands used by scientist_two.adapters.orca.OrcaAdapter.
+Orca commands used by research_copilot.adapters.orca.OrcaAdapter.
 """
 
 from __future__ import annotations

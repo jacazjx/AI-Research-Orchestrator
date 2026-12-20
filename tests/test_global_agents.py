@@ -7,15 +7,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from scientist_two.adapters.mock import MockAdapter
-from scientist_two.config import (
+from research_copilot.adapters.mock import MockAdapter
+from research_copilot.config import (
     build_run_config,
     load_global_agent_overrides,
     load_problem,
     resolve_agent_entry,
 )
-from scientist_two.engine import Engine
-from scientist_two.store import RunStore
+from research_copilot.engine import Engine
+from research_copilot.store import RunStore
 from tests.util import make_problem, setup_run
 
 
@@ -24,7 +24,7 @@ class GlobalAgentPrecedenceTests(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory(prefix="st-global-agents-")
         self.tmp = Path(self._tmp.name)
         self.global_file = self.tmp / "global-agents.json"
-        self._env = mock.patch.dict(os.environ, {"SCIENTIST_TWO_GLOBAL_AGENTS": str(self.global_file)})
+        self._env = mock.patch.dict(os.environ, {"RESEARCH_COPILOT_GLOBAL_AGENTS": str(self.global_file)})
         self._env.start()
 
     def tearDown(self) -> None:

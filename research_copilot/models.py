@@ -1,4 +1,4 @@
-"""Small shared data helpers for ScientistTwo runs."""
+"""Small shared data helpers for ResearchCopilot runs."""
 
 from __future__ import annotations
 

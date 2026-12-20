@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scientist_two.integrity import compare_metric_dicts, evaluate_integrity_checks, write_integrity_report
-from scientist_two.store import RunStore
+from research_copilot.integrity import compare_metric_dicts, evaluate_integrity_checks, write_integrity_report
+from research_copilot.store import RunStore
 
 GOOD = {
     "validation_filter": {"compliant": True, "violations": [], "checks": [], "protocol_unchanged": True},

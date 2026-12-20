@@ -1,4 +1,4 @@
-"""Command-line interface for the Orca-adapted ScientistTwo system."""
+"""Command-line interface for the Orca-adapted ResearchCopilot system."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ from . import __version__
 from .adapters import create_adapter
 from .config import build_run_config, load_problem, parse_key_value_overrides
 from .engine import Engine, finalize_terminal_run
+from .environment import setting
 from .models import compact_json, slugify
 from .skill_library import manage_library
 from .store import RunStore, read_run_detail, summarize_run
@@ -22,7 +23,7 @@ def _research_root(args: argparse.Namespace) -> Path:
     explicit = getattr(args, "research_root", None)
     if explicit:
         return Path(explicit).resolve()
-    env = os.environ.get("SCIENTIST_TWO_RESEARCH_ROOT")
+    env = setting("RESEARCH_COPILOT_RESEARCH_ROOT")
     if env:
         return Path(env).resolve()
     return Path.cwd() / ".research"
@@ -138,7 +139,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         gate = (final_run.get("control") or {}).get("pending_gate")
         if gate:
             print(f"Waiting for approval at gate '{gate.get('id')}': {gate.get('message')}")
-            print(f"Approve with: scientist-two control {run_id} approve")
+            print(f"Approve with: research-copilot control {run_id} approve")
     if final == "failed":
         return 1
     if final == "completed" and final_run.get("outcome") == "completed_with_audit_failures":
@@ -188,7 +189,7 @@ def cmd_list(args: argparse.Namespace) -> int:
         _print_json(rows)
         return 0
     if not rows:
-        print("No ScientistTwo runs yet. Create one with: scientist-two init --problem <problem.json>")
+        print("No ResearchCopilot runs yet. Create one with: research-copilot init --problem <problem.json>")
         return 0
     for r in rows:
         print(f"{r['run_id']}  {r['status']:<16} {r['phase']:<14} {r.get('adapter') or '':<6}  {r.get('title')}")
@@ -268,7 +269,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     import subprocess
 
     info: dict[str, Any] = {
-        "scientist_two_version": __version__,
+        "research_copilot_version": __version__,
+        "scientist_two_version": __version__,  # Legacy doctor JSON consumers.
         "python": sys.version.split()[0],
         "research_root": str(_research_root(args)),
         "prompts_dir": str(Path(__file__).resolve().parent.parent / "prompts"),
@@ -292,7 +294,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     if args.json:
         _print_json(info)
     else:
-        print(f"ScientistTwo {info['scientist_two_version']} (Python {info['python']})")
+        print(f"ResearchCopilot {info['research_copilot_version']} (Python {info['python']})")
         print(f"Research root: {info['research_root']}")
         print(f"Orca CLI: {orca_bin} — reachable: {info.get('orca_status_ok')}")
         if info.get("orca_agents"):
@@ -311,9 +313,9 @@ def cmd_skill_library(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="scientist-two", description="ScientistTwo autonomous research loop adapted to Orca")
-    parser.add_argument("--version", action="version", version=f"scientist-two {__version__}")
-    parser.add_argument("--research-root", default=None, help="directory that holds .research (default: $SCIENTIST_TWO_RESEARCH_ROOT or ./.research)")
+    parser = argparse.ArgumentParser(prog="research-copilot", description="ResearchCopilot autonomous research loop adapted to Orca")
+    parser.add_argument("--version", action="version", version=f"research-copilot {__version__}")
+    parser.add_argument("--research-root", default=None, help="directory that holds .research (default: $RESEARCH_COPILOT_RESEARCH_ROOT or ./.research)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("init", help="create a new research run from a problem specification")

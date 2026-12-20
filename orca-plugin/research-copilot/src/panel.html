@@ -686,7 +686,7 @@
           submission: null,
           runs: [],
           problems: [],
-          selectedRunId: readStored('scientistTwo.selectedRunId', null),
+          selectedRunId: readStored('researchCopilot.selectedRunId', null),
           detail: null,
           detailLoading: false,
           busy: null,
@@ -694,17 +694,17 @@
           error: null,
           notice: null,
           lastUpdated: null,
-          tab: readStored('scientistTwo.tab', 'flow'),
+          tab: readStored('researchCopilot.tab', 'flow'),
           view: 'dashboard',
           problemPath: '',
           adapter: 'orca',
           runIdInput: '',
           startAfterCreate: false,
           note: '',
-          showSubmission: readStored('scientistTwo.showSubmission', '1') !== '0',
-          problemAgent: readStored('scientistTwo.problemAgent', 'claude'),
-          problemModel: readStored('scientistTwo.problemModel', ''),
-          problemEffort: readStored('scientistTwo.problemEffort', ''),
+          showSubmission: readStored('researchCopilot.showSubmission', '1') !== '0',
+          problemAgent: readStored('researchCopilot.problemAgent', 'claude'),
+          problemModel: readStored('researchCopilot.problemModel', ''),
+          problemEffort: readStored('researchCopilot.problemEffort', ''),
           problemModels: { agent: null, loading: false, loaded: false, models: [], defaultModel: '', defaultEffort: '', error: null },
           modelCatalog: null,
           installedAgents: [],
@@ -745,7 +745,7 @@
         var installedAgentsLoad = null;
         var app = document.getElementById('app');
 
-        function safeGet(key) { try { return window.localStorage.getItem(key); } catch (e) { return null; } }
+        function safeGet(key) { try { var current = window.localStorage.getItem(key); return current === null && key.indexOf('researchCopilot.') === 0 ? window.localStorage.getItem(key.replace('researchCopilot.', 'scientistTwo.')) : current; } catch (e) { return null; } }
         function safeSet(key, value) { try { window.localStorage.setItem(key, value); } catch (e) {} }
         function readStored(key, fallback) {
           var v = safeGet(key);
@@ -753,13 +753,13 @@
         }
         function readCardOpen() {
           try {
-            var raw = safeGet('scientistTwo.cardOpen');
+            var raw = safeGet('researchCopilot.cardOpen');
             if (!raw) return {};
             var parsed = JSON.parse(raw);
             return parsed && typeof parsed === 'object' ? parsed : {};
           } catch (e) { return {}; }
         }
-        function persistCardOpen() { safeSet('scientistTwo.cardOpen', JSON.stringify(state.cardOpen)); }
+        function persistCardOpen() { safeSet('researchCopilot.cardOpen', JSON.stringify(state.cardOpen)); }
 
         function esc(value) {
           if (value === null || value === undefined) return '';
@@ -1021,7 +1021,7 @@
             var next = match || (state.runs.length ? state.runs[0].run_id : null);
             if (next !== state.selectedRunId) resetRunDetail();
             state.selectedRunId = next;
-            if (next) safeSet('scientistTwo.selectedRunId', next);
+            if (next) safeSet('researchCopilot.selectedRunId', next);
             var readyProblems = state.problems.filter(function (p) { return p.ready !== false; });
             var problemExists = false;
             for (var j = 0; j < readyProblems.length; j++) {
@@ -1083,7 +1083,7 @@
           pendingSelectedRunId = null;
           resetRunDetail();
           state.selectedRunId = runId;
-          safeSet('scientistTwo.selectedRunId', runId);
+          safeSet('researchCopilot.selectedRunId', runId);
           state.error = null;
           state.notice = null;
           var request = refreshDetail(runId);
@@ -1478,7 +1478,7 @@
             for (var j = 0; j < models.length; j++) { if (models[j].id === state.problemModel) { chosen = models[j]; break; } }
             if (!chosen) {
               state.problemModel = '';
-              safeSet('scientistTwo.problemModel', '');
+              safeSet('researchCopilot.problemModel', '');
             }
             if (chosen) {
               var efforts = Array.isArray(chosen.efforts) ? chosen.efforts : [];
@@ -1486,11 +1486,11 @@
               for (var k = 0; k < efforts.length; k++) { if (efforts[k].value === state.problemEffort) { validEffort = true; break; } }
               if (!validEffort) {
                 state.problemEffort = chosen.defaultEffort || (efforts.length ? efforts[0].value : '');
-                safeSet('scientistTwo.problemEffort', state.problemEffort);
+                safeSet('researchCopilot.problemEffort', state.problemEffort);
               }
             } else {
               state.problemEffort = '';
-              safeSet('scientistTwo.problemEffort', '');
+              safeSet('researchCopilot.problemEffort', '');
             }
             render();
           }).catch(function (e) {
@@ -1592,7 +1592,7 @@
           var body = '<div class="stack">' +
             '<div class="callout tone-accent">' +
               '<div class="ct-title">项目尚未初始化科研工作区</div>' +
-              '<div class="small">研究运行需要问题包：项目根目录下的 <code class="path">problem.json</code> 与 <code class="path">problem.md</code>。先创建一个空问题包并初始化工作区（生成 <code class="path">problem.json</code>、<code class="path">problem.md</code>，以及 <code class="path">scientist_two/</code> 引擎与 <code class="path">prompts/</code> 提示词），然后与 Agent 对话，由 Agent 根据你的想法帮你填写问题包。</div>' +
+              '<div class="small">研究运行需要问题包：项目根目录下的 <code class="path">problem.json</code> 与 <code class="path">problem.md</code>。先创建一个空问题包并初始化工作区（生成 <code class="path">problem.json</code>、<code class="path">problem.md</code>，以及 <code class="path">research_copilot/</code> 引擎与 <code class="path">prompts/</code> 提示词），然后与 Agent 对话，由 Agent 根据你的想法帮你填写问题包。</div>' +
             '</div>' +
             '<div class="row">' +
               '<button type="button" class="btn primary" data-action="create-empty-problem"' + (busy ? ' disabled' : '') + '>' + (state.busy === 'create-problem' ? '正在创建空问题包…' : '创建空问题包并初始化工作区') + '</button>' +
@@ -2438,7 +2438,7 @@
           var tabBtn = target.closest('[data-tab]');
           if (tabBtn) {
             state.tab = tabBtn.getAttribute('data-tab');
-            safeSet('scientistTwo.tab', state.tab);
+            safeSet('researchCopilot.tab', state.tab);
             render();
             return;
           }
@@ -2541,16 +2541,16 @@
             try { target.blur(); } catch (e) {}
           } else if (field === 'problemAgent') {
             state.problemAgent = target.value || 'claude';
-            safeSet('scientistTwo.problemAgent', state.problemAgent);
+            safeSet('researchCopilot.problemAgent', state.problemAgent);
             state.problemModel = '';
-            safeSet('scientistTwo.problemModel', '');
+            safeSet('researchCopilot.problemModel', '');
             state.problemEffort = '';
-            safeSet('scientistTwo.problemEffort', '');
+            safeSet('researchCopilot.problemEffort', '');
             try { target.blur(); } catch (e) {}
             void ensureProblemModels(true);
           } else if (field === 'problemModel') {
             state.problemModel = target.value || '';
-            safeSet('scientistTwo.problemModel', state.problemModel);
+            safeSet('researchCopilot.problemModel', state.problemModel);
             var chosenModel = null;
             var available = state.problemModels && Array.isArray(state.problemModels.models) ? state.problemModels.models : [];
             for (var ai = 0; ai < available.length; ai++) {
@@ -2562,16 +2562,16 @@
             } else {
               state.problemEffort = '';
             }
-            safeSet('scientistTwo.problemEffort', state.problemEffort);
+            safeSet('researchCopilot.problemEffort', state.problemEffort);
             try { target.blur(); } catch (e) {}
             render();
           } else if (field === 'problemEffort') {
             state.problemEffort = target.value || '';
-            safeSet('scientistTwo.problemEffort', state.problemEffort);
+            safeSet('researchCopilot.problemEffort', state.problemEffort);
             try { target.blur(); } catch (e) {}
           } else if (field === 'showSubmission') {
             state.showSubmission = Boolean(target.checked);
-            safeSet('scientistTwo.showSubmission', state.showSubmission ? '1' : '0');
+            safeSet('researchCopilot.showSubmission', state.showSubmission ? '1' : '0');
             try { target.blur(); } catch (e) {}
             render();
           }

@@ -1,4 +1,4 @@
-"""Prompt assembly for ScientistTwo worker tasks."""
+"""Prompt assembly for ResearchCopilot worker tasks."""
 
 from __future__ import annotations
 
@@ -82,9 +82,9 @@ def common_rules(problem: dict[str, Any]) -> str:
     doc = _read_prompt_file(PROMPTS_DIR / "common.md")
     if doc:
         return doc
-    return """# Shared ScientistTwo Worker Rules
+    return """# Shared ResearchCopilot Worker Rules
 
-You are one specialized agent inside the ScientistTwo autonomous research loop.
+You are one specialized agent inside the ResearchCopilot autonomous research loop.
 Follow scientific rigor and the CoE integrity rules:
 - Do not modify evaluation datasets, metrics, or protocol files to manufacture gains.
 - Report negative results honestly; never fabricate numbers.
@@ -111,7 +111,7 @@ def build_prompt(
             else "Use the isolated current worktree assigned to this Orca task. "
         )
         + "Keep source edits within that worktree. Only coordinator-selected inputs describe the active version; ignore old drafts, previous attempts, backup files and unrelated project files. "
-        "Write logs, results and drafts to the current task's `artifacts_dir`. If you add source files that the next task needs, list their precise relative paths in the root `.scientist-two-handoff.json`. "
+        "Write logs, results and drafts to the current task's `artifacts_dir`. If you add source files that the next task needs, list their precise relative paths in the root `.research-copilot-handoff.json`. "
         '{"schema_version": 1, "files": ["relative/path"]}. '
         "Preserve explicitly declared inputs still needed downstream; do not add old versions, caches, logs or result folders to the handoff."
         if task.get("isolated")
@@ -178,7 +178,7 @@ def build_prompt(
 def compact_task_brief(task: dict[str, Any], prompt_path: str | Path, result_path: str | Path) -> str:
     """Short prompt handed to an Orca agent; the full specification is on disk."""
     return (
-        f"You are a ScientistTwo worker for role `{task['role']}` (task `{task['id']}`).\n"
+        f"You are a ResearchCopilot worker for role `{task['role']}` (task `{task['id']}`).\n"
         f"Read the full task specification at `{prompt_path}` and execute it carefully.\n"
         f"When finished you MUST write the structured JSON result to `{result_path}`.\n"
         "Do not skip the result file; the coordinator reads it to continue the research loop. "

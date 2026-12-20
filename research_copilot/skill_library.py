@@ -10,16 +10,17 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from .environment import setting
 from .skills import _MAX_COUNT, _MAX_SKILL, _SKILL_ID, _digest, load_pool
 
-LIBRARY_ENV = "SCIENTIST_TWO_SKILL_LIBRARY"
+LIBRARY_ENV = "RESEARCH_COPILOT_SKILL_LIBRARY"
 _MAX_LIBRARY = 2 * 1024 * 1024
 _MAX_REQUEST = 128 * 1024
 _FIELDS = ("id", "title", "description", "version", "source", "license", "body")
 
 
 def library_path() -> Path:
-    path = os.environ.get(LIBRARY_ENV)
+    path = setting(LIBRARY_ENV)
     return Path(path).expanduser() if path else Path.home() / ".researchcopilot" / "skills-library.json"
 
 

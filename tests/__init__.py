@@ -11,6 +11,6 @@ import tempfile
 from pathlib import Path
 
 os.environ.setdefault(
-    "SCIENTIST_TWO_GLOBAL_AGENTS",
+    "RESEARCH_COPILOT_GLOBAL_AGENTS",
     str(Path(tempfile.mkdtemp(prefix="st-test-global-")) / "global-agents.json"),
 )

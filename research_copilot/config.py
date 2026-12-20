@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import copy
 import json
-import os
 from pathlib import Path
 from typing import Any
 
+from .environment import setting
 from .models import slugify
 from .roles import ROLE_SPECS
 
@@ -17,11 +17,11 @@ from .roles import ROLE_SPECS
 #   run/project agent_overrides (user reassignment in a project panel)
 #   > global overrides (Dashboard settings)
 #   > problem-pack defaults in run config.agents
-GLOBAL_AGENTS_ENV = "SCIENTIST_TWO_GLOBAL_AGENTS"
+GLOBAL_AGENTS_ENV = "RESEARCH_COPILOT_GLOBAL_AGENTS"
 
 
 def global_agents_path() -> Path:
-    explicit = os.environ.get(GLOBAL_AGENTS_ENV)
+    explicit = setting(GLOBAL_AGENTS_ENV)
     if explicit and explicit.strip():
         return Path(explicit).expanduser()
     return Path.home() / ".researchcopilot" / "global-agents.json"

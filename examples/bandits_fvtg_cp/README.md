@@ -1,9 +1,9 @@
-# Bandits (FVTG-CP) — ScientistTwo 示例问题包
+# Bandits (FVTG-CP) — ResearchCopilot 示例问题包
 
 参考页面：<https://scientist-two.github.io/#theory/Bandits%20(FVTG-CP)>
 参考生成论文：[Bandits_FVTG-CP.pdf](https://scientist-two.github.io/generated-papers/theory/Bandits_FVTG-CP.pdf)
 
-该问题包把参考页面中的生成论文作为“参考路径”，把 **UP-OCP（Online Conformal Prediction via Universal Portfolio Algorithms, Liu et al., ICML 2026）** 作为人类 SOTA 基线，供 ScientistTwo 闭环发现新的在线共形预测方法。
+该问题包把参考页面中的生成论文作为“参考路径”，把 **UP-OCP（Online Conformal Prediction via Universal Portfolio Algorithms, Liu et al., ICML 2026）** 作为人类 SOTA 基线，供 ResearchCopilot 闭环发现新的在线共形预测方法。
 
 ## 文件
 
@@ -25,19 +25,19 @@ python -m examples.bandits_fvtg_cp.benchmark.run_benchmark --method fvtg_cp --sp
 python -m examples.bandits_fvtg_cp.benchmark.run_benchmark --method fvtg_cp --split full --no-thermostat
 ```
 
-## 运行 ScientistTwo 演示
+## 运行 ResearchCopilot 演示
 
 ```bash
-python -m scientist_two init --problem examples/bandits_fvtg_cp/problem.json --adapter demo --run-id bandits-fvtg-cp-demo
-python -m scientist_two run bandits-fvtg-cp-demo
-python -m scientist_two status bandits-fvtg-cp-demo
+python -m research_copilot init --problem examples/bandits_fvtg_cp/problem.json --adapter demo --run-id bandits-fvtg-cp-demo
+python -m research_copilot run bandits-fvtg-cp-demo
+python -m research_copilot status bandits-fvtg-cp-demo
 ```
 
 真实 Orca 多代理运行：
 
 ```bash
-python -m scientist_two init --problem examples/bandits_fvtg_cp/problem.json --adapter orca --run-id bandits-orca
-python -m scientist_two run bandits-orca
+python -m research_copilot init --problem examples/bandits_fvtg_cp/problem.json --adapter orca --run-id bandits-orca
+python -m research_copilot run bandits-orca
 ```
 
 ## 诚实说明

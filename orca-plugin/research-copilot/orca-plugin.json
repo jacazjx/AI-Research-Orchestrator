@@ -1,9 +1,9 @@
 {
   "manifestVersion": 2,
-  "id": "scientist-two",
+  "id": "research-copilot",
   "name": "ResearchCopilot",
   "version": "0.2.0",
-  "description": "ResearchCopilot: project research console for ScientistTwo runs plus a global Dashboard listing every Orca project, project tags, research-project creation, new-run creation, and global cross-agent settings.",
+  "description": "ResearchCopilot: project research console for ResearchCopilot runs plus a global Dashboard listing every Orca project, project tags, research-project creation, new-run creation, and global cross-agent settings.",
   "engines": {
     "orca": ">=1.4.248"
   },
@@ -13,7 +13,7 @@
   "contributes": {
     "panels": [
       {
-        "id": "scientist-two",
+        "id": "research-copilot",
         "title": "ResearchCopilot",
         "icon": "activity",
         "entry": "src/panel.html",
@@ -31,16 +31,16 @@
       {
         "key": "pythonCommand",
         "title": "Python 命令",
-        "description": "运行 scientist-two CLI 的 Python 可执行文件（需能 import scientist_two，或在项目根目录执行）。",
+        "description": "运行 research-copilot CLI 的 Python 可执行文件（需能 import research_copilot，或在项目根目录执行）。",
         "type": "string",
         "default": "python"
       },
       {
         "key": "cliModule",
         "title": "CLI 模块名",
-        "description": "以 python -m <模块> 方式调用的 ScientistTwo 模块。",
+        "description": "以 python -m <模块> 方式调用的 ResearchCopilot 模块。",
         "type": "string",
-        "default": "scientist_two"
+        "default": "research_copilot"
       }
     ]
   },

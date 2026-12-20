@@ -5,9 +5,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scientist_two.adapters.mock import MockAdapter
-from scientist_two.engine import Engine
-from scientist_two.validation import ResultValidationError, normalize_result
+from research_copilot.adapters.mock import MockAdapter
+from research_copilot.engine import Engine
+from research_copilot.validation import ResultValidationError, normalize_result
 from tests.util import setup_run
 
 FAST_BUDGETS = {
@@ -263,7 +263,7 @@ class ScoreVerifierTests(EngineFixTestBase):
 
 class RetryTests(EngineFixTestBase):
     def test_invalid_result_re_dispatches_through_adapter_retry(self) -> None:
-        from scientist_two.adapters.base import PollResult
+        from research_copilot.adapters.base import PollResult
 
         class RetryOnceAdapter(MockAdapter):
             def __init__(self, *args, **kwargs):

@@ -6,10 +6,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scientist_two.config import build_run_config, load_problem
-from scientist_two.skill_library import LIBRARY_ENV, active_pool, manage_library
-from scientist_two.skills import POOL_ENV
-from scientist_two.store import RunStore
+from research_copilot.config import build_run_config, load_problem
+from research_copilot.skill_library import LIBRARY_ENV, active_pool, manage_library
+from research_copilot.skills import POOL_ENV
+from research_copilot.store import RunStore
 from tests.test_skill_pool import put_pool
 from tests.util import make_problem
 

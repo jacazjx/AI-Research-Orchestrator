@@ -4,7 +4,7 @@ This adapter is an **illustrative test bed**, not an autonomous discovery
 engine.  The scripted role responses reference the bundled FVTG-CP reference
 implementation and execute the real benchmark harness for baseline, candidate,
 ablation, rebuttal, and integrity-reproduction runs.  It exists so the full
-ScientistTwo loop and the Orca panel can be exercised end-to-end without
+ResearchCopilot loop and the Orca panel can be exercised end-to-end without
 spending LLM/Orca worker budgets.
 
 Real autonomous research uses ``--adapter orca`` so Claude / Codex /
@@ -23,8 +23,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from scientist_two.adapters.mock import MockAdapter
-from scientist_two.integrity import compare_metric_dicts
+from research_copilot.adapters.mock import MockAdapter
+from research_copilot.integrity import compare_metric_dicts
 
 from .benchmark.methods import FVTGCP, make_method
 from .benchmark.metrics import aggregate, evaluate_stream
@@ -480,7 +480,7 @@ class DemoAdapter(MockAdapter):
         lines: list[str] = []
         lines.append("# Thermodynamically Stabilized Online Conformal Prediction: A Nose-Hoover Approach to Bounded, Asymmetric Prediction Intervals")
         lines.append("")
-        lines.append("**ScientistTwo (Orca) demo reference draft** — generated from the Bandits (FVTG-CP) problem pack.")
+        lines.append("**ResearchCopilot (Orca) demo reference draft** — generated from the Bandits (FVTG-CP) problem pack.")
         lines.append("")
         lines.append("## Abstract")
         lines.append("")
@@ -629,7 +629,7 @@ class DemoAdapter(MockAdapter):
 \usepackage{{booktabs}}
 \usepackage{{amsmath}}
 \title{{Thermodynamically Stabilized Online Conformal Prediction: A Nos\'e--Hoover Approach to Bounded, Asymmetric Prediction Intervals}}
-\author{{ScientistTwo (Orca) demo reference draft}}
+\author{{ResearchCopilot (Orca) demo reference draft}}
 \date{{}}
 \begin{{document}}
 \maketitle
