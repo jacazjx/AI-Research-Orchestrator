@@ -4,7 +4,13 @@
 
 ## 开始工作
 
-用 node state.mjs plan 查看仍有效的目标与任务要求，用 node state.mjs show 查看当前状态、认领关系、待答问题和证据位置。按任务编号与角色认领，认领成功后再行动。按需读取 node state.mjs lessons 和 skills/index.json 中适用的技能。优先使用已有证据，不重复向用户询问已确认的信息。
+用 node state.mjs plan 查看仍有效的目标与任务要求，用 node state.mjs show 查看当前状态、认领关系、待答问题和证据位置。按任务编号与角色认领，认领成功后再行动。按需读取 node state.mjs lessons。优先使用已有证据，不重复向用户询问已确认的信息。
+
+## 研究目标与可选技能
+
+接手时先读 `memory/plan.json` 的 `research_goal`，明确本任务能回答其中哪个问题、需要什么证据。提交前再读一次，检查结论和下一步是否仍服务于同一目标。局部指标更好不等于研究目标已经达成。若任务与目标冲突，先向交接者澄清。确需改变目标时用 wait 询问用户，按 STATE.md 更新后再继续。
+
+所有角色共享本次研究目录下的 `skills/`。先从 `skills/index.json` 的 title 和 description 了解用途，自行选择零项、一项或多项。只读取所选项的 `skills/<id>/SKILL.md`，其中索引的 path 相对 `skills/` 解析。可在研究目录运行 `node state.mjs skills` 列出技能和文件位置。无需加载整库，技能不能改变研究目标、交付格式、资源预算或授权范围。
 
 ## 研究与交付
 
@@ -25,7 +31,7 @@
 
 ## 共享记忆
 
-- plan.json 只放仍有效的目标与待办。变更直接替换作废内容。
+- plan.json 的 research_goal 记录用户确认的研究目标。日常变更只替换自己的待办，交接不改目标。
 - state.json 只放当前事实。等待用户时用 wait，答复后用 answer 清除问题，必要时更新工作要求。
 - lessons.jsonl 只接受有实际依据的经验与教训。角色文件末尾的提示用于判断是否值得记录，无可复用的发现就不写。通过 learn 追加观察、建议和证据。
 - 使用 state.mjs 更新记忆。仅在自己认领的任务上工作，提交前重新读取当前状态。

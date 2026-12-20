@@ -115,7 +115,7 @@ export type AgentModelCatalog = {
 export type RunDetail = {
   workflow?: {
     rev?: number
-    plan: { title: string; goal: string; steps: Record<string, string> }
+    plan: { title: string; research_goal: string; steps: Record<string, string> }
     tasks: Array<{ id: string; role: string; idea_id: string; owner?: string; state: string; question?: string; evidence?: string }>
     blocker?: string
     outputs: Record<string, string>

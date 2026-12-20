@@ -747,10 +747,6 @@
           method_code_alignment: '方法-代码对齐 (I4)'
         };
         var AGENT_OPTIONS = ['claude', 'codex', 'antigravity', 'cursor', 'copilot'];
-        var ADAPTER_OPTIONS = [
-          { value: 'demo', label: 'demo（离线脚本示例）' },
-          { value: 'mock', label: 'mock（确定性测试）' }
-        ];
         var SUBMISSION_STAGES = [
           { id: 'preparing', label: '准备中' },
           { id: 'drafted', label: '初稿完成' },
@@ -808,7 +804,6 @@
           runs: [],
           showLauncher: false,
           assignments: {},
-          problems: [],
           selectedRunId: readStored('researchCopilot.selectedRunId', null),
           detail: null,
           detailLoading: false,
@@ -819,10 +814,6 @@
           lastUpdated: null,
           tab: readStored('researchCopilot.tab', 'flow'),
           view: 'dashboard',
-          problemPath: '',
-          adapter: 'demo',
-          runIdInput: '',
-          startAfterCreate: false,
           note: '',
           showSubmission: readStored('researchCopilot.showSubmission', '1') !== '0',
           problemAgent: readStored('researchCopilot.problemAgent', 'claude'),
@@ -1124,7 +1115,6 @@
             state.projectName = res.projectName || (nextProjectPath ? nextProjectPath.split(/[\\/]/).filter(Boolean).pop() : null);
             state.runs = Array.isArray(res.runs) ? res.runs : [];
             if (state.runs.length) state.justStarted = false;
-            state.problems = Array.isArray(res.problems) ? res.problems : [];
             state.agentCards = Array.isArray(res.agentCards) ? res.agentCards : [];
             state.hideDefaultCards = !!res.hideDefaultCards;
             var entry = res.assignments && res.assignments.limitation_extractor;
@@ -1161,14 +1151,6 @@
             if (next !== state.selectedRunId) resetRunDetail();
             state.selectedRunId = next;
             if (next) safeSet('researchCopilot.selectedRunId', next);
-            var readyProblems = state.problems.filter(function (p) { return p.ready !== false; });
-            var problemExists = false;
-            for (var j = 0; j < readyProblems.length; j++) {
-              if (readyProblems[j].path === state.problemPath) { problemExists = true; break; }
-            }
-            if (projectChanged || !state.problemPath || !problemExists) {
-              state.problemPath = readyProblems.length ? readyProblems[0].path : '';
-            }
             if (next) await refreshDetail(next, silent);
           } catch (e) {
             if (!silent && workspace === workspaceRevision && selection === selectionRevision) {
@@ -1576,61 +1558,6 @@
             state.busy = null;
             render();
           }
-        }
-
-        async function startRun() {
-          if (state.busy) return;
-          if (!state.projectPath) {
-            state.error = '未检测到 Orca 工作区';
-            render();
-            return;
-          }
-          if (!state.problemPath) {
-            state.error = '该项目没有可用的 problem.json';
-            render();
-            return;
-          }
-          var targetProject = state.projectPath;
-          var targetWorkspace = state.workspaceId;
-          var targetRevision = workspaceRevision;
-          var launchAfterCreate = state.startAfterCreate;
-          state.busy = 'create-run';
-          state.error = null;
-          state.notice = null;
-          render();
-          try {
-            var payload = { problemPath: state.problemPath, adapter: state.adapter };
-            if (targetProject) payload.projectPath = targetProject;
-            if (String(state.runIdInput || '').trim()) payload.runId = String(state.runIdInput).trim();
-            var res = await orca.plugin.request('run.create', payload);
-            if (targetRevision !== workspaceRevision || targetProject !== state.projectPath || targetWorkspace !== state.workspaceId) return;
-            if (!res.ok) {
-              state.error = res.message || '创建研究运行失败';
-            } else {
-              state.notice = res.message || '已创建研究运行';
-              var newId = res.detail && res.detail.run ? res.detail.run.run_id : null;
-              state.runIdInput = '';
-              if (launchAfterCreate && newId && targetWorkspace) {
-                var eng = await orca.plugin.request('run.engine', {
-                  runId: newId,
-                  projectPath: targetProject,
-                  workspaceId: targetWorkspace
-                });
-                if (eng.started) state.notice = state.notice + '；' + eng.message;
-                else state.error = eng.message || '无法启动终端';
-              }
-              await refreshList(newId || undefined, true);
-            }
-          } catch (e) {
-            state.error = errText(e);
-          } finally {
-            state.busy = null;
-            render();
-          }
-        }
-
-        function readyProblemsList() {
-          return (Array.isArray(state.problems) ? state.problems : []).filter(function (p) { return p.ready !== false; });
         }
 
         function ensureProblemModels(force) {
@@ -2206,7 +2133,9 @@
               '<div class="small">' + esc(plan.steps[task.id]) + '</div></div>';
           }).join('');
           var planned = '<div class="stack">' +
-            (plan.goal ? '<div class="small">' + esc(plan.goal) + '</div>' : '') +
+            '<div class="event-main"><div class="event-name">研究目标</div><div class="small" style="white-space:pre-wrap">' +
+            esc(plan.research_goal || (run.status === 'cancelled' ? '研究已取消' : '待与用户确认')) + '</div></div>' +
+            '<div class="event-name">当前任务</div>' +
             (steps || '<div class="small muted">没有待执行的计划。</div>') + '</div>';
 
           var status = run.status === 'waiting_approval' ? '等你回复' : STATUS_LABELS[run.status] || run.status;
@@ -2247,7 +2176,7 @@
               '<div class="event-msg">依据 · ' + esc(item.evidence) + '</div></div>';
           }).join('');
           return card('study-plan', '当前计划', plan.title, planned) +
-            card('study-status', '当前状态', flow.rev == null ? '旧版记录' : '第 ' + flow.rev + ' 版', live) +
+            card('study-status', '当前状态', '第 ' + flow.rev + ' 版', live) +
             card('study-lessons', '经验与教训', lessons ? '最近 30 条，按时间倒序' : '',
               '<div class="stack">' + (lessons || '<div class="small muted">暂无经验或教训。</div>') + '</div>');
         }
@@ -2258,32 +2187,6 @@
             '<span class="small muted">关闭后侧边栏主页面不再显示投稿进度跟踪；可随时回到设置页重新开启，Dashboard 的投稿汇总统计不受影响。</span>' +
             '</div>';
           return card('panel-settings', '面板显示', '选择侧边栏主页面显示的内容卡片。', body);
-        }
-
-        function renderStartRunCard() {
-          var problems = readyProblemsList();
-          var problemOptions = problems.length
-            ? problems.map(function (p) {
-              return '<option value="' + esc(p.path) + '"' + (p.path === state.problemPath ? ' selected' : '') + '>' +
-                esc(p.title + '（' + p.relative + '）') + '</option>';
-            }).join('')
-            : '<option value="">未找到 problem.json</option>';
-          var adapterOptions = ADAPTER_OPTIONS.map(function (a) {
-            return '<option value="' + esc(a.value) + '"' + (a.value === state.adapter ? ' selected' : '') + '>' + esc(a.label) + '</option>';
-          }).join('');
-          var disabled = !problems.length || !state.projectPath || Boolean(state.busy);
-          var body = '<div class="stack">' +
-            '<label class="field"><span>问题包</span><select data-field="problem"' + (problems.length ? '' : ' disabled') + '>' + problemOptions + '</select></label>' +
-            '<div class="grid-2">' +
-            '<label class="field"><span>执行适配器</span><select data-field="adapter">' + adapterOptions + '</select></label>' +
-            '<label class="field"><span>运行 ID（可选）</span><input type="text" data-field="runId" value="' + esc(state.runIdInput) + '" placeholder="留空自动生成" /></label>' +
-            '</div>' +
-            '<label class="checkbox-row"><input type="checkbox" data-field="startAfterCreate"' + (state.startAfterCreate ? ' checked' : '') + ' /> 创建后在 Orca 终端启动运行</label>' +
-            '<div class="row"><button type="button" class="btn primary" data-action="create"' + (disabled ? ' disabled' : '') + '>' +
-            (state.busy === 'create-run' ? '正在创建…' : '开始研究运行') + '</button>' +
-            '<span class="small muted">仅供本地演示或测试，使用旧版 Python 引擎。</span></div>' +
-            '</div>';
-          return card('start-run', '开始研究运行', '在当前项目中基于问题包创建新的研究运行。', body);
         }
 
         async function saveSubmission(patch, successMessage) {
@@ -3126,7 +3029,6 @@
           if (action === 'card-settings-save') { void saveProjectCardSettings(); return; }
           if (action === 'card-settings-cancel') { state.cardSettingsId = null; state.cardSettingsModel = ''; state.cardSettingsEffort = ''; render(); return; }
           if (action === 'engine') { void startEngine(); return; }
-          if (action === 'create') { void startRun(); return; }
           if (action === 'workflow-open') { void editWorkflow(); return; }
           if (action === 'toggle-launcher') {
             state.showLauncher = !state.showLauncher;
@@ -3174,15 +3076,6 @@
           if (field === 'run') {
             try { target.blur(); } catch (e) {}
             void selectRun(target.value);
-          } else if (field === 'problem') {
-            state.problemPath = target.value;
-            try { target.blur(); } catch (e) {}
-          } else if (field === 'adapter') {
-            state.adapter = target.value;
-            try { target.blur(); } catch (e) {}
-          } else if (field === 'startAfterCreate') {
-            state.startAfterCreate = Boolean(target.checked);
-            try { target.blur(); } catch (e) {}
           } else if (field === 'problemAgent') {
             state.problemAgent = target.value || 'claude';
             safeSet('researchCopilot.problemAgent', state.problemAgent);
@@ -3226,7 +3119,6 @@
           if (!target || !target.getAttribute) return;
           var field = target.getAttribute('data-field');
           if (field === 'note') state.note = target.value;
-          else if (field === 'runId') state.runIdInput = target.value;
           else if (field === 'cardSettingsEffort') {
             var cardList = currentAgentCards();
             var card = null;

@@ -174,14 +174,14 @@ test('control actions update the run record through the Python CLI', async () =>
   const batchReassigned: any = await worker.request('run.control', {
     runId: 'r1', projectPath: project, workspaceId: 'w1',
     action: 'reassign',
-    roles: ['baseline_coding', 'subset_engineering'],
+    roles: ['ablation_coding', 'fullset_coding'],
     agent: 'claude',
     model: 'claude-opus-5',
     effort: 'high'
   })
   assert.equal(batchReassigned.ok, true, batchReassigned.message)
   const afterBatch = JSON.parse(fs.readFileSync(path.join(project, '.research', 'runs', 'r1', 'run.json'), 'utf-8'))
-  for (const role of ['baseline_coding', 'subset_engineering']) {
+  for (const role of ['ablation_coding', 'fullset_coding']) {
     assert.equal(afterBatch.config.agents[role].agent, 'claude')
     assert.equal(afterBatch.config.agents[role].model, 'claude-opus-5')
     assert.equal(afterBatch.config.agents[role].effort, 'high')
@@ -437,7 +437,8 @@ test('creates an empty problem pack, launches an agent to fill it and initialize
   assert.equal(template.id, 'new-problem')
   assert.equal(template.title, '')
   assert.equal(template.research_question, '')
-  assert.ok(template.role_agents.baseline_coding)
+  assert.equal(template.role_agents.subset_coding, 'claude')
+  assert.equal(template.role_agents.baseline_coding, undefined)
 
   let listed: any = await worker.request('runs.list', {})
   assert.equal(listed.problems.length, 1)
@@ -937,11 +938,17 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.equal(new Set(profiles.map(p => p.group)).size, 6)
     for (const profile of profiles) {
       assert.ok(profile.label && profile.english && profile.group)
-      assert.deepEqual(profile.sections.map(s => s.title), ['职责','输入','执行','交付','结果格式','可沟通角色','判断与交接','边界','经验与教训'])
+      assert.deepEqual(profile.sections.map(s => s.title), ['职责','输入','执行','交付','结果格式','可沟通角色','判断与交接','边界','经验与教训','可选技能'])
+      assert.match(profile.sections.at(-1).body, /skills\/index\.json/)
       assert.match(profile.sections[3].body, /artifacts\/<task_id>\/result\.json/)
       const example = JSON.parse(profile.sections[4].body.split('```json')[1].split('```')[0])
       assert.equal(example.role, profile.id)
       assert.ok(Object.keys(example.data).length > 0)
+      if (profile.id === 'peer_reviewer') {
+        assert.deepEqual(Object.keys(example.data.readability), ['reader_summary','narrative','language','notation','figures_tables','verdict'])
+        assert.equal(example.data.issues[0].category, 'readability')
+        assert.match(profile.sections[3].body, /issue_id,category,severity/)
+      }
       const adjacent = diagramRoles.filter(id => id !== profile.id &&
         (targets(profile.id).includes(id) || targets(id).includes(profile.id)))
       assert.deepEqual(profile.contacts.map(c => c.role).sort(), adjacent)
@@ -1020,6 +1027,9 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     for (const token of [dir, 'WORKFLOW.md', 'STATE.md', 'roles.json', 'state.mjs', 'limitation_extractor']) {
       assert.ok(prompt.includes(token), token)
     }
+    assert.ok(prompt.includes(path.join(dir, 'skills', 'index.json')))
+    assert.match(prompt, /fixture-review/)
+    assert.doesNotMatch(prompt, /evidence-audit|# Edited/)
     assert.match(prompt, /prompts\/common\.md/)
     assert.match(prompt, /prompts\/roles\/limitation_extractor\.md/)
     assert.match(prompt, /# 提取局限 · Limitation Extractor/)
@@ -1067,12 +1077,20 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       cwd: dir, encoding: 'utf8', input: JSON.stringify(input),
       env: { ...process.env, ORCA_AGENT_SESSION_ID: actor, ORCA_TERMINAL_HANDLE: '' }
     })
+    const catalog = JSON.parse(cli('session1', ['skills']))
+    assert.ok(catalog.some(s => s.id === 'fixture-review'))
+    assert.ok(!catalog.some(s => s.id === 'evidence-audit'))
+    for (const skill of catalog) assert.ok(fs.existsSync(path.join(dir, skill.path)))
     cli('session1', ['claim', 't0', 'limitation_extractor', '1'])
     assert.ok(fs.existsSync(path.join(dir, 'artifacts', 't0')))
-    cli('session1', ['apply', '-'], { action: 'brief', task: 't0', rev: 2, title: '新方向', message: '先比较相关工作' })
+    cli('session1', ['apply', '-'], { action: 'brief', task: 't0', rev: 2, title: '新方向', research_goal: '检验推理耗时', request: '先比较相关工作' })
     cli('session1', ['apply', '-'], { action: 'handoff', task: 't0', rev: 3,
       evidence: 'artifacts/t0/result.json', next: [{ role: 'novelty_checker', idea_id: 'A.1', request: '核对差异' }] })
     const secondPrompt = cli('session1', ['prompt', 't4-1'])
+    assert.match(secondPrompt, /研究目标：检验推理耗时/)
+    assert.match(secondPrompt, /当前任务：核对差异/)
+    assert.match(secondPrompt, /fixture-review/)
+    assert.doesNotMatch(secondPrompt, /evidence-audit|# Edited|先比较相关工作/)
     assert.match(secondPrompt, /# 新颖性检查 · Novelty Checker/)
     assert.match(secondPrompt, /artifacts\/t4-1\/result\.json/)
     assert.doesNotMatch(secondPrompt, /# 提取局限/)

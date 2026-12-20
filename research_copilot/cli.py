@@ -14,7 +14,6 @@ from .adapters import create_adapter
 from .config import build_run_config, load_problem, parse_key_value_overrides
 from .engine import Engine, finalize_terminal_run
 from .models import compact_json, slugify
-from .prompts import PROMPTS_DIR
 from .skill_library import manage_library
 from .store import RunStore, read_run_detail, summarize_run
 
@@ -272,7 +271,6 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         "research_copilot_version": __version__,
         "python": sys.version.split()[0],
         "research_root": str(_research_root(args)),
-        "prompts_dir": str(PROMPTS_DIR),
     }
     orca_bin = args.orca_bin or os.environ.get("ORCA_CLI_COMMAND") or "orca"
     info["orca_bin"] = orca_bin

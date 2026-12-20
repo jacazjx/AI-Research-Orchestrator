@@ -97,8 +97,7 @@ export function prepareStudy(project: string, roles: object, pool: string, libra
 }
 
 export function isStudy(dir: string): boolean {
-  return fs.existsSync(path.join(dir, 'memory', 'state.json')) ||
-    fs.existsSync(path.join(dir, 'memory', '0000000000.json')) || fs.existsSync(path.join(dir, 'coordinator.json'))
+  return fs.existsSync(path.join(dir, 'memory', 'state.json'))
 }
 
 function readRoster(dir: string) {
@@ -133,36 +132,9 @@ function studyPhase(role: string) {
   return 'ideas'
 }
 
-// Only project the effective values of previous formats. Never reinterpret
-// routine operations as research lessons or modify an existing study.
-function previousStudy(dir: string) {
-  const memory = path.join(dir, 'memory')
-  if (fs.existsSync(path.join(memory, '0000000000.json'))) {
-    const last = fs.readdirSync(memory).filter(name => /^\d+\.json$/.test(name)).sort().at(-1)
-    const old = JSON.parse(fs.readFileSync(path.join(memory, last), 'utf8'))
-    const steps = Object.fromEntries(old.tasks.map(t => [t.id, t.request]))
-    const tasks = old.tasks.map(({ request, context, parent, ...currentTask }) => currentTask)
-    const outputs = Object.fromEntries(old.deliveries.map(d => [d.idea_id, d.evidence]))
-    return { plan: { title: old.title, goal: old.brief, steps },
-      state: { status: old.status, created_at: old.created_at, updated_at: old.updated_at, tasks, outputs } }
-  }
-  const record = JSON.parse(fs.readFileSync(path.join(dir, 'coordinator.json'), 'utf8'))
-  const file = path.join(dir, 'decisions.jsonl')
-  let last = {}
-  if (fs.existsSync(file)) {
-    for (const line of fs.readFileSync(file, 'utf8').trim().split(/\r?\n/).reverse()) {
-      try { last = JSON.parse(line); break } catch { /* incomplete final line */ }
-    }
-  }
-  return { plan: { title: last.title || '旧研究对话', goal: '', steps: {} },
-    state: { created_at: record.created_at, updated_at: last.ts || record.created_at, status: last.status || 'initialized',
-      tasks: [], outputs: {}, phase: last.phase, blocker: last.next || last.message } }
-}
-
 export function studyDetail(dir: string, includeLessons = true): RunDetail | null {
   if (!isStudy(dir)) return null
-  const layered = fs.existsSync(path.join(dir, 'memory', 'state.json'))
-  const { state, plan } = layered ? { state: current(dir), plan: readPlan(dir) } : previousStudy(dir)
+  const state = current(dir), plan = readPlan(dir)
   const graphFile = path.join(dir, 'WORKFLOW.md')
   const graph = includeLessons && fs.existsSync(graphFile) ? graphFor(fs.readFileSync(graphFile, 'utf8')) : null
   const roster = includeLessons && fs.existsSync(path.join(dir, 'roles.json')) ? readRoster(dir) : null
@@ -173,7 +145,7 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
   const waiting = state.tasks.find(t => t.state === 'waiting')
   const focus = waiting || state.tasks.find(t => t.state === 'active') || state.tasks[0]
   const phase = state.phase || (state.status === 'completed' ? 'completed' :
-    plan.goal && focus ? studyPhase(focus.role) : 'conversation')
+    plan.research_goal && focus ? studyPhase(focus.role) : 'conversation')
   const summary = {
     run_id: path.basename(dir), adapter: 'agent', problem_id: null, title: plan.title,
     phase, status: state.status, created_at: state.created_at, updated_at: state.updated_at,
@@ -182,13 +154,13 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
     pending_gate: state.status === 'waiting_approval' ? { id: waiting?.id || 'conversation', message: waiting?.question || state.blocker || '等待用户回复' } : null
   }
   return {
-    summary, run: { ...summary, outcome: null, research_question: plan.goal || null, ...(agents && { agents }) },
+    summary, run: { ...summary, outcome: null, research_question: plan.research_goal || null, ...(agents && { agents }) },
     workflow: { roleLabels: WORKFLOW_ROLES, directory: dir, ...(graph && { graph }),
       plan, tasks: state.tasks, outputs: state.outputs,
       ...(state.rev != null && { rev: state.rev }),
       ...(state.blocker && { blocker: state.blocker }),
       ...(state.role_sessions && { roleSessions: state.role_sessions }),
-      lessons: layered && includeLessons ? readLessons(dir) : [] },
+      lessons: includeLessons ? readLessons(dir) : [] },
     progress: {}, tasks: [], events: []
   }
 }

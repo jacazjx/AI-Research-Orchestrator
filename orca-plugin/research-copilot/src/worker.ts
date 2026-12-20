@@ -60,23 +60,10 @@ const SUBMISSION_STAGE_LABELS: Record<SubmissionStage, string> = {
 }
 const DEFAULT_PERSONALIZATION: Personalization = { background: '', accent: '', cardOpacity: 1 }
 const workflowRoleIds = Object.keys(WORKFLOW_ROLES)
-const FALLBACK_BASE_AGENTS = {
-  default_agent: 'antigravity',
-  role_agents: {
-    baseline_coding: 'claude',
-    subset_coding: 'claude',
-    subset_engineering: 'claude',
-    fullset_coding: 'claude',
-    fullset_engineering: 'claude',
-    ablation_coding: 'claude',
-    rebuttal_coding: 'claude',
-    validation_filter: 'claude',
-    code_auditor: 'claude',
-    score_verifier: 'claude',
-    peer_reviewer: 'codex',
-    meta_reviewer: 'codex',
-    reference_verifier: 'codex'
-  }
+const defaultAgent = 'antigravity'
+const roleAgents: Record<string, string> = {
+  subset_coding: 'claude', fullset_coding: 'claude', ablation_coding: 'claude',
+  paper_enhancer: 'claude', peer_reviewer: 'codex', meta_reviewer: 'codex'
 }
 
 type HostAnswers = {
@@ -194,7 +181,7 @@ function normalizeOverrideMap(raw: unknown): Record<string, Record<string, any>>
     ? asRecord(record.agents)
     : record
   const out: Record<string, Record<string, any>> = {}
-  for (const role of Object.keys(source)) {
+  for (const role of workflowRoleIds) {
     const value = source[role]
     let entry: Record<string, any> | null = null
     if (typeof value === 'string' && value.trim()) {
@@ -241,12 +228,6 @@ function readGlobalAgentOverrides(): Record<string, Record<string, any>> {
   return normalizeOverrideMap(readJsonFile(globalAgentsPath()))
 }
 
-// Retired role preferences stay on disk for legacy runs.
-function workflowOverrides() {
-  const overrides = readGlobalAgentOverrides()
-  return Object.fromEntries(workflowRoleIds.filter(id => overrides[id]).map(id => [id, overrides[id]]))
-}
-
 function readGlobalAgentCards(): AgentCard[] {
   const raw = asRecord(readJsonFile(globalAgentsPath()))
   const cards = raw.agent_cards !== undefined ? raw.agent_cards : raw.model_cards
@@ -276,34 +257,8 @@ function writeGlobalAgentOverrides(overrides: Record<string, Record<string, any>
   writeGlobalPayload(overrides, readGlobalAgentCards())
 }
 
-function writeGlobalAgentCards(agentCards: AgentCard[]): void {
-  writeGlobalPayload(readGlobalAgentOverrides(), agentCards)
-}
-
-function baseAgentMap(legacy = false): Record<string, { agent: string }> {
-  let defaultAgent = FALLBACK_BASE_AGENTS.default_agent
-  let roleAgents: Record<string, any> = { ...FALLBACK_BASE_AGENTS.role_agents }
-  const pkgRoot = detectPackageRoot()
-  if (pkgRoot) {
-    const problem = asRecord(readJsonFile(path.join(pkgRoot, 'examples', 'bandits_fvtg_cp', 'problem.json')))
-    if (typeof problem.default_agent === 'string' && problem.default_agent.trim()) {
-      defaultAgent = problem.default_agent.trim()
-    }
-    if (problem.role_agents && typeof problem.role_agents === 'object' && !Array.isArray(problem.role_agents)) {
-      roleAgents = asRecord(problem.role_agents)
-    }
-  }
-  const out: Record<string, { agent: string }> = {}
-  for (const role of legacy ? Object.keys(roleAgents) : workflowRoleIds) {
-    const configured = roleAgents[role] !== undefined ? roleAgents[role] : roleAgents['*']
-    let agent = defaultAgent
-    if (typeof configured === 'string' && configured.trim()) agent = configured.trim()
-    else if (configured && typeof configured === 'object' && typeof (configured as any).agent === 'string') {
-      agent = String((configured as any).agent)
-    }
-    out[role] = { agent }
-  }
-  return out
+function baseAgentMap(): Record<string, { agent: string }> {
+  return Object.fromEntries(workflowRoleIds.map(id => [id, { agent: roleAgents[id] || defaultAgent }]))
 }
 
 function mergeAgentEntry(base: unknown, globalEntry: unknown, projectEntry: unknown): Record<string, any> {
@@ -341,12 +296,12 @@ function effectiveRunAgents(configAgents: unknown, configOverrides: unknown): Re
   const base = asRecord(configAgents)
   const globalOverrides = readGlobalAgentOverrides()
   const projectOverrides = normalizeOverrideMap(configOverrides)
-  const fallback = baseAgentMap(true)
+  const fallback = baseAgentMap()
   const roles = workflowRoleIds.filter(role => role !== 'meta_idea_refiner')
   const out: Record<string, Record<string, any>> = {}
   for (const role of roles) {
     const entry = mergeAgentEntry(base[role] || fallback[role], globalOverrides[role], projectOverrides[role])
-    if (!entry.agent) entry.agent = (fallback[role] && fallback[role].agent) || FALLBACK_BASE_AGENTS.default_agent
+    if (!entry.agent) entry.agent = (fallback[role] && fallback[role].agent) || defaultAgent
     out[role] = entry
   }
   return out
@@ -380,7 +335,7 @@ async function projectDefaults(orca: OrcaWorkerApi, project: string) {
   const stored = asRecord(await safeHostCall(orca, 'storage.get', { key: 'workflowAssignments' }))
   const projects = asRecord('value' in stored ? stored.value : stored)
   const local = asRecord(projects[project])
-  const defaults = workflowOverrides()
+  const defaults = readGlobalAgentOverrides()
   for (const role of workflowRoleIds) {
     if (local[role] === null) delete defaults[role]
     else if (local[role]) defaults[role] = local[role]
@@ -1040,22 +995,6 @@ function listProblemsFromDisk(projectPath: string): ProblemInfo[] {
   }
   out.sort((a, b) => a.title.localeCompare(b.title))
   return out
-}
-
-function problemDefaults(): { defaultAgent: string; roleAgents: Record<string, string> } {
-  const base = baseAgentMap(true)
-  let defaultAgent = FALLBACK_BASE_AGENTS.default_agent
-  const pkgRoot = detectPackageRoot()
-  if (pkgRoot) {
-    const sample = asRecord(readJsonFile(path.join(pkgRoot, 'examples', 'bandits_fvtg_cp', 'problem.json')))
-    if (typeof sample.default_agent === 'string' && sample.default_agent.trim()) defaultAgent = sample.default_agent.trim()
-  }
-  const roleAgents: Record<string, string> = {}
-  for (const role of Object.keys(base)) {
-    const agent = base[role] && base[role].agent
-    if (agent && agent !== defaultAgent) roleAgents[role] = agent
-  }
-  return { defaultAgent, roleAgents }
 }
 
 function ensureWorkspaceScaffold(projectPath: string): string[] {
@@ -1926,7 +1865,6 @@ export default function activate(orca: OrcaWorkerApi): void {
           }
         }
       }
-      const defaults = problemDefaults()
       const template = {
         schema_version: 1,
         id: problemId,
@@ -1939,8 +1877,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         constraints: [],
         deliverables: [],
         acceptance: {},
-        default_agent: defaults.defaultAgent,
-        role_agents: defaults.roleAgents,
+        default_agent: defaultAgent,
+        role_agents: roleAgents,
         notes: '空问题包模板：请与 Agent 对话，由 Agent 根据用户想法补全此问题包。'
       }
       fs.mkdirSync(problemDir, { recursive: true })
@@ -2114,7 +2052,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       personalization: readPersonalization(),
       personalizationPath: personalizationPath(),
       globalAgents: effectiveGlobalAgents(),
-      globalOverrides: workflowOverrides(),
+      globalOverrides: readGlobalAgentOverrides(),
       globalAgentCards: readGlobalAgentCards(),
       hideDefaultCards: globalDefaultsHidden(),
       globalPath: globalAgentsPath(),
@@ -2537,7 +2475,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         message: `保存 Agent 卡片失败：${errorText(error)}`,
         cards: readGlobalAgentCards(),
         agents: effectiveGlobalAgents(),
-        overrides: workflowOverrides()
+        overrides: readGlobalAgentOverrides()
       }
     }
     orca.panels.post('global.changed', { reason: 'global.agentCards.set' })
@@ -2547,14 +2485,14 @@ export default function activate(orca: OrcaWorkerApi): void {
       message: '已更新 Agent 卡片',
       cards: normalized,
       agents: effectiveGlobalAgents(),
-      overrides: workflowOverrides()
+      overrides: readGlobalAgentOverrides()
     }
   })
 
   orca.panels.handle('global.agents.get', async () => {
     return {
       agents: effectiveGlobalAgents(),
-      overrides: workflowOverrides(),
+      overrides: readGlobalAgentOverrides(),
       agentCards: readGlobalAgentCards(),
       path: globalAgentsPath(),
       baseAgents: baseAgentMap()
@@ -2574,7 +2512,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         const agents = effectiveGlobalAgents()
         orca.panels.post('global.changed', { reason: 'global.agents.set', role: roleId })
         orca.panels.post('projects.changed', { reason: 'global.agents.set' })
-        return { ok: true, message: `已恢复角色默认：${roleId}`, agents, overrides: workflowOverrides() }
+        return { ok: true, message: `已恢复角色默认：${roleId}`, agents, overrides: readGlobalAgentOverrides() }
       }
       if (!agentId && modelId) {
         // Resolve the owning Agent from the catalog when only a model was sent.
@@ -2607,7 +2545,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     orca.panels.post('global.changed', { reason: 'global.agents.set', role: roleId, agent: agentId, model: modelId })
     orca.panels.post('projects.changed', { reason: 'global.agents.set' })
     const selection = modelId ? `${agentId} · ${modelId}` : agentId
-    return { ok: true, message: `已更新全局模型分工：${roleId} → ${selection}`, agents, overrides: workflowOverrides() }
+    return { ok: true, message: `已更新全局模型分工：${roleId} → ${selection}`, agents, overrides: readGlobalAgentOverrides() }
   })
 
   orca.panels.handle('global.agents.reset', async () => {

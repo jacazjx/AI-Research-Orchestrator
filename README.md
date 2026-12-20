@@ -6,7 +6,7 @@
 [`#theory/Bandits (FVTG-CP)`](https://scientist-two.github.io/#theory/Bandits%20(FVTG-CP))
 对应的示例问题包与离线可复现实验基准。
 
-## 0.3.0 在 Orca 中开展研究
+## 0.3.1 在 Orca 中开展研究
 
 1. 点击「编辑工作流」查看或修改项目中的 `.research_copilot/WORKFLOW.md`。[默认工作流](orca-plugin/research-copilot/WORKFLOW.md)定义交接路径，[共享记忆规范](orca-plugin/research-copilot/STATE.md)定义如何认领任务、记录证据和处理分支。项目已有自定义工作流时保留原文件。协作图须按默认模板一行写一条箭头。
 2. 选择负责局限提取的 Agent，点击「开始研究」。插件只打开第一个角色。它和你确认目标、预算与交付物，记录到共享记忆后交接给新颖性检查。
@@ -22,7 +22,7 @@
 | 同行评审 | [同行评审](prompts/roles/peer_reviewer.md)、[逐条回应](prompts/roles/rebuttal_planner.md) | 2 |
 | 元评审 | [元评审](prompts/roles/meta_reviewer.md)、[元评审后改进](prompts/roles/meta_idea_refiner.md) | 2 |
 
-在 Dashboard 的「全局设置」中单击角色，可查看职责、输入、执行、交付、结果格式、可沟通角色、判断与交接、边界和经验教训。项目侧栏的「设置」也提供同一份角色说明。选择「开始研究」时，插件将[共用规则](prompts/common.md)和 16 份角色文件保存到本次研究的 `prompts/`。接手者读取自己的角色文件和共享记忆，已有研究沿用创建时的版本。
+在 Dashboard 的「全局设置」中单击角色，可查看职责、输入、执行、交付、结果格式、可沟通角色、判断与交接、边界、经验教训和可选技能。项目侧栏的「设置」也提供同一份角色说明。选择「开始研究」时，插件将[共用规则](prompts/common.md)和 16 份角色文件保存到本次研究的 `prompts/`。接手者读取自己的角色文件和共享记忆，已有研究沿用创建时的版本。
 
 修改 `prompts/roles/` 中的 Markdown 后，运行 `python scripts/gen_prompts.py` 更新独立安装包。开发目录直接读取 Markdown。
 
@@ -36,9 +36,15 @@
 
 | 文件 | 用途 | 查看命令 |
 | --- | --- | --- |
-| `plan.json` | 当前目标、约束和仍需执行的任务。作废内容直接移除 | `node state.mjs plan` |
+| `plan.json` | 用户确认的 `research_goal` 和当前各任务的 `steps`。作废内容直接移除 | `node state.mjs plan` |
 | `state.json` | 当前状态、认领会话、未解决问题和有效成果位置 | `node state.mjs show` |
 | `lessons.jsonl` | 经验与教训。只有角色主动提交 learn 时追加 | `node state.mjs lessons` |
+
+当前计划将研究目标和眼前的任务分开显示。首次用 `brief` 记录研究目标、约束和成功标准。每次交接都带上目标和本任务的要求。只有用户明确同意改题后，才用 `plan` 或 `answer` 提交新的 `research_goal` 和 `user_confirmed: true`。完成时保留目标，取消整项研究时清空目标。
+
+在研究目录运行 `node state.mjs skills` 查看本次启用的技能及文件路径。所有角色均可自选零项、一项或多项。启动后修改技能库不会影响本次研究。
+
+同行评审在 `review.md` 与 `result.json` 中单独报告可读性。评审者检查叙事、语言、符号与图表，在 `issues.csv` 标出阅读障碍的原文位置、影响、修改建议和复读标准。逐条回应和修订沿用同一编号，独立评审者重读修订稿后再判断问题是否解决。
 
 计划和状态都不保留历史版本。旧记录留在磁盘上，不在插件中显示。
 
@@ -230,10 +236,9 @@ python -m research_copilot doctor [--json]
 research_copilot/
 ├─ engine.py        # 可恢复状态机：全部阶段、循环、预算、gate、重试、修复与定稿
 ├─ store.py         # 磁盘记录、控制操作、事件与详情视图
-├─ roles.py         # 27 个角色定义（提示文件、是否隔离、超时、必需字段）
+├─ roles.py         # 独立 Python CLI 的任务定义（隔离、超时、必需字段）
 ├─ validation.py    # worker 结果校验/容错
 ├─ prompts.py       # 旧版 Python 任务提示词组装
-├─ legacy_prompts/  # 旧引擎的公共规则和 27 个角色提示
 ├─ config.py        # problem.json 加载与默认预算
 ├─ integrity.py     # CoE 四项审计聚合与报告
 └─ adapters/

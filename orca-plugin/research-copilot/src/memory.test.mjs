@@ -49,7 +49,7 @@ test('direct neighbors can ask in either direction while a reverse handoff stays
   const upstream = peers.find(p => p.role === 'novelty_checker')
   assert.ok(upstream.upstream && !upstream.downstream)
   step('claim')
-  step('brief', { title: 'Reverse question' })
+  step('brief', { title: 'Reverse question', research_goal: '验证初始问题' })
   pass('novelty_checker')
   step('claim')
   pass('subset_critic')
@@ -62,7 +62,7 @@ test('direct neighbors can ask in either direction while a reverse handoff stays
 test('each feedback loop rejoins the study and a parallel candidate cannot finish it early', t => {
   const { root, pass, step, routes } = create(t)
   step('claim')
-  step('brief', { title: 'Feedback' })
+  step('brief', { title: 'Feedback', research_goal: '验证初始问题' })
   const visited = new Set()
   const walk = sequence => {
     for (const to of sequence.split(' ')) {
@@ -98,6 +98,7 @@ test('each feedback loop rejoins the study and a parallel candidate cannot finis
   assert.equal(end.status, 'completed')
   assert.deepEqual(end.outputs, { A: 'results.md' })
   assert.deepEqual(readPlan(root).steps, {})
+  assert.equal(readPlan(root).research_goal, '验证初始问题')
   assert.deepEqual(readLessons(root), [])
   assert.equal(end.tasks.length, 0)
   assert.throws(() => step('claim'), /已结束/)
@@ -127,7 +128,7 @@ test('only one session can claim a task, and interruption preserves the original
   assert.throws(() => step('answer', { actor: original }), /认领者/)
   step('answer', { message: '只做文献分析' })
   assert.throws(() => pass('novelty_checker'), /目标/)
-  step('brief', { title: 'T' })
+  step('brief', { title: 'T', research_goal: '验证初始问题' })
   assert.throws(() => pass('fullset_coding'), /路径/)
   assert.throws(() => step('deliver'), /出口/)
   step('pause')
@@ -140,17 +141,46 @@ test('only one session can claim a task, and interruption preserves the original
   assert.equal(step('stop').status, 'stopped')
 })
 
+test('the shared research goal survives parallel task changes and only changes upon user confirmation', t => {
+  const { root, step, pass } = create(t)
+  step('claim')
+  assert.throws(() => step('brief', { title: '标题' }), /research_goal/)
+  step('brief', { title: '标题', research_goal: '同等准确率下降低推理时间' })
+  assert.throws(() => step('brief', { title: '新标题', research_goal: '改题' }), /首次/)
+  pass('novelty_checker')
+  step('claim')
+  pass('subset_coding', 'subset_coding')
+  step('claim')
+  step('plan', { request: '记录耗时' })
+  assert.throws(() => step('plan', { request: '改方向', research_goal: '只看准确率' }), /用户确认/)
+  assert.equal(readPlan(root).research_goal, '同等准确率下降低推理时间')
+  step('wait', { message: '是否只比较 CPU？' })
+  assert.throws(() => step('answer', { research_goal: '修改范围' }), /用户确认/)
+  step('answer', { user_confirmed: true, research_goal: '同等准确率下降低 CPU 推理时间' })
+  assert.equal(readPlan(root).research_goal, '同等准确率下降低 CPU 推理时间')
+  assert.deepEqual(Object.values(readPlan(root).steps), ['记录耗时', 'evaluate'])
+})
+
+test('reading a 0.3.0 plan exposes its goal without rewriting the study', t => {
+  const {root} = create(t)
+  const file = path.join(root, 'memory', 'plan.json')
+  const old = JSON.stringify({title: '标题', goal: '目标', steps: {t0:'确认'}})
+  fs.writeFileSync(file, old)
+  assert.equal(readPlan(root).research_goal, '目标')
+  assert.equal(fs.readFileSync(file, 'utf8'), old)
+})
+
 test('a plan replaces obsolete instructions, status forgets resolved questions, only lessons accumulate', t => {
   const { root, step, pass } = create(t)
   const dir = path.join(root, 'memory')
   step('claim')
-  step('brief', { title: '旧标题', goal: '旧目标', request: '作废方案' })
-  step('plan', { title: '新标题', goal: '限定数据范围', request: '先检查数据' })
+  step('brief', { title: '旧标题', research_goal: '旧目标', request: '作废方案' })
+  step('plan', { user_confirmed: true, title: '新标题', research_goal: '限定数据范围', request: '先检查数据' })
   step('wait', { message: '原始数据是否可用？' })
   step('answer', { message: '过期回答', request: '比较公开数据' })
   step('recover', { message: '原会话不再运行' })
   step('claim')
-  assert.deepEqual(readPlan(root), { title: '新标题', goal: '限定数据范围', steps: { t0: '比较公开数据' } })
+  assert.deepEqual(readPlan(root), { title: '新标题', research_goal: '限定数据范围', steps: { t0: '比较公开数据' } })
   assert.deepEqual(readLessons(root), [])
   const first = { kind: 'lesson', observation: '未划分来源', takeaway: '按来源隔离样本' }
   step('learn', first)
@@ -175,7 +205,7 @@ test('a plan replaces obsolete instructions, status forgets resolved questions, 
 test('retiring one branch removes only its plan, cancellation leaves no active instructions', t => {
   const { root, step, pass } = create(t)
   step('claim')
-  step('brief', { title: 'Scope' })
+  step('brief', { title: 'Scope', research_goal: '验证初始问题' })
   pass('novelty_checker')
   step('claim')
   const {next} = step('handoff', { next: [
@@ -189,7 +219,7 @@ test('retiring one branch removes only its plan, cancellation leaves no active i
   assert.deepEqual(readPlan(root).steps, { [next[1].id]: 'test B' })
   assert.equal(step('cancel').status, 'cancelled')
   assert.deepEqual(readPlan(root).steps, {})
-  assert.equal(readPlan(root).goal, '')
+  assert.equal(readPlan(root).research_goal, '')
   assert.throws(() => step('claim'), /已结束/)
 })
 
@@ -208,7 +238,7 @@ test('parallel role windows are addressable by candidate and recovery retires on
   const windows = () => contacts(root, 'subset_critic').find(c => c.role === 'subset_coding').windows
   assert.deepEqual(windows(), [])
   step('claim')
-  step('brief', {title: 'Two candidates'})
+  step('brief', {title: 'Two candidates', research_goal: '验证初始问题' })
   pass('novelty_checker')
   step('claim')
   pass('subset_coding', 'subset_coding')

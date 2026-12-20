@@ -1,10 +1,10 @@
-# 工作区共享记忆规范 v2
+# 工作区共享记忆规范 v3
 
 16 个角色在同一工作区按任务交接。每项研究有独立的 `memory/` 目录。共享记忆分三层，**计划和状态只看现在，只有经验与教训按时间追加**。
 
 | 文件 | 回答的问题 | 写入规则 |
 | --- | --- | --- |
-| `plan.json` | 现在要做什么？ | 保留当前题目、目标与约束、未结束任务的最新要求。修改时直接替换，取消、完成、移交后移除原条目。 |
+| `plan.json` | 要解决什么问题，现在要做什么？ | title 是题目，research_goal 是用户确认的研究目标，steps 只放未结束任务的最新要求。完成、移交或停止时移除对应待办，保留研究目标。取消整项研究时清空目标与待办。 |
 | `state.json` | 现在进展如何？ | 保留当前状态、未结束任务、认领关系、待答问题、输入证据和有效成果位置。已解决的问题、旧负责人、失效的阻碍立即清除。 |
 | `lessons.jsonl` | 哪些经验值得复用，哪些错误应避免？ | 每行一条经验或教训，按时间追加。记录观察、建议、证据及适用的角色和候选。只有明确提交 learn 时才写入。 |
 
@@ -12,11 +12,23 @@
 
 研究材料放在 `artifacts/<任务编号>/`，记忆里只引用当前需要的证据位置。图中的可选方向由 `WORKFLOW.md` 定义，分工由 `roles.json` 定义。不得把整张协作图、所有角色或完整实验记录复制进记忆。
 
+## 研究目标
+
+入口角色先与用户确认要回答的问题、适用范围、成功标准、约束和交付物，用 brief 写入唯一的 `research_goal`。`request` 单独描述眼前工作，后续交接只改变待办。以下是示例，目标和预算以用户实际要求为准。
+
+```json
+{"rev":1,"action":"brief","task":"t0","title":"低成本表格分类","research_goal":"在公开表格数据上检验能否在相同准确率下减少推理时间。沿用既定划分和单卡预算，交付同硬件对照、论文与复现代码。","request":"从现有基线中定位最耗时的步骤。"}
+```
+
+每位角色认领和交接前都要用 `node state.mjs plan` 重读目标，说明当前证据如何回答研究问题。若拟议任务偏离目标，先向上游澄清，必要时 wait 询问用户。只有用户明确更改目标，才在 plan 或 answer 中同时提交完整的 `research_goal` 和 `user_confirmed: true`。此标记由提交者据实填写。旧目标直接替换，不保留变更记录。
+
+运行 `node state.mjs skills` 查看当前研究启用的技能和相对研究目录的文件位置。所有角色可自行按需选用，不必加载整库。
+
 ## 读取和认领
 
 进入本次研究目录，阅读本规范、WORKFLOW.md、roles.json 和 prompts/common.md。按当前任务的角色标识读取 roles.json 中 prompt 指向的文件。以本次研究保存的角色说明为准。需要 Node.js 18 或更新版本。
 
-1. 运行 `node state.mjs plan`，读取 title、goal 和 steps。steps 用任务编号对应当前要求。goal 包含用户确认的目标、范围、预算、授权和交付标准。
+1. 运行 `node state.mjs plan`，读取 title、research_goal 和 steps。steps 用任务编号对应当前要求。research_goal 包含用户确认的目标、范围、预算、授权和交付标准。
 2. 运行 `node state.mjs show`，读取当前 rev、status 和 tasks。按编号找到自己的任务，核对 role、idea_id、state 和 evidence。rev 仅用于防止并发覆盖。outputs 按候选版本保存当前成果位置。
 3. 按需运行 `node state.mjs lessons` 查看最近 30 条经验与教训。需要完整内容时使用 `node state.mjs lessons all`。以当前计划和状态为准，旧经验不会自动改变计划。
 4. 只认领发给自己且仍为 ready 的任务。例如 show 返回 rev 为 1 时使用 `node state.mjs claim t0 limitation_extractor 1`，参数依次是任务编号、角色和刚读到的 rev。身份优先取 ORCA_AGENT_SESSION_ID，其次取 ORCA_TERMINAL_HANDLE。两者均不可用时，核实自己的 Orca 会话标识再设置 RESEARCH_COPILOT_ACTOR。不得借用别人的身份。
@@ -28,9 +40,9 @@
 
 | 操作 | 含义 |
 | --- | --- |
-| brief | 入口角色提交 title、goal 和当前 request。共同目标确认后才可以交接。 |
-| plan | 用 request 完整替换自己的任务要求，不影响并行分支。只有用户确认共同目标改变时才同时填写新的完整 goal 或 title。 |
-| wait / answer | wait 的 message 只写当前待答问题。answer 清除问题，若答复改变工作内容，用 request 替换当前要求。答复影响共同约束时再更新 goal。 |
+| brief | 仅入口任务首次提交 title、research_goal 和当前 request。确认后才可交接。 |
+| plan | 用 request 完整替换自己的任务要求，不影响并行分支。可同时更新题目 title。变更研究目标遵循上面的确认规则。 |
+| wait / answer | wait 的 message 只写当前待答问题。answer 清除问题，若答复改变工作内容，用 request 替换当前要求。用户明确改变研究目标时按上述规则更新 research_goal。 |
 | learn | 在交接或停止前，按需提交 kind、observation、takeaway、evidence。经验用 experience，教训用 lesson。说明什么条件下观察到了什么、以后怎么做、依据在哪里。不记录普通认领、切换或等待。 |
 | handoff | 提供 evidence 和非空 next。每项写 role、idea_id 和完整 request，可分别指定 evidence。移除原任务及其计划，创建接手任务及相应计划。 |
 | recover | 先确认原会话停止或明确放弃，提供 evidence。解除原认领并保留当前要求、输入和待答问题。超时和沉默不能证明退出。 |

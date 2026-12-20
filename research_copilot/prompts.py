@@ -9,16 +9,6 @@ from typing import Any
 from .models import compact_json
 from .roles import ROLE_SPECS
 
-PROMPTS_DIR = Path(__file__).resolve().parent / "legacy_prompts"
-
-
-def _read_prompt_file(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
-
-
 def problem_brief(problem: dict[str, Any]) -> str:
     lines = [f"## Research Problem: {problem.get('title', problem.get('id'))}"]
     if problem.get("domain"):
@@ -78,19 +68,42 @@ Write the result file atomically or as a single final write; do not place partia
 """
 
 
-def common_rules(problem: dict[str, Any]) -> str:
-    doc = _read_prompt_file(PROMPTS_DIR / "common.md")
-    if doc:
-        return doc
-    return """# Shared ResearchCopilot Worker Rules
+WORKER_RULES = """# Shared ResearchCopilot Worker Rules (Orca edition)
 
-You are one specialized agent inside the ResearchCopilot autonomous research loop.
-Follow scientific rigor and the CoE integrity rules:
-- Do not modify evaluation datasets, metrics, or protocol files to manufacture gains.
-- Report negative results honestly; never fabricate numbers.
-- Every numeric claim must come from an executed artifact.
-- Write the required structured result JSON file before ending your turn.
-"""
+You are one specialized worker inside **ResearchCopilot**, an autonomous research system
+orchestrated on the Orca platform. The coordinator hands you a self-contained task with
+inputs and an exact result schema. Other agents (Claude, Codex, Antigravity, ...) handle
+other roles; your job is to do your role well and leave a clean, verifiable handoff.
+
+## Scientific integrity (CoE rules — non-negotiable)
+
+1. **Never modify the evaluation protocol, datasets, metric definitions, or split logic**
+   to manufacture a better number. If a result is negative, report it honestly.
+2. **No fabricated numbers, citations, or artifacts.** Every numeric claim must come from
+   a command you actually ran or an artifact you actually inspected. Record the command.
+3. **Reproducibility:** runnable code must be self-contained. Include the exact command
+   that reproduces your reported metrics, and write scripts to the run artifact directory
+   or your isolated Orca worktree (never loose temp files that vanish).
+4. **Method–code honesty:** describe only components that are actually implemented in the
+   code. If you simplify or drop a component, say so.
+5. **Cite only real papers.** For literature checks, verify title/venue/year; prefer live
+   search when available and record the URL or identifier.
+
+## Working in Orca
+
+- Coding tasks run in an isolated Orca worktree. Treat your current working directory as
+  the workspace root; edit only there. Analysis tasks read from the project and write only
+  under the run artifact directory given in the spec.
+- Do not touch other runs' files or other agents' worktrees.
+- If an operation or experiment fails, report the failure and diagnostics in the result
+  JSON instead of silently substituting invented results.
+
+## Output discipline
+
+- Write the required JSON file exactly once at the end (valid UTF-8 JSON, no trailing
+  commentary inside the file). The coordinator reads that file, not your chat text.
+- Keep `summary` short and factual; put structured evidence in `data`.
+- If you are a dispatched Orca worker, also finish with your normal `worker_done` report."""
 
 
 def build_prompt(
@@ -101,9 +114,6 @@ def build_prompt(
 ) -> str:
     role = task["role"]
     spec = ROLE_SPECS[role]
-    role_doc = _read_prompt_file(PROMPTS_DIR / "roles" / f"{role}.md")
-    if not role_doc:
-        role_doc = f"You are the {role} agent. {spec['description']}"
     workspace = task.get("workspace") or {}
     workspace_text = (
         (
@@ -151,8 +161,8 @@ def build_prompt(
     }
     return "\n\n".join(
         [
-            common_rules(problem),
-            f"# Your Role: `{role}` — {spec.get('label', role)}\n\n{spec['description']}\n\n{role_doc}",
+            WORKER_RULES,
+            f"# Your Role: `{role}` — {spec.get('label', role)}\n\n{spec['description']}",
             problem_brief(problem),
             "## Run Context\n\n```json\n" + compact_json(state_digest) + "\n```",
             "## Task\n\n"

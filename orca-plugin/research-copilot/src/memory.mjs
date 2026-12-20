@@ -84,6 +84,7 @@ export function roleProfile(source, role, graph) {
   })
   const markdown = source.replace('{{workflow.contacts}}', () => entries.join('\n'))
     .replace('{{workflow.handoffs}}', () => transfers.join('\n'))
+    .trimEnd() + '\n\n## 可选技能\n\n在本次研究目录运行 `node state.mjs skills`，或查阅 `skills/index.json`。按当前任务选择零项、一项或多项，只读所选的 `skills/<id>/SKILL.md`。以研究目标和角色交付要求为准。\n'
   const [heading, ...parts] = markdown.trim().split(/^## /m)
   const [name, group] = heading.trim().split(/\r?\n\s*\r?\n/)
   const sections = parts.map(part => {
@@ -104,7 +105,10 @@ export function current(root) {
 }
 
 export function readPlan(root) {
-  return JSON.parse(fs.readFileSync(memoryFile(root, 'plan.json'), 'utf8'))
+  const plan = JSON.parse(fs.readFileSync(memoryFile(root, 'plan.json'), 'utf8'))
+  // Read 0.3.0 studies without changing their frozen files.
+  if ('research_goal' in plan) return plan
+  return { title: plan.title, research_goal: plan.goal, steps: plan.steps }
 }
 
 export function readLessons(root, limit = 30) {
@@ -197,7 +201,7 @@ export function initialize(root, routes) {
   }
   return writeMemory(root, () => {
     fs.writeFileSync(memoryFile(root, 'lessons.jsonl'), '')
-    replace(root, 'plan.json', { title: '研究对话', goal: '', steps: {
+    replace(root, 'plan.json', { title: '研究对话', research_goal: '', steps: {
       t0: '与用户确认目标、交付物、资源和实验范围，提取具体局限。'
     } })
     replace(root, 'state.json', state)
@@ -205,17 +209,29 @@ export function initialize(root, routes) {
   })
 }
 
+export function availableSkills(root) {
+  const { skills } = JSON.parse(fs.readFileSync(path.join(root, 'skills', 'index.json'), 'utf8'))
+  return skills.map(({ id, title, description, path }) => ({ id, title, description, path: 'skills/' + path }))
+}
+
 export function taskPrompt(root, task) {
   const file = 'prompts/roles/' + task.role + '.md'
   const profile = fs.readFileSync(path.join(root, file), 'utf8').trim()
+  const plan = readPlan(root)
+  const skills = availableSkills(root)
   return [
     '你在同一个 Orca 工作区参与研究，只负责当前任务 ' + task.id + '，角色为 ' + task.role + '。',
     '共享研究目录为 ' + root,
+    '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal。'),
+    '当前任务：' + plan.steps[task.id],
+    '接手和交接前都要核对最新研究目标。如果任务偏离目标，先澄清，不得自行改题。',
     '你的交付目录是 ' + path.join(root, 'artifacts', task.id) + '。按角色文件写入 result.json 和附件，交接时引用 artifacts/' + task.id + '/result.json。',
     '认领会自动登记你的窗口。咨询前运行 node state.mjs contacts ' + task.role + '，仅联系名单中的直接相邻角色。上游可回问，只有下游可接手任务。其他信息从共享材料获取。',
     '请阅读 prompts/common.md 和本次角色文件 ' + file + '。只执行已分配的职责。',
     '先读 STATE.md、WORKFLOW.md、roles.json。进入研究目录，用 node state.mjs plan 读当前计划，node state.mjs show 读当前状态。按需用 node state.mjs lessons 查阅经验教训。',
-    '按 STATE.md 认领任务，未成功认领不得开始。按任务编号查看计划和输入证据。按需查阅 skills/index.json。',
+    '按 STATE.md 认领任务，未成功认领不得开始。按任务编号查看计划和输入证据。',
+    '可选技能目录：' + path.join(root, 'skills', 'index.json'),
+    skills.length ? '可按需选择技能，也可以不用。已启用：' + skills.map(s => s.id).join('、') : '本次研究未启用技能。',
     '计划只写仍有效的目标和待办，变更时完整替换。状态只反映当前事实。不要往这两处写历史、旧方案、过程或问答。可复用的观察与建议单独用 learn 追加到 lessons.jsonl。',
     '完成后根据协作图和证据选择下一步，提交交接，再通过 Orca agent launch 或 agent send 通知本次返回的各个接手角色。不得启动 Python 调度器。',
     task.id === 't0' ? '先与用户直接对话，了解研究目标和已有材料。' : '',
@@ -315,6 +331,10 @@ function updateMemory(root, change) {
     } else {
       requireValue(task.owner === actor, '只有认领者可以提交任务')
       requireValue(task.state === 'waiting' ? action === 'answer' : action !== 'answer', '请检查任务是否在等回复')
+      if ((action === 'plan' || action === 'answer') && (change.research_goal !== undefined || change.goal !== undefined)) {
+        requireValue(plan.research_goal && change.user_confirmed === true, '变更研究目标须先取得用户确认')
+        plan.research_goal = text(change.research_goal ?? change.goal, 'research_goal')
+      }
       if (action === 'wait') {
         task.state = 'waiting'
         task.question = text(change.message, 'message')
@@ -323,13 +343,12 @@ function updateMemory(root, change) {
         delete task.question
         if (change.request !== undefined) plan.steps[task.id] = text(change.request, 'request')
       } else if (action === 'brief') {
-        requireValue(task.id === 't0', '目标由入口角色根据用户确认记录')
+        requireValue(task.id === 't0' && !plan.research_goal, '仅入口角色可首次确认研究目标')
         plan.title = text(change.title, 'title')
-        plan.goal = text(change.goal ?? change.message, 'goal')
+        plan.research_goal = text(change.research_goal ?? change.goal, 'research_goal')
         plan.steps.t0 = text(change.request ?? '提取具体局限和待验证的假设。', 'request')
       } else if (action === 'plan') {
         plan.steps[task.id] = text(change.request, 'request')
-        if (change.goal !== undefined) plan.goal = text(change.goal, 'goal')
         if (change.title !== undefined) plan.title = text(change.title, 'title')
       } else if (action === 'learn') {
         requireValue(['experience','lesson'].includes(change.kind), '需要选择经验或教训')
@@ -341,7 +360,7 @@ function updateMemory(root, change) {
         }
         fs.appendFileSync(memoryFile(root, 'lessons.jsonl'), JSON.stringify(entry) + '\n')
       } else if (action === 'handoff') {
-        requireValue(plan.goal && change.evidence, '交接需要已确认目标和证据')
+        requireValue(plan.research_goal && change.evidence, '交接需要已确认目标和证据')
         requireValue(Array.isArray(change.next) && change.next.length, '需要指定接手角色与任务')
         const allowed = routes()[task.role]
         for (const [i, item] of change.next.entries()) {
@@ -368,7 +387,7 @@ function updateMemory(root, change) {
     s.status = status(s)
   }
   if (!s.tasks.length) {
-    plan.goal = ''
+    if (action === 'cancel') plan.research_goal = ''
     plan.steps = {}
   }
   s.rev++

@@ -5,7 +5,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 - **ResearchCopilot（项目科研工作台）**：右侧栏项目面板，展示并控制当前 Orca 项目中的研究运行。标题“科研工作台”右侧显示与 Orca 项目同名的项目名，下面以小字显示项目全局绝对地址。研究记录保存在项目 `.research/runs/<run_id>/`，面板只读取/操作同一份记录，关闭后重新打开不会丢失状态。
 - **Dashboard（全局科研工作台）**：应用本地补丁后，从 Orca 左侧导航栏打开全屏页面，显示跨项目的统计、列表和全局设置。
 
-## 0.3.0 在 Orca 中开展研究
+## 0.3.1 在 Orca 中开展研究
 
 1. 点击「编辑工作流」查看或修改项目中的 `.research_copilot/WORKFLOW.md`。[默认工作流](WORKFLOW.md)定义交接路径，[共享记忆规范](STATE.md)定义如何认领任务、记录证据和处理分支。项目已有自定义工作流时保留原文件。协作图须按默认模板一行写一条箭头。
 2. 选择负责局限提取的 Agent，点击「开始研究」。插件只打开第一个角色。它和你确认目标、预算与交付物，记录到共享记忆后交接给新颖性检查。
@@ -23,7 +23,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 
 全局设置中的角色分工支持单击查看角色说明，拖动仍可改派。项目设置可按模块查阅同一套 16 个角色。旧版角色不再列入改派名单。
 
-开发版读取仓库 `prompts/common.md` 与 `prompts/roles/*.md`。每次修改后在仓库根目录运行 `python scripts/gen_prompts.py` 更新独立安装使用的 `role-prompts.json`。新研究保存提示词副本，角色交接按本次研究的版本执行。旧版 Python 引擎只读取 `research_copilot/legacy_prompts/`。
+开发版读取仓库 `prompts/common.md` 与 `prompts/roles/*.md`。每次修改后在仓库根目录运行 `python scripts/gen_prompts.py` 更新独立安装使用的 `role-prompts.json`。新研究保存提示词副本，角色交接按本次研究的版本执行。
 
 每次任务的交付入口为 `artifacts/<task_id>/result.json`。在设置页选择角色，展开「查看 result.json 格式」可看到具体字段与类型。角色说明同时列出附件路径、内容格式及可以咨询的角色。正式交接仍按工作流中的箭头进行。
 
@@ -35,9 +35,15 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 
 | 文件 | 用途 | 查看命令 |
 | --- | --- | --- |
-| `plan.json` | 当前目标、约束和仍需执行的任务。作废内容直接移除 | `node state.mjs plan` |
+| `plan.json` | 用户确认的 `research_goal` 和当前各任务的 `steps`。作废内容直接移除 | `node state.mjs plan` |
 | `state.json` | 当前状态、认领会话、未解决问题和有效成果位置 | `node state.mjs show` |
 | `lessons.jsonl` | 经验与教训。只有角色主动提交 learn 时追加 | `node state.mjs lessons` |
+
+当前计划将研究目标和眼前的任务分开显示。首次用 `brief` 记录研究目标、约束和成功标准。每次交接都带上目标和本任务的要求。只有用户明确同意改题后，才用 `plan` 或 `answer` 提交新的 `research_goal` 和 `user_confirmed: true`。完成时保留目标，取消整项研究时清空目标。
+
+在研究目录运行 `node state.mjs skills` 查看本次启用的技能及文件路径。所有角色均可自选零项、一项或多项。启动后修改技能库不会影响本次研究。
+
+同行评审在 `review.md` 与 `result.json` 中单独报告可读性。评审者检查叙事、语言、符号与图表，在 `issues.csv` 标出阅读障碍的原文位置、影响、修改建议和复读标准。逐条回应和修订沿用同一编号，独立评审者重读修订稿后再判断问题是否解决。
 
 计划和状态都不保留历史版本。
 

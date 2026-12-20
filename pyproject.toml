@@ -16,6 +16,3 @@ research-copilot = "research_copilot.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["research_copilot*"]
-
-[tool.setuptools.package-data]
-research_copilot = ["templates/**/*", "legacy_prompts/*.md", "legacy_prompts/roles/*.md"]
