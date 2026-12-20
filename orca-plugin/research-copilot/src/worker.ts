@@ -8,7 +8,8 @@
 //   cross-agent settings shared by every project.
 import { execFile } from 'node:child_process'
 import { recordFirstWindow } from './memory.mjs'
-import { WORKFLOW_ROLES, isStudy, prepareStudy, projectWorkflow, roleProfiles, studyDetail } from './workflow'
+import { describeSessions, desktopClient, openSession } from './session-links.mjs'
+import { WORKFLOW_ROLES, isStudy, prepareStudy, projectWorkflow, reassignStudy, roleProfiles, studyDetail } from './workflow'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -252,14 +253,19 @@ function readGlobalAgentCards(): AgentCard[] {
   return normalizeAgentCards(cards)
 }
 
-function writeGlobalPayload(overrides: Record<string, Record<string, any>>, agentCards: AgentCard[]): void {
+function globalDefaultsHidden(): boolean {
+  return asRecord(readJsonFile(globalAgentsPath())).hide_default_cards === true
+}
+
+function writeGlobalPayload(overrides: Record<string, Record<string, any>>, agentCards: AgentCard[], hideDefaults = globalDefaultsHidden()): void {
   const target = globalAgentsPath()
   fs.mkdirSync(path.dirname(target), { recursive: true })
   const payload: Record<string, any> = {
     version: 1,
     updated_at: new Date().toISOString(),
     agents: overrides,
-    agent_cards: normalizeAgentCards(agentCards)
+    agent_cards: normalizeAgentCards(agentCards),
+    hide_default_cards: !agentCards.length && hideDefaults
   }
   const tmp = `${target}.${process.pid}.${Date.now()}.tmp`
   fs.writeFileSync(tmp, JSON.stringify(payload, null, 2) + '\n', 'utf-8')
@@ -336,9 +342,7 @@ function effectiveRunAgents(configAgents: unknown, configOverrides: unknown): Re
   const globalOverrides = readGlobalAgentOverrides()
   const projectOverrides = normalizeOverrideMap(configOverrides)
   const fallback = baseAgentMap(true)
-  // Existing Python runs keep their own configured roles.
-  const roles = new Set([...Object.keys(base), ...Object.keys(projectOverrides),
-    ...workflowRoleIds.filter(role => role !== 'meta_idea_refiner')])
+  const roles = workflowRoleIds.filter(role => role !== 'meta_idea_refiner')
   const out: Record<string, Record<string, any>> = {}
   for (const role of roles) {
     const entry = mergeAgentEntry(base[role] || fallback[role], globalOverrides[role], projectOverrides[role])
@@ -372,6 +376,18 @@ async function writeProjectTags(orca: OrcaWorkerApi, tags: Record<string, string
 
 const PROJECT_AGENT_CARDS_KEY = 'projectAgentCards'
 
+async function projectDefaults(orca: OrcaWorkerApi, project: string) {
+  const stored = asRecord(await safeHostCall(orca, 'storage.get', { key: 'workflowAssignments' }))
+  const projects = asRecord('value' in stored ? stored.value : stored)
+  const local = asRecord(projects[project])
+  const defaults = workflowOverrides()
+  for (const role of workflowRoleIds) {
+    if (local[role] === null) delete defaults[role]
+    else if (local[role]) defaults[role] = local[role]
+  }
+  return { projects, local, defaults }
+}
+
 async function readProjectAgentCards(orca: OrcaWorkerApi): Promise<Record<string, AgentCard[]>> {
   let rawValue: any = null
   const res = await safeHostCall(orca, 'storage.get', { key: PROJECT_AGENT_CARDS_KEY })
@@ -384,7 +400,7 @@ async function readProjectAgentCards(orca: OrcaWorkerApi): Promise<Record<string
   const out: Record<string, AgentCard[]> = {}
   for (const key of Object.keys(map)) {
     const cards = normalizeAgentCards(map[key])
-    if (cards.length) out[key] = cards
+    if (Array.isArray(map[key])) out[key] = cards
   }
   return out
 }
@@ -1179,13 +1195,10 @@ function listRunsFromDisk(projectPath: string): RunSummary[] {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
     const dir = path.join(runsDir, entry.name)
+    // Only 0.3 studies belong in the project picker and Dashboard totals.
+    if (!fs.existsSync(path.join(dir, 'memory', 'state.json'))) continue
     const study = studyDetail(dir, false)
-    if (study) {
-      rows.push(study.summary)
-      continue
-    }
-    const run = asRecord(readJsonFile(path.join(dir, 'run.json')))
-    if (run.run_id) rows.push(summarizeRun(run))
+    if (study) rows.push(study.summary)
   }
   rows.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')))
   return rows
@@ -1659,7 +1672,7 @@ async function beginStudy(orca: OrcaWorkerApi, input: any) {
   try {
     const pool = process.env.RESEARCH_COPILOT_SKILL_POOL || pluginSkillPool()
     const library = process.env.RESEARCH_COPILOT_SKILL_LIBRARY || path.join(os.homedir(), '.researchcopilot', 'skills-library.json')
-    const roles = workflowOverrides()
+    const { defaults: roles } = await projectDefaults(orca, project)
     roles.limitation_extractor = { agent, ...(model && { model }), ...(effort && { effort }) }
     const study = prepareStudy(project, roles, pool, library)
     const launched = await launchProblemAgentViaCli(agent, project, study.prompt, model, effort)
@@ -1714,10 +1727,12 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     }
     let agentCards: AgentCard[] = []
+    let hideDefaultCards = false
     if (ctx.projectKey) {
       try {
         const cardsByProject = await readProjectAgentCards(orca)
         agentCards = cardsByProject[ctx.projectKey] || []
+        hideDefaultCards = Object.hasOwn(cardsByProject, ctx.projectKey) && !agentCards.length
       } catch {
         agentCards = []
       }
@@ -1728,8 +1743,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       workspaceId: ctx.workspaceId,
       projectKey: ctx.projectKey,
       submission,
+      assignments: (await projectDefaults(orca, ctx.projectPath)).defaults,
       runs: listRunsFromDisk(ctx.projectPath),
       problems: listProblemsFromDisk(ctx.projectPath),
+      hideDefaultCards,
       workflowUpdatedAt: fs.statSync(path.join(ctx.projectPath, '.research_copilot', 'WORKFLOW.md'), { throwIfNoEntry: false })?.mtimeMs ?? null,
       agentCards
     }
@@ -1747,14 +1764,48 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!projectPath) throw new Error('Orca 工作区已切换，请刷新研究记录')
     const detail = readDetailFromDisk(projectPath, runId)
     if (!detail) throw new Error(`run not found: ${runId}`)
+    const sessions = detail.workflow?.roleSessions
+    if (sessions && Object.values(sessions).some(rows => rows.length)) {
+      try {
+        await describeSessions(desktopClient(orcaBin()), workspaceId, sessions)
+      } catch (error) {
+        detail.workflow.sessionError = errorText(error)
+      }
+    }
     return detail
+  })
+
+  orca.panels.handle('study.openSession', async ({ runId, projectPath, workspaceId, role, ideaId, sessionId, terminalHandle }) => {
+    const project = await resolveRunWorkspace(orca, projectPath, workspaceId, true)
+    if (!project || !validRunId(runId) || !Object.hasOwn(WORKFLOW_ROLES, role)) {
+      return { ok: false, message: '工作区或研究已切换，请刷新。' }
+    }
+    const directory = studyDetail(path.join(project, '.research', 'runs', runId), false)?.workflow?.roleSessions
+    const slot = directory?.[role]?.find(row => row.idea_id === ideaId &&
+      (row.session_id || '') === sessionId && (row.terminal_handle || '') === terminalHandle)
+    if (!slot) return { ok: false, message: '该角色的会话已更换，请刷新。' }
+    try {
+      return await openSession(desktopClient(orcaBin()), workspaceId, slot)
+    } catch (error) {
+      return { ok: false, message: '无法打开会话。' + errorText(error) }
+    }
   })
 
   orca.panels.handle('run.control', async ({ runId, action, projectPath: expectedPath, workspaceId, expectedGate, role, roles, agent, model, effort, clearModel, note }) => {
     if (!validRunId(runId)) return { ok: false, message: '运行 ID 无效' }
     const projectPath = await resolveRunWorkspace(orca, expectedPath, workspaceId, true)
     if (!projectPath) return { ok: false, message: 'Orca 工作区已切换，请刷新后重试' }
-    if (isStudy(path.join(projectPath, '.research', 'runs', runId))) return { ok: false, message: '请在当前角色的对话中更新共享状态。' }
+    const dir = path.join(projectPath, '.research', 'runs', runId)
+    if (isStudy(dir)) {
+      if (action !== 'reassign') return { ok: false, message: '请在当前角色的对话中更新共享状态。' }
+      try {
+        reassignStudy(dir, role ? [role] : roles || [], agent, clearModel ? undefined : model, effort)
+        orca.panels.post('runs.changed', { runId, reason: 'control.reassign' })
+        return { ok: true, message: '角色分工已更新，下次交接生效。', detail: studyDetail(dir) }
+      } catch (error) {
+        return { ok: false, message: errorText(error) }
+      }
+    }
     const args = ['control', runId, action as ControlAction]
     if (action === 'approve' || action === 'reject') {
       if (!expectedGate?.id || !expectedGate.createdAt) return { ok: false, message: '审批项已失效，请刷新研究记录' }
@@ -2065,6 +2116,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       globalAgents: effectiveGlobalAgents(),
       globalOverrides: workflowOverrides(),
       globalAgentCards: readGlobalAgentCards(),
+      hideDefaultCards: globalDefaultsHidden(),
       globalPath: globalAgentsPath(),
       defaultParentDir: await defaultParentDir(orca),
       updatedAt: new Date().toISOString()
@@ -2425,14 +2477,26 @@ export default function activate(orca: OrcaWorkerApi): void {
     return result
   })
 
-  orca.panels.handle('projects.agentCards.set', async ({ projectKey, projectPath, cards }) => {
+  orca.panels.handle('projects.agentCards.set', async ({ projectKey, projectPath, cards, assignment, hideDefaultCards }) => {
     const key = String(projectKey || projectPath || '').trim()
     if (!key) return { ok: false, message: '缺少项目标识', cards: [] }
     const normalized = normalizeAgentCards(cards)
     try {
+      if (assignment && projectPath) {
+        const project = await resolveRunWorkspace(orca, projectPath, assignment.workspaceId, true)
+        if (!project) throw new Error('工作区已切换，请重新选择角色')
+        const { projects, local } = await projectDefaults(orca, project)
+        const { roles, agent, model, effort } = assignment
+        const next = { agent, ...(model && { model }), ...(model && effort && { effort }) }
+        for (const role of roles) {
+          if (!workflowRoleIds.includes(role)) throw new Error('请选择当前工作流中的角色')
+          local[role] = agent === '__auto__' ? null : next
+        }
+        projects[project] = local
+        await orca.host.call('storage.set', { key: 'workflowAssignments', value: projects })
+      }
       const map = await readProjectAgentCards(orca)
-      if (normalized.length) map[key] = normalized
-      else delete map[key]
+      if (normalized.length || hideDefaultCards || Object.hasOwn(map, key)) map[key] = normalized
       await writeProjectAgentCards(orca, map)
     } catch (error) {
       return { ok: false, message: `保存 Agent 卡片失败：${errorText(error)}`, cards: normalized }
@@ -2441,7 +2505,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { ok: true, message: '已更新 Agent 卡片', cards: normalized }
   })
 
-  orca.panels.handle('global.agentCards.set', async ({ cards, roleUpdates }) => {
+  orca.panels.handle('global.agentCards.set', async ({ cards, roleUpdates, hideDefaultCards }) => {
     const normalized = normalizeAgentCards(cards)
     const overrides = readGlobalAgentOverrides()
     if (Array.isArray(roleUpdates)) {
@@ -2466,7 +2530,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     }
     try {
-      writeGlobalPayload(overrides, normalized)
+      writeGlobalPayload(overrides, normalized, hideDefaultCards)
     } catch (error) {
       return {
         ok: false,
@@ -2548,7 +2612,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('global.agents.reset', async () => {
     try {
-      writeGlobalPayload({}, [])
+      writeGlobalPayload({}, [], false)
     } catch (error) {
       return { ok: false, message: `重置全局分工失败：${errorText(error)}` }
     }

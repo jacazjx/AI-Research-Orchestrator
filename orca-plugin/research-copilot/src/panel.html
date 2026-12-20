@@ -167,6 +167,8 @@
         .overview-phase-meta { flex: 1 1 100%; justify-content: flex-end; }
         .overview-actions .overview-action-end { margin-left: 0; }
       }
+      .run-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 10px; }
+      .run-picker select { min-width: 0; text-overflow: ellipsis; }
       .stack { display: flex; flex-direction: column; gap: 8px; }
       .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
       .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -606,6 +608,120 @@
         .role-guide dl { grid-template-columns: 1fr; gap: 3px; }
         .role-guide dd { margin-bottom: 7px; }
       }
+      .wf-tools, .wf-buttons, .wf-active, .wf-legend { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+      .wf-tools { justify-content: space-between; padding: 0 0 9px; }
+      .wf-buttons { gap: 4px; }
+      .wf-buttons button, .wf-active button {
+        font: inherit; font-size: 11px; font-weight: 550; cursor: pointer; line-height: 1;
+        color: inherit; background: transparent; border: 1px solid var(--orca-border, #454545);
+        border-radius: 7px; min-width: 26px; padding: 6px;
+      }
+      .wf-buttons button:hover, .wf-buttons button[aria-pressed=true] {
+        color: var(--tone-accent); border-color: var(--tone-accent-line); background: var(--tone-accent-soft);
+      }
+      .wf-active button { color: var(--tone-accent); border-color: var(--tone-accent-line); background: var(--tone-accent-soft); }
+      .wf-active button.waiting { color: var(--tone-warning); background: var(--tone-warning-soft); border-color: var(--tone-warning-line); }
+      .wf-view {
+        height: clamp(304px, 37vh, 444px); position: relative; overflow: hidden;
+        border: 1px solid color-mix(in srgb, currentColor 13%, transparent); border-radius: 10px;
+        touch-action: none; user-select: none; cursor: grab;
+        background-color: color-mix(in srgb, var(--orca-background, #111) 87%, var(--orca-foreground, #fff) 3%);
+        background-image: radial-gradient(circle, color-mix(in srgb, currentColor 10%, transparent) .8px, transparent .95px);
+        background-size: 16px 16px;
+      }
+      .wf-view:active { cursor: grabbing; }
+      .wf-view.overview { height: auto; aspect-ratio: 1442 / 348; min-height: 116px; }
+      .wf-node.long text { font-size: 12px; }
+      .wf-node.current .symbol { opacity: 1; }
+      .wf-stage { position: absolute; top: 0; left: 0; transform-origin: 0 0; display: block; max-width: none; }
+      .wf-band { fill: color-mix(in srgb, var(--orca-foreground, #eee) 3.5%, transparent); stroke: color-mix(in srgb, currentColor 9%, transparent); }
+      .wf-caption { font-size: 12px; font-weight: 650; fill: var(--orca-muted-foreground, #abb4c0); letter-spacing: .7px; }
+      .wf-edge { fill: none; stroke: var(--wf-line); stroke-width: 1.65; stroke-linejoin: round; }
+      .wf-edge.return { stroke-dasharray: 5 4; }
+      .wf-view { --wf-line: color-mix(in srgb, var(--orca-foreground, #ddd) 46%, transparent); }
+      .wf-edge.moving { stroke: var(--tone-accent); stroke-width: 2.6; }
+      .wf-stream, .wf-comet {
+        pointer-events: none; fill: none; stroke: var(--tone-accent); stroke-linecap: round;
+        stroke-width: 3; stroke-dasharray: 16 104; animation: wf-trace 1.9s linear infinite;
+      }
+      .wf-stream { opacity: .54; }
+      .wf-comet { stroke-dasharray: .2 119.8; stroke-width: 6; filter: drop-shadow(0 0 3px var(--tone-accent)); }
+      .wf-flight { pointer-events: none; fill: var(--tone-accent); filter: drop-shadow(0 0 5px var(--tone-accent)); }
+      .wf-node.active .tile { animation: wf-glow 1.9s ease-in-out infinite; }
+      @keyframes wf-glow {
+        0%, 100% { filter: drop-shadow(0 0 2px var(--tone-accent-line)); }
+        50% { filter: drop-shadow(0 0 7px var(--tone-accent)); }
+      }
+      .wf-node { --ink: var(--orca-foreground, #e3e7ed); --rim: color-mix(in srgb, currentColor 26%, transparent); cursor: pointer; }
+      .wf-node .tile { fill: var(--orca-card, #1d2026); stroke: var(--rim); stroke-width: 1.25; }
+      .wf-node text { font-size: 14px; font-weight: 540; fill: var(--ink); }
+      .wf-node .symbol { stroke: var(--ink); opacity: .78; }
+      .wf-node.active, .wf-node.ready, .wf-node.paused { --ink: var(--tone-accent); --rim: var(--tone-accent); }
+      .wf-node.waiting, .wf-node.paused { --ink: var(--tone-warning); --rim: var(--tone-warning); }
+      .wf-node.complete { --ink: var(--tone-success); --rim: var(--tone-success); }
+      .wf-node.ready .tile { stroke-dasharray: 4 3; }
+      .wf-node.current .tile { stroke-width: 2; fill: color-mix(in srgb, var(--ink) 15%, var(--orca-card, #1d2026)); }
+      .wf-node.current text { font-weight: 700; }
+      .wf-node:hover .tile, .wf-node:focus-visible .tile { stroke: var(--tone-accent); stroke-width: 2; }
+      .wf-beacon { fill: var(--ink); }
+      .wf-ring { fill: var(--ink); pointer-events: none; }
+      .wf-node.active .wf-beacon { stroke: var(--orca-card, #1d2026); stroke-width: 1.25; }
+      .wf-legend { justify-content: space-between; padding-top: 8px; font-size: 11px; color: var(--orca-muted-foreground, #a9afbb); }
+      .wf-legend i { width: 13px; border-top: 1.5px solid currentColor; display: inline-block; margin: 0 4px 3px 0; }
+      .wf-legend i.back { border-top-style: dashed; }
+      .wf-node.active .tile, .wf-stream, .wf-comet { animation-delay: var(--wf-clock, 0ms); }
+      @keyframes wf-trace { from { stroke-dashoffset: 16; } to { stroke-dashoffset: -104; } }
+      @media (prefers-reduced-motion: reduce) {
+        .wf-node.active .tile { animation: none; }
+        .wf-ring, .wf-stream, .wf-comet { display: none; }
+      }
+      .agent-zone-gear.remove-card { left: auto; right: 4px; }
+      .agent-zone-gear.remove-card:hover, .agent-zone-gear.remove-card:focus-visible {
+        color: var(--tone-danger, #f87171); background: rgba(239,68,68,.13);
+      }
+      .live-dot, .wf-active .active::before {
+        animation: status-breathe 1.9s ease-in-out infinite;
+      }
+      .wf-active .active::before { content: ""; display: inline-block; border-radius: 50%;
+        width: 7px; height: 7px; margin-right: 6px; background: currentColor; vertical-align: 1px; }
+      @keyframes status-breathe {
+        0%, 100% { opacity: .32; transform: scale(.78); box-shadow: none; }
+        50% { opacity: 1; transform: scale(1.15); box-shadow: 0 0 8px 1px currentColor; }
+      }
+      .live-dot { color: var(--tone-success); }
+      @media (prefers-reduced-motion: reduce) {
+        .live-dot, .wf-active .active::before {
+          animation: status-dim 2.6s ease-in-out infinite !important;
+        }
+        @keyframes status-dim { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
+      }
+      .rc-sessions { container-type: inline-size; display: grid; gap: 6px; min-width: 0; }
+      .rc-session {
+        display: grid; grid-template-columns: 32px minmax(0, 1fr) 16px;
+        width: 100%; gap: 9px; align-items: center; border-radius: 9px; padding: 9px;
+        border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+        color: var(--orca-foreground, #e5e7eb); background: color-mix(in srgb, currentColor 2%, transparent);
+        text-align: left; font: inherit; cursor: pointer; transition: background .15s, border-color .15s;
+      }
+      .rc-session:hover:not(:disabled), .rc-session[aria-current="true"] {
+        background: var(--tone-accent-soft); border-color: var(--tone-accent-line);
+      }
+      .rc-session:focus-visible { outline: 2px solid var(--tone-accent); outline-offset: -2px; }
+      .rc-session:disabled { cursor: default; opacity: .68; }
+      .rc-session .agent-icon { width: 32px; height: 32px; border-radius: 9px; background: color-mix(in srgb, currentColor 7%, transparent); color: inherit; }
+      .rc-session .agent-icon :is(img, svg) { width: 21px; height: 21px; display: block; }
+      .rc-session-info { display: grid; gap: 3px; min-width: 0; }
+      .rc-session-title, .rc-session-model { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
+      .rc-session-title { font-size: 12px; font-weight: 600; }
+      .rc-session-model { font-size: 11.5px; color: var(--orca-muted-foreground, #a6b1c3); }
+      .rc-session-model strong { font-weight: 550; color: var(--orca-foreground, #e5e7eb); }
+      .rc-session-id { font: 10px/1.5 var(--orca-font-mono, monospace); color: var(--orca-muted-foreground, #98a2b3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .rc-session-arrow { color: var(--orca-muted-foreground, #9ca3af); display: flex; }
+      .rc-session:hover .rc-session-arrow, .rc-session[aria-current="true"] .rc-session-arrow { color: var(--tone-accent); }
+      @container (min-width: 640px) {
+        .rc-session-info { grid-template-columns: minmax(226px, .9fr) minmax(0, 1fr); align-items: center; column-gap: 22px; }
+        .rc-session-id { grid-column: 1 / -1; }
+      }
     </style>
   </head>
   <body>
@@ -690,6 +806,8 @@
           projectName: null,
           submission: null,
           runs: [],
+          showLauncher: false,
+          assignments: {},
           problems: [],
           selectedRunId: readStored('researchCopilot.selectedRunId', null),
           detail: null,
@@ -1005,14 +1123,25 @@
             state.submission = res.submission || null;
             state.projectName = res.projectName || (nextProjectPath ? nextProjectPath.split(/[\\/]/).filter(Boolean).pop() : null);
             state.runs = Array.isArray(res.runs) ? res.runs : [];
+            if (state.runs.length) state.justStarted = false;
             state.problems = Array.isArray(res.problems) ? res.problems : [];
             state.agentCards = Array.isArray(res.agentCards) ? res.agentCards : [];
+            state.hideDefaultCards = !!res.hideDefaultCards;
+            var entry = res.assignments && res.assignments.limitation_extractor;
+            if (entry && (projectChanged || JSON.stringify(entry) !== JSON.stringify(state.assignments.limitation_extractor))) {
+              state.problemAgent = entry.agent;
+              state.problemModel = entry.model || '';
+              state.problemEffort = entry.effort || '';
+            }
+            state.assignments = res.assignments || {};
             if (projectChanged || state.workflowUpdatedAt !== res.workflowUpdatedAt) {
               state.workflowUpdatedAt = res.workflowUpdatedAt;
               state.profiles = [];
               if (state.view === 'settings') void loadRoleProfiles();
             }
             if (projectChanged) {
+              state.showLauncher = false;
+              state.justStarted = false;
               state.error = null;
               state.notice = null;
               resetRunDetail();
@@ -1093,6 +1222,7 @@
           pendingSelectedRunId = null;
           resetRunDetail();
           state.selectedRunId = runId;
+          state.showLauncher = false;
           safeSet('researchCopilot.selectedRunId', runId);
           state.error = null;
           state.notice = null;
@@ -1149,17 +1279,25 @@
           }
         }
 
+        function projectRoleMap() {
+          var entries = {};
+          (state.profiles || []).forEach(function (profile) {
+            entries[profile.id] = state.assignments[profile.id] || {};
+          });
+          return entries;
+        }
+
         async function reassignRoles(roles, agentName, model, effort) {
           if (!roles || !roles.length) return;
           var d = currentDetail();
-          if (!d || state.busy) return;
+          if ((!d && state.runs.length) || state.busy) return;
           var projectPath = state.projectPath;
           var workspaceId = state.workspaceId;
           var revision = workspaceRevision;
           var cleanRoles = roles.filter(Boolean);
           if (!cleanRoles.length) return;
           var effortLabel = model && effort ? catalogEffortLabel(agentName, model, effort) : '';
-          var targetLabel = model
+          var targetLabel = agentName === '__auto__' ? '按需选择' : model
             ? catalogModelLabel(agentName, model) + (effortLabel ? ' · ' + effortLabel : '') + '（' + capitalizeWords(agentName) + '）'
             : capitalizeWords(agentName);
           state.busy = 'reassign';
@@ -1169,15 +1307,17 @@
           state.roleAnchor = null;
           render();
           try {
-            var payload = { runId: d.run.run_id, action: 'reassign', agent: agentName, projectPath: projectPath, workspaceId: workspaceId };
+            var payload = { runId: d ? d.run.run_id : null, action: 'reassign', agent: agentName, projectPath: projectPath, workspaceId: workspaceId };
             if (cleanRoles.length === 1) payload.role = cleanRoles[0];
             else payload.roles = cleanRoles;
             if (model) {
               payload.model = model;
               if (effort) payload.effort = effort;
             } else payload.clearModel = true;
-            var res = await orca.plugin.request('run.control', payload);
-            if (revision !== workspaceRevision || state.projectPath !== projectPath || state.workspaceId !== workspaceId || state.selectedRunId !== d.run.run_id) return;
+            var res = d ? await orca.plugin.request('run.control', payload) :
+              await orca.plugin.request('projects.agentCards.set', { projectKey: state.projectKey, projectPath: projectPath,
+                cards: currentAgentCards(), assignment: { workspaceId: workspaceId, roles: cleanRoles, agent: agentName, model: model || '', effort: effort || '' } });
+            if (revision !== workspaceRevision || state.projectPath !== projectPath || state.workspaceId !== workspaceId || state.selectedRunId !== payload.runId) return;
             if (!res || !res.ok) {
               state.error = (res && res.message) || '改派失败';
             } else {
@@ -1236,8 +1376,38 @@
           return request;
         }
 
+        async function removeEmptyCard(cardId) {
+          if (!cardId || state.busy) return;
+          var cards = currentAgentCards();
+          var workspace = workspaceRevision;
+          var detail = currentDetail();
+          if (state.runs.length && !detail) return;
+          var assignments = detail ? detail.run.agents : projectRoleMap();
+          var zone = buildReassignZones(assignments, cards).find(function (z) { return z.cardId === cardId; });
+          if (!zone || zone.roles.length) return;
+          var next = cards.filter(function (card) { return card.id !== cardId; });
+          state.busy = 'remove-card';
+          state.error = null;
+          state.notice = null;
+          render();
+          try {
+            var res = await orca.plugin.request('projects.agentCards.set', {
+              projectKey: state.projectKey, projectPath: state.projectPath,
+              cards: next, hideDefaultCards: next.length === 0
+            });
+            if (workspace !== workspaceRevision) return;
+            if (!res.ok) state.error = res.message || '删除卡片失败';
+            else {
+              state.agentCards = res.cards;
+              state.hideDefaultCards = !res.cards.length;
+              state.notice = '已移除 ' + capitalizeWords(zone.agent) + ' 空卡片';
+            }
+          } catch (e) { state.error = errText(e); }
+          finally { state.busy = null; render(); }
+        }
+
         function currentAgentCards() {
-          if (Array.isArray(state.agentCards) && state.agentCards.length) return state.agentCards.map(function (c) { return Object.assign({}, c); });
+          if (Array.isArray(state.agentCards) && (state.agentCards.length || state.hideDefaultCards)) return state.agentCards.map(function (c) { return Object.assign({}, c); });
           return installedAgentList().map(function (item) {
             return { id: 'base:' + item.id, agent: item.id, model: '' };
           });
@@ -1325,7 +1495,7 @@
           var runId = d ? d.run.run_id : null;
           var target = { runId: runId, projectPath: state.projectPath, workspaceId: state.workspaceId };
           var projectKey = state.projectKey;
-          var zonesBefore = buildReassignZones((d && d.run.agents) || {}, cards);
+          var zonesBefore = buildReassignZones(d ? d.run.agents : projectRoleMap(), cards);
           var zoneBefore = null;
           for (var zi = 0; zi < zonesBefore.length; zi++) { if (zonesBefore[zi].cardId === card.id) { zoneBefore = zonesBefore[zi]; break; } }
           var rolesInCard = zoneBefore ? zoneBefore.roles.slice() : [];
@@ -1364,6 +1534,9 @@
               }
             }
             var savePayload = { cards: updatedCards };
+            if (!runId && changed && rolesInCard.length) {
+              savePayload.assignment = { workspaceId: target.workspaceId, roles: rolesInCard, agent: card.agent, model: newModel, effort: newEffort };
+            }
             if (projectKey) savePayload.projectKey = projectKey;
             if (target.projectPath) savePayload.projectPath = target.projectPath;
             var res = await orca.plugin.request('projects.agentCards.set', savePayload);
@@ -1375,7 +1548,7 @@
               state.error = (res && res.message) || '保存卡片设置失败';
             } else {
               state.agentCards = Array.isArray(res.cards) ? res.cards : updatedCards;
-              if (appliedRoles.length) await refreshList(state.selectedRunId, true);
+              if (appliedRoles.length || savePayload.assignment) await refreshList(state.selectedRunId, true);
               state.cardSettingsId = null;
               state.cardSettingsModel = '';
               state.cardSettingsEffort = '';
@@ -1533,7 +1706,8 @@
             if (!res.started) state.error = res.message || '无法打开研究对话';
             else {
               state.notice = res.message;
-              state.cardOpen['new-study'] = false;
+              state.showLauncher = false;
+              state.justStarted = true;
             }
             if (res.runId) await refreshList(res.runId, true);
           } catch (e) {
@@ -1545,6 +1719,7 @@
         }
 
         function renderResearchConversation() {
+          if (!state.showLauncher && (state.runs.length || state.justStarted)) return '';
           var busy = Boolean(state.busy);
           var currentAgent = state.problemAgent;
           var agentOptions = installedAgentList().length ? buildAgentPickerOptions(currentAgent) :
@@ -1614,7 +1789,6 @@
             '<span class="small muted">在 Orca 中编辑 WORKFLOW.md，保存后对新研究生效。</span>' +
           '</div>';
           if (!state.runs.length) return card('workspace-init', '开始研究', '', body);
-          if (state.cardOpen['new-study'] === undefined) state.cardOpen['new-study'] = false;
           return card('new-study', '发起另一项研究', '入口角色与工作流', body);
         }
 
@@ -1624,6 +1798,402 @@
             await orca.plugin.request('workflow.open', { projectPath: state.projectPath, workspaceId: state.workspaceId });
           } catch (e) {
             if (revision === workspaceRevision) { state.error = errText(e); render(); }
+          }
+        }
+
+        // Layout only. The run's copy of WORKFLOW.md supplies every actual edge.
+        var mapW = 1442, mapH = 348;
+        var mapNodes = {
+          human: [86, 152, 'person'],
+          limitation_extractor: [256, 152, 'search'], novelty_checker: [256, 84, 'check'],
+          idea_evolver: [256, 288, 'idea'],
+          subset_coding: [442, 84, 'code'], subset_critic: [442, 152, 'check'],
+          fullset_coding: [442, 220, 'code'], fullset_critic: [442, 288, 'check'],
+          ablation_planner: [628, 84, 'list'], ablation_coding: [628, 152, 'code'],
+          ablation_critic: [628, 220, 'check'],
+          initial_drafter: [814, 220, 'doc'], paper_enhancer: [814, 152, 'edit'],
+          peer_reviewer: [1000, 152, 'check'], rebuttal_planner: [1000, 220, 'list'],
+          meta_reviewer: [1186, 220, 'check'], meta_idea_refiner: [1186, 152, 'idea'],
+          outputs: [1356, 152, 'flag']
+        };
+        var mapSymbols = {
+          person: 'M12 4a3 3 0 1 0 .01 0M5 20v-2a7 5 0 0 1 14 0v2',
+          search: 'M10 3a7 7 0 1 0 .01 0M15 15l6 6',
+          check: 'M4 12l5 5L20 6',
+          code: 'M7 6l-5 6 5 6M17 6l5 6-5 6M14 4l-4 16',
+          idea: 'M9 17h6c0-4 4-4 4-9A7 7 0 0 0 5 8c0 5 4 5 4 9M10 21h4',
+          list: 'M4 5h1M9 5h11M4 12h1M9 12h11M4 19h1M9 19h11',
+          doc: 'M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h4',
+          edit: 'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',
+          flag: 'M5 22V3q4-2 8 0t7 0v10q-3 2-7 0t-8 0'
+        };
+        var mapBands = [
+          [256, '01   构思'], [442, '02   评估'], [628, '03   分析'],
+          [814, '04   写作'], [1000, '05   同行评审'], [1186, '06   元评审']
+        ];
+
+        // Route feedback links around the columns, leaving the node labels upright.
+        var mapDetours = {
+          'idea_evolver>subset_coding': 'M320 279 H329 Q339 279 339 269 V106 Q339 94 351 94 H376',
+          'subset_critic>idea_evolver': 'M378 152 H366 Q356 152 356 162 V208 Q356 220 344 220 H268 Q256 220 256 232 V267',
+          'fullset_critic>idea_evolver': 'M378 297 H322',
+          'fullset_critic>ablation_planner': 'M506 288 H523 Q535 288 535 276 V96 Q535 84 547 84 H562',
+          'ablation_critic>fullset_coding': 'M564 220 H542 Q535 208 528 220 H508',
+          'rebuttal_planner>paper_enhancer': 'M960 201 V196 Q960 186 950 186 H866 Q856 186 856 176 V173',
+          'meta_idea_refiner>ablation_coding': 'M1186 133 V69 Q1186 56 1173 56 H733 Q721 56 721 68 V140 Q721 152 709 152 H694'
+        };
+
+        function workflowPath(a, b, routes) {
+          var from = mapNodes[a], to = mapNodes[b];
+          var x = from[0], y = from[1], u = to[0], v = to[1];
+          var detour = mapDetours[a + '>' + b];
+          if (detour) return detour;
+          var dx = Math.sign(u - x), dy = Math.sign(v - y);
+          var offset = (routes[b] || []).includes(a) ? 7 : 0;
+          if (a === b) return 'M' + (x + 34) + ' ' + (y-19) + 'c0 -26 46 -20 32 5';
+          if (!dy && Math.abs(x-u) < 200) return 'M' + (x + dx*64) + ' ' + (y - dx*offset) + 'H' + (u - dx*66);
+          if (!dx && Math.abs(v-y) < 110) return 'M' + (x+dy*offset) + ' ' + (y+dy*19) + 'V' + (v-dy*21);
+          // Additional user-defined links use the gaps between the stage columns.
+          if (!dx) return 'M' + (x+64) + ' ' + y + 'h22V' + v + 'H' + (u+66);
+          if (Math.abs(x-u) < 200) return 'M' + (x+dx*64) + ' ' + y + 'H' + ((x+u)/2) + 'V' + v + 'H' + (u-dx*66);
+          return 'M' + (x+dx*64) + ' ' + y + 'h' + (dx*(20+offset)) + 'V' + (dx > 0 ? 320 : 334) +
+            'H' + (u-dx*(84+offset)) + 'V' + v + 'H' + (u-dx*66);
+        }
+
+        function flowSelection(d) {
+          var roles = {};
+          var paused = d.run.status === 'paused';
+          d.workflow.tasks.forEach(function (task) {
+            if (roles[task.role] !== 'waiting' && (task.state !== 'ready' || !roles[task.role])) {
+              roles[task.role] = paused ? 'paused' : task.state;
+            }
+          });
+          if (d.run.status === 'completed') roles.outputs = 'complete';
+          return roles;
+        }
+
+        function flowLabels(d) {
+          return Object.assign({ human: '研究目标', outputs: '交付成果' }, d.workflow.roleLabels);
+        }
+
+        function flowDiagram(d, previous) {
+          var graph = d.workflow.graph, labels = flowLabels(d), active = flowSelection(d);
+          var svg = '<svg class="wf-stage" width="' + mapW + '" height="' + mapH + '" viewBox="0 0 ' + mapW + ' ' + mapH +
+            '" xmlns="http://www.w3.org/2000/svg" aria-label="研究流程图"><defs>';
+          ['line','live'].forEach(function (id) {
+            svg += '<marker id="wf-' + id + '" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">' +
+              '<path d="M0 0L8 4L0 8Z" fill="' + (id === 'live' ? 'var(--tone-accent)' : 'var(--wf-line)') + '"/></marker>';
+          });
+          svg += '</defs>';
+          mapBands.forEach(function (band) {
+            svg += '<rect class="wf-band" x="' + (band[0]-79) + '" y="17" width="158" height="313" rx="15"/>' +
+              '<text class="wf-caption" text-anchor="middle" x="' + band[0] + '" y="42">' + band[1] + '</text>';
+          });
+          Object.keys(graph.routes).forEach(function (a) {
+            graph.routes[a].forEach(function (b) {
+              var edge = a + '>' + b;
+              var live = previous && previous[a] && !active[a] && active[b] && !previous[b] && active[b] !== 'paused';
+              var back = mapNodes[b][0] < mapNodes[a][0] || (mapNodes[b][0] === mapNodes[a][0] &&
+                (graph.routes[b] || []).includes(a) && (a === 'novelty_checker' || /_critic$/.test(a)));
+              var title = labels[a] + ' → ' + labels[b] + (graph.conditions[edge] ? ' · ' + graph.conditions[edge] : '');
+              var line = workflowPath(a, b, graph.routes);
+              svg += '<path class="wf-edge' + (back ? ' return' : '') + (live ? ' moving' : '') + '" data-to="' + b + '" d="' +
+                line + '" marker-end="url(#wf-' + (live || active[a] === 'active' ? 'live' : 'line') + ')"><title>' + esc(title) + '</title></path>';
+              if (active[a] === 'active') {
+                svg += '<path class="wf-stream" pathLength="100" d="' + line + '"/>' +
+                  '<path class="wf-comet" pathLength="100" d="' + line + '"/>';
+              }
+            });
+          });
+          Object.keys(mapNodes).forEach(function (id) {
+            var p = mapNodes[id], current = active[id];
+            svg += '<g data-map-node="' + id + '" class="wf-node' + (labels[id].length >= 7 ? ' long' : '') + (current ? ' current ' + current : '') +
+              '" role="button" tabindex="0" aria-label="' + esc(labels[id]) + '" aria-pressed="' + Boolean(current) +
+              '" transform="translate(' + p[0] + ' ' + p[1] + ')"><title>' + esc(labels[id]) + '</title>' +
+              '<rect class="tile" x="-64" y="-19" rx="' + (id === 'human' || id === 'outputs' ? 19 : 9) + '" width="128" height="38"/>' +
+              '<path class="symbol" transform="translate(-54 -9) scale(.75)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none" d="' + mapSymbols[p[2]] + '"/>' +
+              '<text x="9" y="5" text-anchor="middle">' + esc(labels[id]) + '</text>' +
+              (current === 'active' ? '<circle class="wf-ring" cx="59" cy="-15" r="8" opacity=".25"/>' : '') +
+              (current ? '<circle class="wf-beacon" cx="59" cy="-15" r="4"/>' : '') + '</g>';
+          });
+          return svg + '<g class="wf-flight" visibility="hidden"><circle r="11" opacity=".23"/><circle r="5" stroke="white" stroke-width="1.5"/></g></svg>';
+        }
+
+        function renderFlowCard(d) {
+          if (!d.workflow.graph) return '';
+          var current = flowSelection(d), labels = flowLabels(d);
+          var tools = Object.keys(current).map(function (id) {
+            var name = { waiting:'等回复', ready:'待认领', active:'进行中', paused:'已暂停', complete:'已完成' }[current[id]];
+            return '<button type="button" class="' + current[id] + '" data-flow-focus="' + id + '">' + esc(name + ' · ' + labels[id]) + '</button>';
+          }).join('');
+          return card('workflow-map', '研究流程', '', '<div class="wf-tools"><div class="wf-active">' +
+            (tools || badge(STATUS_LABELS[d.run.status] || d.run.status, 'neutral')) + '</div>' +
+            '<div class="wf-buttons"><button data-map-action="out" aria-label="缩小">−</button><button data-map-action="in" aria-label="放大">＋</button>' +
+            '<button data-map-action="fit">全图</button><button data-map-action="follow">跟随</button></div></div>' +
+            '<div class="wf-view" data-flow-view></div><div class="wf-legend"><span><i></i>推进　<i class="back"></i>反馈</span><span>蓝色光点表示可选路径</span></div>');
+        }
+
+        // Keep the viewport stable across the panel's periodic DOM refresh.
+        var camera = null;
+        var flowObserver = null;
+
+        function mapPose(view, cam) {
+          var w = view.clientWidth, h = view.clientHeight;
+          var scale = cam.mode === 'fit' ? Math.min(w / mapW, h / mapH) : cam.zoom || Math.max(.83, Math.min(h / mapH, 1.32));
+          function constrain(value, span, world) {
+            if (world <= span) return (span - world) / 2;
+            return Math.max(span - world, Math.min(0, value));
+          }
+          return {
+            scale: scale,
+            x: constrain(w/2 - cam.cx*scale, w, mapW*scale),
+            y: constrain(h/2 - cam.cy*scale, h, mapH*scale)
+          };
+        }
+
+        function moveMap(view, animated) {
+          if (!view.clientWidth || !camera) return;
+          view.classList.toggle('overview', camera.mode === 'fit');
+          var pose = mapPose(view, camera);
+          var canvas = view.querySelector('.wf-stage');
+          var smooth = animated && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          canvas.style.transition = smooth ? 'transform 600ms cubic-bezier(.22,.74,.24,1)' : 'none';
+          canvas.style.transform = 'translate(' + pose.x + 'px,' + pose.y + 'px) scale(' + pose.scale + ')';
+          camera.pose = pose;
+          camera.transform = canvas.style.transform;
+          var controls = view.parentElement.querySelectorAll('[data-map-action]');
+          controls.forEach(function (btn) {
+            var mode = btn.getAttribute('data-map-action');
+            if (mode === 'fit' || mode === 'follow') btn.setAttribute('aria-pressed', String(camera.mode === mode));
+          });
+        }
+
+        function centerRole(id, mode) {
+          var p = mapNodes[id];
+          if (!p) return;
+          camera.cx = p[0];
+          camera.cy = p[1];
+          camera.mode = mode;
+        }
+
+        function mapControl(view, action, role) {
+          if (!camera || !view) return;
+          stopFlight(view);
+          var pose = camera.pose;
+          if (action === 'fit') camera.mode = 'fit';
+          else if (action === 'follow' || role) {
+            camera.zoom = 0;
+            centerRole(role || camera.focus, action === 'follow' || camera.active[role] ? 'follow' : 'free');
+          } else if (pose) {
+            camera.mode = 'free';
+            camera.cx = (view.clientWidth / 2 - pose.x) / pose.scale;
+            camera.cy = (view.clientHeight / 2 - pose.y) / pose.scale;
+            camera.zoom = Math.min(2.5, Math.max(Math.min(w / mapW, h / mapH), pose.scale * (action === 'in' ? 1.22 : 1/1.22)));
+          }
+          moveMap(view, true);
+        }
+
+        function stopFlight(view) {
+          if (camera.flight) window.cancelAnimationFrame(camera.flight);
+          camera.flight = 0;
+          view.querySelector('.wf-flight').setAttribute('visibility', 'hidden');
+        }
+
+        function animateHandoff(view) {
+          var link = view.querySelector('.wf-edge.moving[data-to="' + camera.focus + '"]');
+          if (!link || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            moveMap(view, true);
+            return;
+          }
+          var length = link.getTotalLength();
+          var duration = Math.min(1650, 760 + length * 1.35);
+          var dot = view.querySelector('.wf-flight');
+          var start = performance.now();
+          var origin = camera.pose;
+          var destination = mapNodes[camera.focus];
+          dot.setAttribute('visibility', 'visible');
+          function tick(time) {
+            if (!view.isConnected) return;
+            var t = Math.min(1, (time - start) / duration);
+            var eased = t * t * (3 - 2*t);
+            var point = link.getPointAtLength(length * eased);
+            dot.setAttribute('transform', 'translate(' + point.x + ' ' + point.y + ')');
+            dot.setAttribute('opacity', String(Math.min(1, t*9, (1-t)*9)));
+            if (camera.mode === 'follow') {
+              // Ease into the wire from the current view, then land on the destination tile.
+              var x = (view.clientWidth / 2 - origin.x) / origin.scale;
+              var y = (view.clientHeight / 2 - origin.y) / origin.scale;
+              var enter = Math.min(t*4, 1), land = Math.max(0, t*4-3);
+              camera.cx = (x + (point.x-x)*enter)*(1-land) + destination[0]*land;
+              camera.cy = (y + (point.y-y)*enter)*(1-land) + destination[1]*land;
+              moveMap(view, false);
+            }
+            if (t < 1) camera.flight = window.requestAnimationFrame(tick);
+            else stopFlight(view);
+          }
+          camera.flight = window.requestAnimationFrame(tick);
+        }
+
+        var breathFrame = 0;
+        function breathe(view) {
+          var lights = view.querySelectorAll('.wf-node.active .wf-beacon');
+          if (!lights.length) return;
+          var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          function pulse(now) {
+            if (!view.isConnected || !view.clientWidth) return;
+            // Use the document clock so periodic panel refreshes cannot restart a breath.
+            var level = (1 - Math.cos(now * Math.PI / 950)) / 2;
+            lights.forEach(function (light) {
+              light.setAttribute('opacity', .30 + .70 * level);
+              if (!reduced) {
+                light.setAttribute('r', 3 + 3.5 * level);
+                var halo = light.previousElementSibling;
+                halo.setAttribute('r', 6 + 9 * level);
+                halo.setAttribute('opacity', .06 + .33 * level);
+              }
+            });
+            breathFrame = window.requestAnimationFrame(pulse);
+          }
+          pulse(performance.now());
+        }
+
+        function mountFlow(d) {
+          var view = app.querySelector('[data-flow-view]');
+          if (breathFrame) window.cancelAnimationFrame(breathFrame);
+          if (flowObserver) flowObserver.disconnect();
+          if (!view || !d || !d.workflow) return;
+          var key = d.workflow.directory;
+          var active = flowSelection(d);
+          var fresh = !camera || camera.key !== key;
+          if (fresh) camera = { key: key, active: {}, zoom: 0, mode: 'follow', focus: 'human' };
+          var previous = camera.active;
+          var ids = Object.keys(active);
+          var changed = ids.filter(function (id) { return active[id] !== previous[id]; });
+          var focus = changed.find(function (id) { return active[id] === 'active' || active[id] === 'waiting'; }) ||
+            changed[0] || (active[camera.focus] ? camera.focus : ids[0]) || camera.focus;
+          var stepped = focus !== camera.focus || changed.length > 0;
+          camera.active = active;
+          camera.focus = focus;
+          if (fresh || (stepped && camera.mode !== 'fit')) {
+            if (camera.mode === 'free') camera.zoom = 0;
+            centerRole(focus, 'follow');
+          }
+          if (fresh && !ids.length) camera.mode = 'fit';
+          var signature = JSON.stringify([d.workflow.graph, active]);
+          if (camera.signature !== signature) {
+            camera.signature = signature;
+            camera.html = flowDiagram(d, previous);
+          }
+          view.innerHTML = camera.html;
+          breathe(view);
+          view.classList.toggle('overview', camera.mode === 'fit');
+          if (camera.transform) view.firstElementChild.style.transform = camera.transform;
+          var stage = view.firstElementChild;
+          stage.style.setProperty('--wf-clock', '-' + (performance.now() % 13300) + 'ms');
+          if (!fresh && stepped) camera.pending = true;
+          if (camera.pending && camera.transform) {
+            window.requestAnimationFrame(function () {
+              if (!view.isConnected) return;
+              camera.pending = false;
+              stage.getBoundingClientRect();
+              animateHandoff(view);
+              camera.html = flowDiagram(d);
+            });
+          } else moveMap(view, false);
+          if (typeof ResizeObserver !== 'undefined') {
+            var width = view.clientWidth, height = view.clientHeight;
+            flowObserver = new ResizeObserver(function () {
+              if (!view.isConnected || (view.clientWidth === width && view.clientHeight === height)) return;
+              if (!width && view.clientWidth) {
+                window.cancelAnimationFrame(breathFrame);
+                breathe(view);
+              }
+              width = view.clientWidth; height = view.clientHeight;
+              moveMap(view, false);
+            });
+            flowObserver.observe(view);
+          }
+          view.onpointerdown = function (e) {
+            if (e.button !== 0 || !camera.pose) return;
+            stopFlight(view);
+            var node = e.target.closest('[data-map-node]');
+            camera.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: camera.pose,
+              role: node && node.getAttribute('data-map-node'), moved: false };
+            view.setPointerCapture(e.pointerId);
+          };
+          view.onpointermove = function (e) {
+            var drag = camera.drag;
+            if (!drag || camera.mode === 'fit' || e.pointerId !== drag.id) return;
+            var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+            if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+            drag.moved = true;
+            camera.mode = 'free';
+            camera.zoom = drag.start.scale;
+            camera.cx = (view.clientWidth/2 - drag.start.x - dx) / camera.zoom;
+            camera.cy = (view.clientHeight/2 - drag.start.y - dy) / camera.zoom;
+            moveMap(view, false);
+          };
+          view.onpointerup = function (e) {
+            var drag = camera.drag;
+            camera.drag = null;
+            if (drag && !drag.moved && drag.role) mapControl(view, '', drag.role);
+          };
+          view.onlostpointercapture = view.onpointercancel = function () { camera.drag = null; };
+          view.onkeydown = function (e) {
+            var node = e.target.closest('[data-map-node]');
+            if (node && (e.key === 'Enter' || e.key === ' ')) {
+              e.preventDefault();
+              mapControl(view, '', node.getAttribute('data-map-node'));
+            }
+          };
+        }
+
+        function sessionRow(d, role, slot) {
+          var agent = slot.agent || '';
+          var name = agent ? capitalizeWords(agent) : 'Agent 未报告';
+          var model = slot.modelLabel || slot.model || '模型未报告';
+          var id = slot.session_id ? 'orca_session_id:' + slot.session_id : slot.terminal_handle;
+          var target = (d.workflow.roleLabels[role] || role) + ' · ' + slot.idea_id;
+          var title = target + ' · ' + name + ' · ' + (slot.model || model);
+          var missing = slot.available === false;
+          var status = missing ? '窗口未打开' : slot.selected ? '当前窗口' : '';
+          return '<button type="button" class="rc-session" data-action="open-session" data-session-role="' + esc(role) +
+            '" data-session-idea="' + esc(slot.idea_id) + '" data-session-id="' + esc(slot.session_id || '') +
+            '" data-terminal-handle="' + esc(slot.terminal_handle || '') + '" data-study-id="' + esc(d.run.run_id) +
+            '" title="' + esc(title + ' · ' + id) + '" aria-label="' + esc((missing ? '窗口未打开 ' : '跳转到 ') + title) + '"' +
+            (slot.selected ? ' aria-current="true"' : '') + (missing || !id ? ' disabled' : '') + '>' +
+            '<span class="agent-icon" aria-hidden="true">' + agentIcon(agent.toLowerCase()) + '</span>' +
+            '<span class="rc-session-info"><span class="rc-session-title">' + esc(target) +
+            (slot.task_id ? badge(slot.task_id, 'neutral', true) : '') +
+            (status ? badge(status, missing ? 'neutral' : 'accent', true) : '') + '</span>' +
+            '<span class="rc-session-model"><strong>' + esc(name) + '</strong> · ' + esc(model) + '</span>' +
+            '<span class="rc-session-id">' + esc(id) + '</span></span>' +
+            '<span class="rc-session-arrow">' + (missing ? '' : svgIcon('<path d="M6 18 18 6M7 6h11v11"/>')) + '</span></button>';
+        }
+
+        async function openStudySession(button) {
+          var revision = workspaceRevision;
+          var runId = button.getAttribute('data-study-id');
+          if (button.disabled || runId !== state.selectedRunId || state.openingSession) return;
+          var input = { runId: runId, projectPath: state.projectPath, workspaceId: state.workspaceId,
+            role: button.getAttribute('data-session-role'), ideaId: button.getAttribute('data-session-idea'),
+            sessionId: button.getAttribute('data-session-id'), terminalHandle: button.getAttribute('data-terminal-handle') };
+          state.openingSession = true;
+          button.setAttribute('aria-busy', 'true');
+          try {
+            var result = await orca.plugin.request('study.openSession', input);
+            if (revision !== workspaceRevision || state.selectedRunId !== runId) return;
+            if (!result.ok) throw new Error(result.message || '无法切换会话');
+            state.error = null;
+            await refreshDetail(runId, true);
+          } catch (error) {
+            if (revision === workspaceRevision && runId === state.selectedRunId) {
+              state.error = errText(error);
+              render();
+            }
+          } finally {
+            state.openingSession = false;
+            button.removeAttribute('aria-busy');
           }
         }
 
@@ -1658,16 +2228,12 @@
           });
           if (flow.roleSessions) {
             var windows = Object.keys(flow.roleSessions).filter(function (id) { return flow.roleSessions[id].length; });
-            var contacts = windows.map(function (id) {
-              return flow.roleSessions[id].map(function (slot) {
-                return '<div class="event-main"><div class="event-name">' + esc(label(id)) + ' · ' + esc(slot.idea_id) +
-                  (slot.task_id ? ' · ' + esc(slot.task_id) : '') + '</div>' +
-                  (slot.session_id ? '<code class="path">' + esc('orca_session_id:' + slot.session_id) + '</code>' : '') +
-                  (slot.terminal_handle ? '<code class="path">' + esc(slot.terminal_handle) + '</code>' : '') + '</div>';
-              }).join('');
-            }).join('');
-            live += '<div class="event-main"><div class="event-name">角色会话 · ' + windows.length + ' 个角色已登记</div>' +
-              '<div class="event-msg">发送前请确认窗口仍可用。</div>' + contacts + '</div>';
+            var contacts = windows.flatMap(function (id) {
+              return flow.roleSessions[id].map(function (slot) { return sessionRow(d, id, slot); });
+            });
+            live += '<div class="rc-sessions"><div class="event-name">角色会话 · ' + windows.length + ' 个角色 · ' + contacts.length + ' 个会话</div>' +
+              (flow.sessionError ? '<div class="event-msg">暂时无法读取会话信息。' + esc(flow.sessionError) + '</div>' : '') +
+              contacts.join('') + '</div>';
           }
           live += '<code class="path">' + esc(flow.directory) + '</code></div>';
 
@@ -1926,7 +2492,7 @@
           var assignments = {};
           roleOrder.forEach(function (role) {
             var entry = agents[role] || {};
-            assignments[role] = { agent: entry.agent || 'antigravity', model: entry.model || '', effort: entry.effort || '' };
+            assignments[role] = { agent: entry.agent || '__auto__', model: entry.model || '', effort: entry.effort || '' };
           });
           var zones = [];
           var byKey = {};
@@ -1946,6 +2512,8 @@
             zones.push(zone); byKey[key] = zone;
             return zone;
           }
+          var selected = currentDetail();
+          if (!selected || selected.workflow) addZone({ agent: '__auto__' });
           (Array.isArray(cards) ? cards : []).forEach(function (card) {
             if (card && card.agent) addZone(card);
           });
@@ -1963,11 +2531,13 @@
 
         function renderReassignZones(zones) {
           return zones.map(function (zone) {
-            var modelLabel = zone.model
+            var automatic = zone.agent === '__auto__';
+            var name = automatic ? '按需选择' : capitalizeWords(zone.agent);
+            var modelLabel = automatic ? '交接时选择可用 Agent' : zone.model
               ? (catalogModelLabel(zone.agent, zone.model) + (zone.effort ? ' · ' + catalogEffortLabel(zone.agent, zone.model, zone.effort) : ''))
               : '默认模型';
             var chips = zone.roles.map(function (role) {
-              var currentLabel = capitalizeWords(zone.agent) + ' · ' + modelLabel;
+              var currentLabel = name + ' · ' + modelLabel;
               var selected = Boolean(state.selectedRoles && state.selectedRoles[role]);
               return '<div class="role-chip' + (selected ? ' selected' : '') + '" draggable="true" role="option" aria-selected="' + (selected ? 'true' : 'false') + '" data-role-drag="' + esc(role) + '" data-current-zone="' + esc(zone.key) + '" title="单击选择，Ctrl/⌘ 增选，Shift 范围选择；拖动到其他 Agent 卡片即可批量改派（当前：' + esc(currentLabel) + '）">' + esc(formatRole(role)) + '</div>';
             }).join('');
@@ -1976,9 +2546,14 @@
               : '';
             return '<div class="agent-zone" data-drop-zone="' + esc(zone.key) + '" data-drop-kind="card" data-drop-agent="' + esc(zone.agent) + '" data-drop-model="' + esc(zone.model || '') + '" data-drop-effort="' + esc(zone.effort || '') + '">' +
               gear +
-              '<div class="agent-zone-head"><span class="agent-icon">' + agentIcon(zone.agent) + '</span><span class="agent-name" title="' + esc(capitalizeWords(zone.agent)) + '">' + esc(capitalizeWords(zone.agent)) + '</span></div>' +
+              '<div class="agent-zone-head">' + (automatic ? '' : '<span class="agent-icon">' + agentIcon(zone.agent) + '</span>') +
+              '<span class="agent-name" title="' + esc(name) + '">' + esc(name) + '</span></div>' +
               '<div class="agent-zone-model" title="' + esc(modelLabel) + '">' + esc(modelLabel) + '</div>' +
-              '<span class="agent-count">' + zone.roles.length + '</span>' +
+              (zone.cardId && !zone.roles.length && !automatic
+                ? '<button type="button" class="agent-zone-gear remove-card" data-action="remove-card" data-card-id="' + esc(zone.cardId) +
+                  '" title="删除空卡片" aria-label="删除 ' + esc(capitalizeWords(zone.agent)) + ' 空卡片"' + (state.busy ? ' disabled' : '') +
+                  '><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></button>'
+                : '<span class="agent-count">' + zone.roles.length + '</span>') +
               '<div class="role-list">' + (chips || '<div class="agent-zone-empty">拖动角色到这里</div>') + '</div>' +
               '</div>';
           }).join('');
@@ -2055,9 +2630,8 @@
           var hintParts = [];
           if (state.installedAgentsError) hintParts.push('Agent 列表读取失败：' + state.installedAgentsError);
           if (state.modelCatalog && state.modelCatalog.error) hintParts.push('模型列表读取失败：' + state.modelCatalog.error);
-          hintParts.push('单击角色可选中，Ctrl/⌘ 点击增选，Shift 点击按顺序范围选择，也可在卡片空白处按住鼠标拖动框选；拖动任意已选角色到其他 Agent 卡片即可批量改派。同一 Agent 可重复添加多张卡片，点击卡片左上角设置按钮可设置该卡片使用的模型与思考深度。项目内改派优先于全局设置，松手后自动保存并作用于后续任务。');
-          if (state.cardOpen['legacy-reassign'] === undefined) state.cardOpen['legacy-reassign'] = false;
-          return card('legacy-reassign', '旧版 Python 运行改派', '按 Agent 卡片展示角色；支持单击、Ctrl/⌘ 增选、Shift 范围选择、鼠标框选与批量拖动改派。项目内分工优先级高于 Dashboard 的全局分工；只影响尚未派发的后续任务，已派发的 Orca 代理不会被中断。',
+          hintParts.push('齿轮可调整模型和思考深度。已接手的会话不受影响。');
+          return card('settings-reassign', '跨代理分工与改派', run.run_id ? '拖动角色到 Agent 卡片，下次交接时生效。' : '拖动角色设置本项目新研究的默认分工。',
             '<div class="stack">' +
             '<div class="row-between">' +
               '<div class="reassign-hint">选择角色后拖到其他 Agent 卡片即可改派。</div>' +
@@ -2130,6 +2704,7 @@
         }
 
         function render() {
+          if (camera && camera.drag) return;
           if (!state.loaded) {
             app.innerHTML = '<div class="loading">正在加载研究记录…</div>';
             return;
@@ -2168,17 +2743,17 @@
           }
 
           var hasRuns = state.runs.length > 0;
-          var hasProblems = readyProblemsList().length > 0;
 
           if (state.view === 'settings') {
             html.push('<div class="settings-head"><span class="settings-title">设置</span></div>');
+            if (d && d.workflow && d.run.agents) html.push(renderReassignCard(d.run));
+            else if (!hasRuns && state.projectPath && state.profiles) html.push(renderReassignCard({ agents: projectRoleMap() }));
+            if (state.cardOpen['role-guide'] === undefined) state.cardOpen['role-guide'] = false;
             html.push(renderRoleGuide());
             if (state.projectPath) {
-              html.push(card('study-settings', '研究工作流', '在 Dashboard 设置角色分工。修改后的工作流对新研究生效。', '<button class="btn" data-action="workflow-open">编辑工作流</button>'));
+              html.push(card('study-settings', '研究工作流', 'Dashboard 提供全局默认分工。编辑工作流只影响新研究。', '<button class="btn" data-action="workflow-open">编辑工作流</button>'));
             }
             html.push(renderPanelSettingsCard());
-            if (d && !d.workflow) html.push(renderReassignCard(d.run || {}));
-            html.push('<div class="card"><div class="card-body" style="padding:10px 12px"><div class="small muted">旧运行及离线示例的 Python 设置位于 Orca「设置 → 插件 → ResearchCopilot」。</div></div></div>');
             app.innerHTML = html.join('');
             window.scrollTo(0, scrollY);
             return;
@@ -2189,17 +2764,18 @@
               emptyBlock('未检测到 Orca 工作区', '请先在 Orca 中打开一个项目。') + '</div>');
           } else {
             html.push(renderResearchConversation());
-            if (!hasRuns && hasProblems) html.push('<details class="card"><summary class="small">离线演示与测试</summary>' + renderStartRunCard() + '</details>');
           }
-          if (state.showSubmission) html.push(renderSubmissionTrackerCard());
+          if (state.showSubmission && !hasRuns) html.push(renderSubmissionTrackerCard());
 
           if (hasRuns) {
             var runOptions = state.runs.map(function (r) {
               return '<option value="' + esc(r.run_id) + '"' + (r.run_id === state.selectedRunId ? ' selected' : '') + '>' +
                 esc((r.title || r.run_id) + ' · ' + (STATUS_LABELS[r.status] || r.status)) + '</option>';
             }).join('');
-            html.push('<div class="field" style="margin-bottom:10px"><span>研究运行</span>' +
-              '<select data-field="run"' + (state.busy ? ' disabled' : '') + '>' + runOptions + '</select></div>');
+            html.push('<div class="run-picker"><select aria-label="研究运行" data-field="run"' +
+              (state.busy ? ' disabled' : '') + '>' + runOptions + '</select>' +
+              '<button class="btn" data-action="toggle-launcher"' + (state.busy ? ' disabled' : '') + '>' +
+              (state.showLauncher ? '收起' : '＋ 新研究') + '</button></div>');
           }
 
           if (state.selectedRunId && !d && state.detailLoading) {
@@ -2207,6 +2783,7 @@
           }
 
           if (d && d.workflow) {
+            html.push(renderFlowCard(d));
             html.push(renderStudy(d));
           } else if (d) {
             var run = d.run || {};
@@ -2444,7 +3021,9 @@
 
           }
 
+          if (state.showSubmission && hasRuns) html.push(renderSubmissionTrackerCard());
           app.innerHTML = html.join('');
+          mountFlow(d);
           window.scrollTo(0, scrollY);
           if (focusedId) {
             var focusEl = app.querySelector('[data-field="' + focusedId + '"]');
@@ -2463,6 +3042,11 @@
             state.cardSettingsModel = '';
             state.cardSettingsEffort = '';
             render();
+            return;
+          }
+          var mapButton = target.closest('[data-map-action], [data-flow-focus]');
+          if (mapButton) {
+            mapControl(app.querySelector('[data-flow-view]'), mapButton.getAttribute('data-map-action'), mapButton.getAttribute('data-flow-focus'));
             return;
           }
           var roleChipEl = target.closest('.role-chip[data-role-drag]');
@@ -2502,6 +3086,7 @@
           var actionBtn = target.closest('[data-action]');
           if (!actionBtn || actionBtn.disabled) return;
           var action = actionBtn.getAttribute('data-action');
+          if (action === 'open-session') { void openStudySession(actionBtn); return; }
           if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; if (state.view === 'settings') { void loadRoleProfiles(); void ensureModelCatalog(false); void ensureInstalledAgents(false); } render(); window.scrollTo(0, 0); return; }
           if (action === 'refresh') { void refreshList(undefined, false); return; }
           if (['pause', 'resume', 'cancel', 'approve', 'reject'].indexOf(action) !== -1) {
@@ -2537,11 +3122,18 @@
             }
             return;
           }
+          if (action === 'remove-card') { void removeEmptyCard(actionBtn.getAttribute('data-card-id')); return; }
           if (action === 'card-settings-save') { void saveProjectCardSettings(); return; }
           if (action === 'card-settings-cancel') { state.cardSettingsId = null; state.cardSettingsModel = ''; state.cardSettingsEffort = ''; render(); return; }
           if (action === 'engine') { void startEngine(); return; }
           if (action === 'create') { void startRun(); return; }
           if (action === 'workflow-open') { void editWorkflow(); return; }
+          if (action === 'toggle-launcher') {
+            state.showLauncher = !state.showLauncher;
+            state.cardOpen['new-study'] = true;
+            render();
+            return;
+          }
           if (action === 'launch-problem-agent') { void launchProblemAgent(); return; }
           if (action === 'sub-reject') { void saveSubmission({ stage: 'rejected' }, '已标记为被拒'); return; }
           if (action === 'sub-restart') { void saveSubmission({ stage: 'preparing' }, '已重新开始投稿流程'); return; }

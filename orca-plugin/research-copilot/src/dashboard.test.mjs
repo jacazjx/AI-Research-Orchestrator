@@ -17,7 +17,7 @@ function mount(request = async () => ({ ok: true, skills: [] })) {
     orca: { plugin: { request } },
   }
   vm.runInNewContext(script.replace(entry,
-    'globalThis.dashboard = { state, renderDashboardHome, renderSkillManager, handleSkillAction, skillRequest, renderRoleGuide, renderGlobalReassignCard }; render = function () {}; })();'), context)
+    'globalThis.dashboard = { state, renderDashboardHome, renderSkillManager, handleSkillAction, skillRequest, renderRoleGuide, renderGlobalReassignCard, removeEmptyCard, currentAgentCards }; render = function () {}; })();'), context)
   context.dashboard.state.view = 'settings'
   return context.dashboard
 }
@@ -121,4 +121,34 @@ test('the dashboard settings present current role profiles by module', () => {
   const assigned = app.renderGlobalReassignCard()
   assert.match(assigned, /data-drop-agent="codex"/)
   assert.equal((assigned.match(/data-role-drag=/g) || []).length, 16)
+})
+
+test('dashboard deletes only empty cards, including the final installed default', async () => {
+  const saved = []
+  const app = mount(async (name,data) => {
+    assert.equal(name,'global.agentCards.set')
+    saved.push(data)
+    return {ok:true, cards:data.cards}
+  })
+  const agents = { peer_reviewer: { agent: 'codex' } }
+  Object.assign(app.state, {
+    installedAgentsLoaded:true, installedAgents:[{id:'codex'},{id:'claude'}],
+    globalAgents:agents, globalOverrides:agents
+  })
+  const render = () => app.renderGlobalReassignCard()
+  const first = render()
+  assert.match(first,/data-action="remove-card" data-card-id="base:claude"/)
+  assert.doesNotMatch(first,/data-action="remove-card" data-card-id="base:codex"/)
+  await app.removeEmptyCard('base:codex')
+  assert.equal(saved.length,0)
+  await app.removeEmptyCard('base:claude')
+  assert.equal(saved.length,1)
+  assert.equal(app.currentAgentCards()[0].id, 'base:codex')
+  assert.doesNotMatch(render(),/data-action="remove-card"/)
+  delete agents.peer_reviewer
+  assert.match(render(),/data-action="remove-card" data-card-id="base:codex"/)
+  await app.removeEmptyCard('base:codex')
+  assert.equal(saved[1].hideDefaultCards,true)
+  assert.equal(app.currentAgentCards().length,0)
+  assert.doesNotMatch(render(),/data-action="remove-card"/)
 })

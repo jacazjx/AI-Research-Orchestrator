@@ -119,8 +119,14 @@ export type RunDetail = {
     tasks: Array<{ id: string; role: string; idea_id: string; owner?: string; state: string; question?: string; evidence?: string }>
     blocker?: string
     outputs: Record<string, string>
+    graph?: { routes: Record<string, string[]>; conditions: Record<string, string> }
     roleLabels: Record<string, string>
-    roleSessions?: Record<string, Array<{ session_id: string | null; terminal_handle?: string; idea_id: string; task_id?: string }>>
+    sessionError?: string
+    roleSessions?: Record<string, Array<{
+      session_id: string | null; terminal_handle?: string; idea_id: string; task_id?: string
+      agent?: string | null; model?: string | null; modelLabel?: string | null
+      available?: boolean; selected?: boolean
+    }>>
     lessons: Lesson[]
     directory: string
   }
@@ -218,6 +224,7 @@ export type ProjectListResult = {
   globalAgents: AgentMap
   globalOverrides: Record<string, { agent?: string; model?: string | null }>
   globalAgentCards?: AgentCard[]
+  hideDefaultCards?: boolean
   globalPath: string
   defaultParentDir: string
   updatedAt: string
@@ -274,6 +281,8 @@ declare module 'orca' {
         runs: RunSummary[]
         problems: ProblemInfo[]
         workflowUpdatedAt?: number | null
+        hideDefaultCards?: boolean
+        assignments?: AgentMap
         agentCards?: AgentCard[]
       }
     }
@@ -282,7 +291,11 @@ declare module 'orca' {
       input: { runId: string; projectPath: string; workspaceId: string }
       output: RunDetail
     }
-    /** Apply a control action through the research-copilot CLI. */
+    'study.openSession': {
+      input: { runId: string; projectPath: string; workspaceId: string; role: string; ideaId: string; sessionId: string; terminalHandle: string }
+      output: { ok: boolean; message?: string }
+    }
+    /** Update a study assignment or apply a legacy CLI control. */
     'run.control': {
       input: {
         runId: string
@@ -441,13 +454,16 @@ declare module 'orca' {
     }
     /** Persist the Agent cards shown in one project's reassignment panel. */
     'projects.agentCards.set': {
-      input: { projectKey?: string; projectPath?: string; cards: AgentCard[] }
+      input: { projectKey?: string; projectPath?: string; cards: AgentCard[]; hideDefaultCards?: boolean
+        assignment?: { workspaceId: string; roles: string[]; agent: string; model?: string; effort?: string }
+      }
       output: { ok: boolean; message: string; cards: AgentCard[] }
     }
     /** Persist the global Agent cards and optionally update roles assigned to a changed card. */
     'global.agentCards.set': {
       input: {
         cards: AgentCard[]
+        hideDefaultCards?: boolean
         roleUpdates?: Array<{ role: string; agent: string; model?: string; effort?: string } | { role: string; clear: true }>
       }
       output: {

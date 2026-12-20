@@ -529,9 +529,8 @@
       .group-title-line { display: flex; align-items: center; gap: 7px; min-width: 0; flex-wrap: wrap; }
       .group-name { font-size: 13px; font-weight: 650; color: var(--orca-foreground, #e5e7eb); overflow-wrap: anywhere; }
       .group-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--orca-muted-foreground, #9ca3af); flex: 0 0 auto; }
-      .group-dot.running { background: var(--orca-primary, #60a5fa); animation: rcPulse 1.8s ease-in-out infinite; }
+      .group-dot.running { background: var(--orca-primary, #60a5fa); color: var(--orca-primary, #60a5fa); }
       .group-dot.custom { background: var(--orca-primary, #60a5fa); opacity: .8; }
-      @keyframes rcPulse { 0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--orca-primary, #60a5fa) 26%, transparent); } 50% { box-shadow: 0 0 0 5px transparent; } }
       .group-tag { font-size: 10px; line-height: 1.6; padding: 0 7px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--orca-foreground, #fff) 20%, transparent); color: var(--orca-muted-foreground, #9ca3af); }
       .group-tag.auto { color: var(--orca-primary, #60a5fa); border-color: color-mix(in srgb, var(--orca-primary, #60a5fa) 38%, transparent); background: color-mix(in srgb, var(--orca-primary, #60a5fa) 10%, transparent); }
       .group-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -678,6 +677,24 @@
       @media (max-width: 380px) {
         .role-guide dl { grid-template-columns: 1fr; gap: 3px; }
         .role-guide dd { margin-bottom: 7px; }
+      }
+      .agent-zone-gear.remove-card { left: auto; right: 4px; }
+      .agent-zone-gear.remove-card:hover, .agent-zone-gear.remove-card:focus-visible {
+        color: var(--tone-danger, #f87171); background: rgba(239,68,68,.13);
+      }
+      .live-dot, .group-dot.running {
+        animation: status-breathe 1.9s ease-in-out infinite;
+      }
+      @keyframes status-breathe {
+        0%, 100% { opacity: .32; transform: scale(.78); box-shadow: none; }
+        50% { opacity: 1; transform: scale(1.15); box-shadow: 0 0 8px 1px currentColor; }
+      }
+      .live-dot { color: var(--tone-success); }
+      @media (prefers-reduced-motion: reduce) {
+        .live-dot, .group-dot.running {
+          animation: status-dim 2.6s ease-in-out infinite !important;
+        }
+        @keyframes status-dim { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
       }
     </style>
   </head>
@@ -1057,6 +1074,8 @@
             personalization: state.personalization,
             globalAgents: state.globalAgents,
             globalOverrides: state.globalOverrides,
+            globalAgentCards: state.globalAgentCards,
+            hideDefaultCards: state.hideDefaultCards,
             globalPath: state.globalPath,
             defaultParentDir: state.defaultParentDir
           });
@@ -1118,6 +1137,7 @@
             state.globalAgents = res.globalAgents || {};
             state.globalOverrides = res.globalOverrides || {};
             state.globalAgentCards = Array.isArray(res.globalAgentCards) ? res.globalAgentCards : [];
+            state.hideDefaultCards = !!res.hideDefaultCards;
             state.globalPath = res.globalPath || '';
             state.defaultParentDir = res.defaultParentDir || '';
             if (!silent) state.error = null;
@@ -1667,6 +1687,7 @@
               if (res.agents) state.globalAgents = res.agents;
               state.globalOverrides = {};
               state.globalAgentCards = Array.isArray(res.agentCards) ? res.agentCards : [];
+              state.hideDefaultCards = false;
               state.cardSettingsId = null;
             }
           } catch (e) {
@@ -1707,8 +1728,33 @@
           return request;
         }
 
+        async function removeEmptyCard(cardId) {
+          if (!cardId || state.busy) return;
+          var cards = currentAgentCards();
+          var assignments = state.globalAgents;
+          var zone = buildReassignZones(assignments, cards).find(function (z) { return z.cardId === cardId; });
+          if (!zone || zone.roles.length) return;
+          var next = cards.filter(function (card) { return card.id !== cardId; });
+          state.busy = 'remove-card';
+          state.error = null;
+          state.notice = null;
+          render();
+          try {
+            var res = await orca.plugin.request('global.agentCards.set', {
+              cards: next, hideDefaultCards: next.length === 0
+            });
+            if (!res.ok) state.error = res.message || '删除卡片失败';
+            else {
+              state.globalAgentCards = res.cards;
+              state.hideDefaultCards = !res.cards.length;
+              state.notice = '已移除 ' + capitalizeWords(zone.agent) + ' 空卡片';
+            }
+          } catch (e) { state.error = errText(e); }
+          finally { state.busy = null; render(); }
+        }
+
         function currentAgentCards() {
-          if (Array.isArray(state.globalAgentCards) && state.globalAgentCards.length) {
+          if (Array.isArray(state.globalAgentCards) && (state.globalAgentCards.length || state.hideDefaultCards)) {
             return state.globalAgentCards.map(function (c) { return Object.assign({}, c); });
           }
           return installedAgentList().map(function (item) {
@@ -2129,7 +2175,11 @@
               '<div class="agent-zone-head">' + (automatic ? '' : '<span class="agent-icon">' + agentIcon(zone.agent) + '</span>') +
               '<span class="agent-name" title="' + esc(zoneName) + '">' + esc(zoneName) + '</span></div>' +
               '<div class="agent-zone-model" title="' + esc(modelLabel) + '">' + esc(modelLabel) + '</div>' +
-              '<span class="agent-count">' + zone.roles.length + '</span>' +
+              (zone.cardId && !zone.roles.length && !automatic
+                ? '<button type="button" class="agent-zone-gear remove-card" data-action="remove-card" data-card-id="' + esc(zone.cardId) +
+                  '" title="删除空卡片" aria-label="删除 ' + esc(capitalizeWords(zone.agent)) + ' 空卡片"' + (state.busy ? ' disabled' : '') +
+                  '><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg></button>'
+                : '<span class="agent-count">' + zone.roles.length + '</span>') +
               '<div class="role-list">' + (chips || '<div class="agent-zone-empty">拖动角色到这里</div>') + '</div>' +
               '</div>';
           }).join('');
@@ -2895,6 +2945,7 @@
               }
               return;
             }
+            if (action === 'remove-card') { void removeEmptyCard(actionBtn.getAttribute('data-card-id')); return; }
             if (action === 'card-settings-save') { void saveGlobalCardSettings(); return; }
             if (action === 'card-settings-cancel') { state.cardSettingsId = null; state.cardSettingsModel = ''; state.cardSettingsEffort = ''; render(); return; }
             if (action === 'reset-global') { void resetGlobalAgents(); return; }

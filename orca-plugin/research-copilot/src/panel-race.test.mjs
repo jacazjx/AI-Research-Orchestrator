@@ -16,15 +16,16 @@ function deferred() {
   const promise = new Promise((ok, fail) => { resolve = ok; reject = fail })
   return { promise, resolve, reject }
 }
-function mount(request) {
+function mount(request, animation = {}) {
   const context = {
-    document: { getElementById: () => ({}), activeElement: null, addEventListener() {} },
-    window: {},
+    document: { getElementById: () => ({}), querySelectorAll: () => [], activeElement: null, addEventListener() {} },
+    window: animation,
+    performance: {now: () => 0},
     orca: { plugin: { request } },
     setTimeout() {}
   }
   vm.runInNewContext(script.replace(entry,
-    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, renderStudy, launchProblemAgent, renderRoleGuide }; render = function () {}; })();'), context)
+    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, renderStudy, launchProblemAgent, renderRoleGuide, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
   const panel = context.panel
   Object.assign(panel.state, { projectPath: '/project', workspaceId: 'ws', selectedRunId: 'old', detail: detail('old'), note: 'previous note' })
   return panel
@@ -87,6 +88,11 @@ test('the first research screen asks for an Agent, not a problem file', async ()
   await panel.launchProblemAgent();
   assert.equal(seen[0][0], 'research.begin');
   assert.equal(seen[0][1].workspaceId, 'ws');
+  assert.equal(panel.renderResearchConversation(), '');
+  panel.state.runs = runs
+  panel.state.justStarted = false
+  assert.equal(panel.renderResearchConversation(), '')
+  panel.state.showLauncher = true
   assert.match(panel.renderResearchConversation(), /编辑工作流/);
   assert.equal(seen.length, 1);
 });
@@ -96,7 +102,10 @@ test('the workflow panel keeps plans, live work and lessons separate', () => {
   const view = panel.renderStudy({
     run: { title: '回到实验', phase: 'experimentation', status: 'waiting_approval' },
     workflow: { rev: 14, directory: '/study',
-      roleSessions: { fullset_coding: [{idea_id: 'B', session_id: 'the-chat-id'}], ablation_coding: [] },
+      roleSessions: { fullset_coding: [
+        {idea_id: 'B', session_id: 'the-chat-id', agent: 'codex', model: 'test-model', modelLabel: 'Test Model', selected: true, available: true},
+        {idea_id: 'C', session_id: 'the-other-id', agent: 'claude', model: 'other-model', available: false}
+      ], ablation_coding: [] },
       plan: { title: '回到实验', goal: '检验方法', steps: { t1: '复验', t2: '消融' } },
       tasks: [
         { id: 't1', role: 'fullset_coding', idea_id: 'B', state: 'ready' },
@@ -117,11 +126,38 @@ test('the workflow panel keeps plans, live work and lessons separate', () => {
   assert.match(state, /换数据吗？/)
   assert.match(state, /session2/)
   assert.match(state, /orca_session_id:the-chat-id/)
+  assert.match(state, /角色会话 · 1 个角色 · 2 个会话/)
+  assert.match(state, /data-session-id="the-chat-id"[^>]*aria-current="true"/)
+  assert.match(state, /data-session-id="the-other-id"[^>]*disabled/)
+  assert.match(state, /class="agent-icon"[^>]*><svg/)
+  assert.match(state, /Codex<\/strong> · Test Model/)
+  assert.match(state, /Claude<\/strong> · other-model/)
   assert.match(state, /第 14 版/)
   assert.doesNotMatch(state, /复验|结果稳定/)
   assert.match(lessons, /&lt;data&gt;/)
   assert.ok(lessons.indexOf('保留分层抽样') < lessons.indexOf('分开数据来源'))
   assert.doesNotMatch(view, /data-action="engine"|<data>/)
+})
+
+test('one session row activates one matching candidate, even during a double click', async () => {
+  const sent = []
+  const panel = mount(async (method, params) => {
+    if (method === 'run.detail') return detail('old')
+    sent.push([method, params])
+    return {ok:true}
+  })
+  const attrs = { 'data-study-id': 'old', 'data-session-role':'subset_coding',
+    'data-session-idea':'AO.2', 'data-session-id':'second', 'data-terminal-handle':'' }
+  const button = { getAttribute: key => attrs[key], setAttribute() {}, removeAttribute() {} }
+  await Promise.all([panel.openStudySession(button), panel.openStudySession(button)])
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0][0], 'study.openSession')
+  assert.equal(sent[0][1].ideaId, 'AO.2')
+  assert.equal(sent[0][1].sessionId, 'second')
+  assert.equal(sent[0][1].workspaceId, 'ws')
+  panel.state.selectedRunId = 'other'
+  await panel.openStudySession(button)
+  assert.equal(sent.length, 1)
 })
 
 test('the panel settings present current role profiles by module', () => {
@@ -143,4 +179,100 @@ test('the panel settings present current role profiles by module', () => {
   assert.match(view, /补做指定消融，可交给 <code>消融编码<\/code>/)
   assert.doesNotMatch(view, /\{\{workflow\./)
   assert.doesNotMatch(view, /baseline_coding|idea_generator|validation_filter/)
+})
+
+test('workflow map uses the run graph, marks all branches and follows the active area', () => {
+  const panel = mount()
+  const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
+  const roleLabels = Object.fromEntries(Object.keys(graph.routes).map(id => [id,id]))
+  const d = {run:{status:'running'}, workflow:{graph, roleLabels, tasks:[
+    { role:'subset_coding', state:'active' }, { role:'idea_evolver', state:'waiting' }
+  ]}}
+  const map = panel.flowDiagram(d, { novelty_checker: 'active' })
+  assert.equal((map.match(/data-map-node=/g) || []).length, 18)
+  assert.equal((map.match(/class="wf-edge/g) || []).length, 25)
+  assert.match(map, /subset_coding" class="wf-node[^"]*current active/)
+  assert.match(map, /idea_evolver" class="wf-node[^"]*current waiting/)
+  assert.match(map, /wf-edge moving/)
+  assert.equal((map.match(/class="wf-stream"/g) || []).length, 1)
+  assert.match(map, /class="wf-comet"/)
+  assert.match(map, /class="wf-flight"/)
+  assert.match(map, /class="wf-ring"/)
+  d.run.status = 'paused'
+  assert.doesNotMatch(panel.flowDiagram(d), /wf-stream|wf-comet|wf-ring/)
+  d.run.status = 'running'
+  assert.match(panel.renderFlowCard(d), /全图/)
+  const view = {clientWidth:350,clientHeight:360}
+  const columns = ['human','limitation_extractor','subset_coding','ablation_planner','initial_drafter','peer_reviewer','meta_reviewer','outputs']
+  const xs = columns.map(role => panel.mapNodes[role][0])
+  assert.ok(xs.every((x,i) => !i || x > xs[i - 1]))
+  const start = panel.mapPose(view, {cx:256, cy:152})
+  const end = panel.mapPose(view, {cx:1186, cy:152})
+  assert.ok(end.x < start.x)
+  assert.equal(start.y, end.y)
+  assert.ok(panel.mapPose(view, {mode:'fit',cx:256,cy:152}).scale < start.scale)
+  d.run.status = 'completed'
+  d.workflow.tasks = []
+  assert.match(panel.flowDiagram(d), /outputs" class="wf-node[^"]*current complete/)
+  graph.routes.initial_drafter.push('novelty_checker')
+  assert.equal((panel.flowDiagram(d).match(/class="wf-edge/g) || []).length, 26)
+})
+
+test('the running study exposes all current roles on draggable agent cards', () => {
+  const panel = mount()
+  const ids = Object.keys(graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8')).routes)
+    .filter(id => !['human','outputs'].includes(id))
+  const run = {run_id:'old',agents:Object.fromEntries(ids.map(id => [id, {agent:id === 'subset_coding' ? 'codex' : ''}]))}
+  Object.assign(panel.state, {detail:{run,workflow:{}},installedAgentsLoaded:true,installedAgents:[{id:'codex'}]})
+  const view = panel.renderReassignCard(run)
+  assert.equal((view.match(/data-role-drag=/g) || []).length, 16)
+  assert.match(view, /data-drop-agent="__auto__"/)
+  assert.match(view, /data-action="card-settings"/)
+  assert.doesNotMatch(view, /baseline_coding|limitation_verifier|validation_filter/)
+})
+
+test('the lamp itself changes radius and brightness, then stops on disconnection', () => {
+  let tick
+  const panel = mount(null, {matchMedia: () => ({matches:false}), requestAnimationFrame(fn) {tick = fn}})
+  const lamp = { setAttribute(k,v) { this[k]=v }, previousElementSibling:{setAttribute(){}} }
+  const view = {isConnected:true,clientWidth:400,querySelectorAll: () => [lamp]}
+  panel.breathe(view)
+  const {r,opacity} = lamp
+  tick(950)
+  assert.ok(lamp.r > r * 2 && lamp.opacity > opacity * 3)
+  tick(1900)
+  assert.equal(lamp.r, r)
+  view.isConnected = false
+  tick(2850)
+  assert.equal(lamp.r, r)
+})
+
+test('panel deletes only empty cards, including the final installed default', async () => {
+  const saved = []
+  const app = mount(async (name,data) => {
+    assert.equal(name,'projects.agentCards.set')
+    saved.push(data)
+    return {ok:true, cards:data.cards}
+  })
+  const agents = { peer_reviewer: { agent: 'codex' } }
+  Object.assign(app.state, {
+    installedAgentsLoaded:true, installedAgents:[{id:'codex'},{id:'claude'}],
+    detail:{run:{run_id:"old", agents},workflow:{}}
+  })
+  const render = () => app.renderReassignCard({run_id:"old",agents})
+  const first = render()
+  assert.match(first,/data-action="remove-card" data-card-id="base:claude"/)
+  assert.doesNotMatch(first,/data-action="remove-card" data-card-id="base:codex"/)
+  await app.removeEmptyCard('base:codex')
+  assert.equal(saved.length,0)
+  await app.removeEmptyCard('base:claude')
+  assert.equal(saved.length,1)
+  assert.equal(app.currentAgentCards()[0].id, 'base:codex')
+  assert.doesNotMatch(render(),/data-action="remove-card"/)
+  delete agents.peer_reviewer
+  assert.match(render(),/data-action="remove-card" data-card-id="base:codex"/)
+  await app.removeEmptyCard('base:codex')
+  assert.equal(saved[1].hideDefaultCards,true)
+  assert.equal(app.currentAgentCards().length,0)
+  assert.doesNotMatch(render(),/data-action="remove-card"/)
 })

@@ -229,6 +229,42 @@ function status(state) {
   return Object.keys(state.outputs).length ? 'completed' : 'stopped'
 }
 
+// Decode bytes before parsing. Lossy UTF-8 replacement still produces valid JSON.
+export function parseChange(bytes) {
+  let source
+  try {
+    source = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    source = new TextDecoder('gb18030', { fatal: true }).decode(bytes)
+  }
+  const change = JSON.parse(source)
+  requireValue(!JSON.stringify(change).includes('\uFFFD'), '请求含损坏字符，请从原文重新导出 UTF-8 JSON')
+  return change
+}
+
+// Only repair a task if the old decoder reproduces its exact damaged text.
+export function repairPlanEncoding(root, id, rev, bytes) {
+  const original = parseChange(bytes)
+  const lossy = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''))
+  return writeMemory(root, () => {
+    const state = current(root)
+    requireValue(state.rev === rev, '版本已变化，请重新读取共享状态')
+    const task = state.tasks.find(t => t.id === id)
+    const plan = readPlan(root)
+    const index = original.next?.findIndex((_, i) => id === 't' + (original.rev + 1) + '-' + (i + 1))
+    const item = original.next?.[index]
+    requireValue(task && original.action === 'handoff' && item && task.role === item.role &&
+      task.idea_id === item.idea_id && plan.steps[id]?.includes('\uFFFD') &&
+      plan.steps[id] === lossy.next[index].request.trim(), '原始交接与当前受损任务不匹配，未写入')
+    plan.steps[id] = text(item.request, 'request')
+    state.rev++
+    state.updated_at = new Date().toISOString()
+    replace(root, 'plan.json', plan)
+    replace(root, 'state.json', state)
+    return { task: id, rev: state.rev, status: state.status }
+  })
+}
+
 export function apply(root, change) {
   return writeMemory(root, () => updateMemory(root, change))
 }

@@ -86,7 +86,7 @@ function baseHostResults(project, projectName = 'Demo Project', workspaceId = 'w
   }
 }
 
-test('reads runs, problems and the Orca project name from the workspace on disk', async () => {
+test('the run picker hides legacy results without deleting them', async () => {
   const project = makeProject()
   const host = mockHost({
     capabilities: CAPS,
@@ -98,9 +98,8 @@ test('reads runs, problems and the Orca project name from the workspace on disk'
   assert.equal(listed.projectName, 'Demo Project')
   assert.equal(listed.workflowUpdatedAt, null)
   assert.deepEqual(listed, JSON.parse(JSON.stringify(listed)))
-  assert.equal(listed.runs.length, 1)
-  assert.equal(listed.runs[0].run_id, 'r1')
-  assert.equal(listed.runs[0].limitations, 1)
+  assert.deepEqual(listed.runs, [])
+  assert.ok(fs.existsSync(path.join(project, '.research', 'runs', 'r1', 'run.json')))
   assert.equal(listed.problems.length, 1)
   assert.equal(listed.problems[0].id, 'demo')
 
@@ -273,7 +272,7 @@ test('lists all projects, persists tags and opens a project workspace', async ()
   assert.equal(a.tag, null)
   assert.equal(a.isResearch, false)
   assert.equal(a.workspaceId, 'w1')
-  assert.equal(a.runs.length, 1)
+  assert.equal(a.runs.length, 0)
   assert.equal(a.problems.length, 1)
   assert.equal(b.workspaceId, 'w2')
   assert.equal(b.runs.length, 0)
@@ -313,6 +312,10 @@ test('lists all projects, persists tags and opens a project workspace', async ()
   const focusedCards: any = await worker.request('runs.list', {})
   assert.equal(focusedCards.agentCards.length, 2)
   assert.equal(focusedCards.agentCards[0].model, 'claude-opus-5')
+  await worker.request('projects.agentCards.set', { projectKey: a.key, cards: [], hideDefaultCards: true })
+  const empty = await worker.request('runs.list', {})
+  assert.deepEqual(empty.agentCards, [])
+  assert.equal(empty.hideDefaultCards, true)
 
   const subSet: any = await worker.request('submissions.set', {
     projectKey: a.key,
@@ -739,7 +742,10 @@ test('global agent settings apply to projects but project reassignment wins', as
   assert.equal(cleared.overrides.limitation_extractor, undefined)
 
   await worker.request('global.agents.set', { role: 'limitation_extractor', agent: 'claude' })
+  await worker.request('global.agentCards.set', { cards: [], hideDefaultCards: true })
+  assert.equal((await worker.request('projects.list', {})).hideDefaultCards, true)
   const reset: any = await worker.request('global.agents.reset', {})
+  assert.equal((await worker.request('projects.list', {})).hideDefaultCards, false)
   assert.equal(reset.ok, true, reset.message)
   assert.equal(reset.agents.limitation_extractor.agent, 'antigravity')
   assert.equal(reset.agentCards.length, 0)
@@ -980,6 +986,12 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     const global = await worker.request('global.agents.get', {})
     assert.deepEqual(Object.keys(global.agents).sort(), diagramRoles)
     assert.equal(global.overrides.baseline_coding, undefined)
+    const defaults = await worker.request('projects.agentCards.set', {
+      projectKey: 'local::p1', projectPath: project, cards: [],
+      assignment: { workspaceId: 'w1', roles: ['fullset_coding'], agent: 'claude', model: 'override' }
+    })
+    assert.equal(defaults.ok, true, defaults.message)
+    assert.equal((await worker.request('runs.list', {})).assignments.fullset_coding.model, 'override')
     const input = { ...scope, agent: 'codex', model: 'gpt-test', effort: 'high' }
     const results = await Promise.all([worker.request('research.begin', input), worker.request('research.begin', input)])
     const start = results.find(r => r.started)
@@ -1022,9 +1034,31 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.ok(!fs.existsSync(path.join(dir, 'run.json')))
     const target = { ...scope, runId: start.runId }
     const first = await worker.request('run.detail', target)
+    const wrongWindow = await worker.request('study.openSession', { ...target, role: 'limitation_extractor',
+      ideaId: 'seed', sessionId: 'not-registered', terminalHandle: '' })
+    assert.equal(wrongWindow.ok, false)
+    const staleWindow = await worker.request('study.openSession', { ...target, workspaceId: 'elsewhere',
+      role: 'limitation_extractor', ideaId: 'seed', sessionId: 'fixture-chat', terminalHandle: '' })
+    assert.equal(staleWindow.ok, false)
     assert.deepEqual(first, JSON.parse(JSON.stringify(first)))
     assert.equal(first.workflow.tasks[0].role, 'limitation_extractor')
     assert.equal(first.run.status, 'initialized')
+    assert.equal(first.run.agents.fullset_coding.model, 'override')
+    assert.deepEqual(first.workflow.graph.routes.subset_critic.sort(), ['fullset_coding', 'novelty_checker', 'subset_coding'])
+    assert.equal(first.workflow.graph.conditions['subset_critic>novelty_checker'], '证据需补查')
+    assert.deepEqual(Object.keys(first.run.agents).sort(), diagramRoles)
+    const control = { ...target, action: 'reassign', roles: ['subset_coding', 'meta_idea_refiner'], agent: 'codex', model: 'm', effort: 'high' }
+    const changed = await worker.request('run.control', control)
+    assert.ok(changed.ok, changed.message)
+    assert.equal(changed.detail.run.agents.meta_idea_refiner.effort, 'high')
+    const saved = JSON.parse(fs.readFileSync(path.join(dir, 'roles.json'), 'utf8'))
+    assert.equal(saved.subset_coding.model, 'm')
+    assert.deepEqual(saved.subset_coding.contacts, roster.subset_coding.contacts)
+    assert.equal((await worker.request('run.control', { ...control, roles: ['baseline_coding'] })).ok, false)
+    const reset = await worker.request('run.control', { ...control, agent: '__auto__' })
+    assert.equal(reset.detail.run.agents.subset_coding.agent, '')
+    assert.equal(reset.detail.run.agents.subset_coding.model, null)
+    assert.deepEqual(reset.detail.workflow.tasks, first.workflow.tasks)
     assert.equal(Object.keys(first.workflow.roleSessions).length, 16)
     assert.deepEqual(first.workflow.roleSessions.limitation_extractor, [
       { task_id: 't0', idea_id: 'seed', session_id: 'fixture-chat' }

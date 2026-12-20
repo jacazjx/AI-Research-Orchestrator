@@ -101,6 +101,29 @@ export function isStudy(dir: string): boolean {
     fs.existsSync(path.join(dir, 'memory', '0000000000.json')) || fs.existsSync(path.join(dir, 'coordinator.json'))
 }
 
+function readRoster(dir: string) {
+  return JSON.parse(fs.readFileSync(path.join(dir, 'roles.json'), 'utf8'))
+}
+
+// Apply only to subsequent handoffs. Never change the owner of a live task.
+export function reassignStudy(dir: string, roles: string[], agent: string, model?: string, effort?: string) {
+  const roster = readRoster(dir)
+  if (!agent || !roles.length || roles.some(id => !Object.hasOwn(WORKFLOW_ROLES, id) || !Object.hasOwn(roster, id))) throw new Error('请选择研究中的角色与 Agent')
+  for (const role of roles) {
+    const entry = roster[role]
+    delete entry.agent
+    delete entry.model
+    delete entry.effort
+    if (agent === '__auto__') continue
+    entry.agent = agent
+    if (model) entry.model = model
+    if (model && effort) entry.effort = effort
+  }
+  const temp = path.join(dir, 'roles.' + randomUUID() + '.tmp')
+  fs.writeFileSync(temp, JSON.stringify(roster, null, 2))
+  fs.renameSync(temp, path.join(dir, 'roles.json'))
+}
+
 function studyPhase(role: string) {
   if (role?.startsWith('subset_') || role?.startsWith('fullset_')) return 'experimentation'
   if (role?.startsWith('ablation_')) return 'ablation'
@@ -140,6 +163,13 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
   if (!isStudy(dir)) return null
   const layered = fs.existsSync(path.join(dir, 'memory', 'state.json'))
   const { state, plan } = layered ? { state: current(dir), plan: readPlan(dir) } : previousStudy(dir)
+  const graphFile = path.join(dir, 'WORKFLOW.md')
+  const graph = includeLessons && fs.existsSync(graphFile) ? graphFor(fs.readFileSync(graphFile, 'utf8')) : null
+  const roster = includeLessons && fs.existsSync(path.join(dir, 'roles.json')) ? readRoster(dir) : null
+  const agents = roster && Object.fromEntries(Object.entries(WORKFLOW_ROLES).map(([role, label]) => {
+    const entry = roster[role] || {}
+    return [role, { agent: entry.agent || '', model: entry.model || null, effort: entry.effort || null, label }]
+  }))
   const waiting = state.tasks.find(t => t.state === 'waiting')
   const focus = waiting || state.tasks.find(t => t.state === 'active') || state.tasks[0]
   const phase = state.phase || (state.status === 'completed' ? 'completed' :
@@ -152,8 +182,8 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
     pending_gate: state.status === 'waiting_approval' ? { id: waiting?.id || 'conversation', message: waiting?.question || state.blocker || '等待用户回复' } : null
   }
   return {
-    summary, run: { ...summary, outcome: null, research_question: plan.goal || null },
-    workflow: { roleLabels: WORKFLOW_ROLES, directory: dir,
+    summary, run: { ...summary, outcome: null, research_question: plan.goal || null, ...(agents && { agents }) },
+    workflow: { roleLabels: WORKFLOW_ROLES, directory: dir, ...(graph && { graph }),
       plan, tasks: state.tasks, outputs: state.outputs,
       ...(state.rev != null && { rev: state.rev }),
       ...(state.blocker && { blocker: state.blocker }),
