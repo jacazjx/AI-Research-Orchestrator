@@ -118,7 +118,9 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
       [c => c.papers[0].title = 'Reference 1', /重复/],
       [c => c.papers[0].doi = 'https:\/\/doi.org\/10.9999\/1', /重复/],
       [c => c.papers[0].url = c.papers[1].url + '#intro', /重复/],
-      [c => c.papers[0].direction = 'other', /同方向/],
+      [c => c.papers[0].direction = ' ', /实际研究方向/],
+      [c => c.papers[0].match = '', /可比理由/],
+      [c => { c.papers[0].direction = 'other'; c.papers.pop() }, /10 篇/],
       [c => c.papers[0].venue = 'Venue B', /目标场所/],
       [c => c.papers[0].published = false, /正式发表/],
       [c => c.papers.forEach(p => p.year = 2024), /两个发表年份/],
@@ -130,6 +132,14 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
       assert.throws(() => compare(data), reason)
     }
     const data = comparison()
+    // Sparse topics may have only a few, or even no, papers at this venue.
+    const sameTopic = role === 'peer_reviewer' ? 6 : 0
+    for (const paper of data.papers.slice(sameTopic)) {
+      paper.direction = 'machine translation'
+      paper.match = 'Both studies compare matched compute budgets'
+      paper.comparison = 'The reference also reports uncertainty across seeds'
+    }
+    data.synthesis = sameTopic + ' in topic, ' + (10 - sameTopic) + ' other papers on evidence quality'
     if (role === 'meta_reviewer') Object.assign(data.rubric, {
       mode:'simulation', reason:'Qualitative only', scale:{1:'poor',2:'weak',3:'average',4:'strong',5:'excellent'}
     })
@@ -138,6 +148,7 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
     assert.throws(() => compare(data), /写评分结果前/)
     fs.unlinkSync(path.join(root, 'artifacts', task.id, 'result.json'))
     compare(data)
+    assert.deepEqual(readPlan(root).review_target, target)
     step('plan', { user_confirmed:true, review_target:{ ...target, edition:'2026 other track' }, request:'Compare again' })
     assert.throws(handoff, /先用 compare/)
     assert.throws(() => compare(data), /投稿目标不一致/)

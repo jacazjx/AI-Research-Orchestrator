@@ -227,7 +227,7 @@ export function taskPrompt(root, task) {
     '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal。'),
     '当前任务：' + plan.steps[task.id],
     plan.review_target ? '投稿目标与研究方向：' + JSON.stringify(plan.review_target) : '',
-    isReviewer(task.role) ? '本任务明确要求模拟评分。先读 SCORING.md，核实目标场所的评审标准，逐篇比较至少 10 篇跨年份同场所同方向论文，提交 compare 成功后再打分。' : '',
+    isReviewer(task.role) ? '本任务明确要求模拟评分。先读 SCORING.md，核实目标场所的评审标准，用目标会议或期刊跨年份的至少 10 篇正式论文逐篇比较稿件质量，同方向优先，不足时从该场所其他方向补足，提交 compare 成功后再打分。' : '',
     '接手和交接前都要核对最新研究目标。如果任务偏离目标，先澄清，不得自行改题。',
     '你的交付目录是 ' + path.join(root, 'artifacts', task.id) + '。按角色文件写入 result.json 和附件，交接时引用 artifacts/' + task.id + '/result.json。',
     '认领会自动登记你的窗口。咨询前运行 node state.mjs contacts ' + task.role + '，仅联系名单中的直接相邻角色。上游可回问，只有下游可接手任务。其他信息从共享材料获取。',

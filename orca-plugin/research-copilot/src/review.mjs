@@ -49,15 +49,15 @@ export function checkComparison(root, task, target) {
   if (rubric.mode === 'simulation') {
     check(Object.keys(scale).join(',') === '1,2,3,4,5', '内部模拟总分使用 1–5 档')
   }
-  check(Array.isArray(papers) && papers.length >= 10, '评分前至少需要 10 篇同一场所、同方向的已发表论文')
+  check(Array.isArray(papers) && papers.length >= 10, '评分前至少需要目标场所的 10 篇正式论文，同方向不足时可用该场所其他方向的论文补足')
   const editionYear = Number(target.edition.match(/\b(?:19|20)\d{2}\b/)?.[0])
   const titles = new Set(), urls = new Set(), years = new Set(), dois = new Set()
   for (const paper of papers) {
-    check(paper.venue === target.venue && paper.direction === target.direction &&
-      paper.published === true, '对照论文必须为目标场所正式发表的同方向工作')
+    check(paper.venue === target.venue && paper.published === true, '对照论文必须由目标场所正式发表')
+    check(filled(paper.direction), '请填写每篇对照论文的实际研究方向')
     check(Number.isInteger(paper.year) && paper.year > 0 && paper.year <= new Date().getFullYear() && (!editionYear || paper.year <= editionYear), '请填写实际发表年份')
     check([paper.title, paper.match, paper.locator, paper.comparison].every(filled),
-      '每篇都要填写标题、同方向理由、原文定位和与本稿的质量比较')
+      '每篇都要填写标题、质量可比理由、原文定位和与本稿的质量比较')
     const title = normalize(paper.title).replace(/[\p{P}\s]+/gu, '')
     const url = source(paper.url)
     const doi = filled(paper.doi) ? normalize(paper.doi).replace(/^(https?:\/\/(dx\.)?doi\.org\/|doi:\s*)/, '') : null

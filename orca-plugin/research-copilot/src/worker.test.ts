@@ -996,7 +996,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       if (['peer_reviewer', 'meta_reviewer'].includes(profile.id)) {
         assert.equal(example.data.scoring.comparison, 'comparison.json')
         assert.equal(Object.keys(example.data.scoring.dimensions).length, 6)
-        assert.match(profile.sections[2].body, /至少 10 篇/)
+        assert.match(profile.sections[2].body, /至少 10 篇[\s\S]+同方向优先，不足时用该场所其他方向的论文补足/)
       }
       assert.ok(Object.keys(example.data).length > 0)
       if (profile.id === 'peer_reviewer') {

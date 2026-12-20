@@ -50,7 +50,7 @@
 
 论文阶段可按需使用 [共享技能目录](orca-plugin/research-copilot/README.md#共享技能池) 中的 `paper-writing`、`paper-review`、`paper-policy`、`writing-quality-check`、`latex-citation-curator` 和 `paper-figures-tables`，分别处理整稿组织、内部评审、规则适用性、阅读障碍、引文和图表。
 
-同行评审和元评审按 `review_target` 核实目标场所的量表。每次打分前，各自对照至少 10 篇跨两个或更多年份、同场所且同方向的正式论文。先写 `comparison.json` 并提交 `compare`，再写带六项诊断分、总评及置信度的 `result.json`。没有公开总分量表时标明内部模拟分。样本不足时不打分。详见 [论文评分规范](orca-plugin/research-copilot/SCORING.md)。
+同行评审和元评审按 `review_target` 核实目标场所的量表。每次打分前，各自对照目标会议或期刊至少 10 篇正式论文，覆盖至少两个发表年份。同方向优先，不足时从该场所其他方向补足，比较论证、证据、可读性和复现条件。技术创新性另与最接近的相关工作比较。先写 `comparison.json` 并提交 `compare`，再写带六项诊断分、总评及置信度的 `result.json`。没有公开总分量表时标明内部模拟分。样本不足时不打分。详见 [论文评分规范](orca-plugin/research-copilot/SCORING.md)。
 
 同行评审在 `review.md` 与 `result.json` 中单独报告可读性。评审者检查叙事、语言、符号与图表，在 `issues.csv` 标出阅读障碍的原文位置、影响、修改建议和复读标准。逐条回应和修订沿用同一编号，独立评审者重读修订稿后再判断问题是否解决。
 

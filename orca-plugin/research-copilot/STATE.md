@@ -26,7 +26,7 @@
 
 ## 投稿目标和评审
 
-投稿目标明确时，在 brief 中附 `"review_target":{"venue":"会议 A","edition":"2027 主会","direction":"小样本表格分类"}`。venue 使用稳定的会议或期刊名，edition 写届次和赛道，期刊写当前年份和文章类型。方向要具体到能筛选同类论文。暂未决定时省略这个字段。后续用 plan 或 answer 补充或修改时一并给出 user_confirmed 为 true，保持 research_goal 与之相符。变更后正在进行的比较需要重做。
+投稿目标明确时，在 brief 中附 `"review_target":{"venue":"会议 A","edition":"2027 主会","direction":"小样本表格分类"}`。venue 使用稳定的会议或期刊名，edition 写届次和赛道，期刊写当前年份和文章类型。direction 填本稿的研究方向，供优先筛选同类论文。数量不足时可以用同一场所其他方向的论文补足，不改变本稿方向。暂未决定时省略这个字段。后续用 plan 或 answer 补充或修改时一并给出 user_confirmed 为 true，保持 research_goal 与之相符。变更后正在进行的比较需要重做。
 
 同行评审和元评审分别遵循 [SCORING.md](SCORING.md)。先写本任务 comparison.json，提交 `{"action":"compare","task":"t9-1","rev":12}`（换成当前任务和版本）。成功后才写带评分的 result.json 并交接。评分报告与对照论文存放在任务目录，不写进共享计划或状态的历史记录。
 
