@@ -1,48 +1,185 @@
 ---
 name: anti-defensive-writing
-description: 精修已有段落，去掉重复免责声明与无依据的自我削弱，保留影响结论的范围、方法限制和不确定性。
+description: Reduce defensive writing in drafts and revisions by removing unnecessary caveats, disclaimers, hedges, apology-like framing, negative self-limiting statements, and over-explanations while preserving necessary scope, accuracy, safety, legal, ethical, and methodological limits. Use when drafting or revising academic writing, papers, essays, abstracts, introductions, contribution statements, discussions, conclusions, technical explanations, grant writing, product writing, policy writing, professional reports, or any text the user wants to be clearer, stronger, more direct, more concise, more confident, less verbose, less caveated, less apologetic, or less defensive.
 ---
 
-# 让论点直接、准确
+# Anti-Defensive Writing
 
-用于修改已有摘要、贡献段、讨论、结论或审稿回复。输入为原文、目标读者、支持材料和必须保留的限定。若任务是构建整篇稿件的论证结构，优先处理稿件结构。若数据无法支持原主张，先缩小主张或补证据，润色无法修复这个缺口。
+## Core Rule
 
-## 逐段处理
+Advance the claim directly.
 
-1. 说清该段唯一的任务。找出最值得读者记住的结论，检查它由哪些数据、观察或推理支撑。
-2. 标出以假想反对意见开头的句子、重复让步、无实质信息的自我辩解、连用的模糊词。逐一判断删掉后是否会改变结论的含义、可信度或适用范围。
-3. 直接写研究对象、条件、动作和结果。把必要的范围放进主张，例如指明具体数据集、硬件或测试条件。把关键证据放在主张附近。确有技术区别时保留对比。
-4. 保留影响推断的实验限制、不确定性、负结果和伦理、法律、安全要求。使读者能在需要的位置发现它们，删去其他位置的无效重复。不得把相关性写成因果，不得把初步证据写成普遍规律。
-5. 每段围绕一个结论组织。复读段首、摘要和结论，确认修改前后比较对象、数字、引用和置信程度一致。按角色要求交付一份可用修改稿。若任务只允许评议，指出位置、误读和修订方向，不直接改稿。
+Say what is true, what the text argues, what the evidence shows, or what the method does. Do not default to explaining what the text does not claim, does not prove, does not imply, does not cover, or does not attempt.
 
-## 判断示例
+Use a calm, competent authorial posture. Write as an author explaining an argument to the reader, not as an author negotiating with an imagined critic.
 
-原句“我们无意声称该方法对所有设备都更快，但它在已测试设备上可能有一定速度优势。”若同一测试协议确有测量支持，可写“在所测设备上，该方法的中位推理延迟低于基线。”保持原文证据能支持的统计口径。
+## Preserve Necessary Precision
 
-“区间跨过零，现有实验无法确定改善方向”传递了关键的不确定性，应保留。删除这句话会改变读者的判断。
+Keep limitations when they are necessary for accuracy, ethics, law, safety, or methodological transparency.
 
-## 来源
+A limitation is necessary when it affects:
 
-据 Kiterlin 的 Anti-Defensive Writing 改写为中文科研编辑步骤，增加独立评审的职责边界和证据检验示例。
+- the validity of the claim;
+- the interpretation of the evidence;
+- the scope of application;
+- the research design;
+- the reader's ability to use the result correctly.
 
-MIT License
+Write necessary limitations once, clearly and calmly. Place them in the appropriate section, usually methods, discussion, or limitations. Do not scatter them through abstracts, introductions, contribution paragraphs, topic sentences, conclusions, or executive summaries unless the limitation is essential to that exact sentence.
 
-Copyright (c) 2026 Kiterlin
+## Detection Checklist
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Before finalizing a draft or revision, check for:
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+- unnecessary disclaimers;
+- repeated statements of what the text does not claim;
+- excessive hedging;
+- caveats in high-impact positions;
+- paragraphs that start with limitations;
+- negative framing where positive framing would work;
+- explanations added only to prevent hypothetical misunderstanding;
+- self-undermining contribution statements;
+- unnecessary "not X but Y" structures;
+- redundant "however", "nevertheless", or "although" transitions.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Revise any item that weakens the text without improving accuracy.
+
+## Rewrite Procedure
+
+1. Identify the function of the defensive sentence.
+
+Classify it as one of:
+
+- unnecessary disclaimer;
+- necessary scope condition;
+- real methodological limitation;
+- useful conceptual contrast;
+- evidence-based qualification;
+- redundant clarification.
+
+2. Delete unnecessary disclaimers.
+
+Remove any sentence that does not add evidence, scope, logic, conceptual precision, or necessary reader guidance.
+
+3. Convert defensive limitation into positive scope.
+
+Prefer:
+
+> The analysis focuses on urban governance cases from 2015 to 2023.
+
+Avoid:
+
+> We do not claim that these cases are representative of all urban governance contexts.
+
+4. Replace hedging with precision.
+
+Prefer:
+
+> The evidence indicates that X influences Y in these cases.
+
+Avoid:
+
+> This may suggest that X could potentially influence Y.
+
+If uncertainty is real, specify its source:
+
+> The available evidence supports this interpretation, although the design does not estimate population-level effects.
+
+5. Rebuild the paragraph around the main point.
+
+Ensure the paragraph has:
+
+- a clear topic sentence;
+- one main job;
+- a logical sequence;
+- no repeated caveats;
+- no apology-like framing;
+- a direct connection to the larger argument.
+
+## Writing Principles
+
+Lead with the claim. Start paragraphs with the point, not with a caveat.
+
+Use positive scope. State what the text examines, explains, tests, compares, or contributes.
+
+Strengthen with evidence, not apology. When a claim feels too broad, improve the concepts, evidence, causal logic, scope, or paragraph structure instead of adding protective caveats.
+
+Keep one paragraph, one job. Do not mix argument, caveat, apology, exception, and clarification in the same paragraph.
+
+Use contrast only when the contrast itself is part of the argument. Avoid reflexive "not X but Y", "rather than", "instead of", "to be clear", and "it should be noted that" structures.
+
+## Preferred Patterns
+
+Use patterns like:
+
+- "This paper examines..."
+- "This study shows..."
+- "The analysis focuses on..."
+- "The evidence indicates..."
+- "This design allows..."
+- "The results suggest..."
+- "The central contribution is..."
+- "This section explains..."
+- "The argument proceeds in three steps..."
+- "In this setting, X shapes Y by..."
+
+## Discouraged Patterns
+
+Avoid these unless they are necessary for accuracy:
+
+- "This paper does not claim..."
+- "We do not attempt to..."
+- "This is not to say that..."
+- "This should not be taken to mean..."
+- "The goal is not X but Y..."
+- "Rather than arguing X, this paper argues Y..."
+- "Although this study has limitations..."
+- "Of course, this does not fully capture..."
+- "It is worth noting that..."
+- "To be clear..."
+
+## Examples
+
+Defensive:
+
+> We do not claim that these cases are representative of all contexts.
+
+Stronger:
+
+> The cases show how the mechanism operates across three institutional settings.
+
+Defensive:
+
+> This paper is not intended to provide a comprehensive theory of platform governance, but rather to examine one specific mechanism.
+
+Stronger:
+
+> This paper identifies a mechanism through which platform governance reshapes participation.
+
+Defensive:
+
+> This does not mean that policy design alone determines implementation outcomes.
+
+Stronger:
+
+> Implementation outcomes depend on how policy design interacts with administrative capacity.
+
+Defensive:
+
+> While the sample is limited and cannot capture every variation, it still offers useful insights.
+
+Stronger:
+
+> The sample captures the variation most relevant to the study's theoretical question.
+
+Defensive:
+
+> We are not arguing that this model is superior in every situation.
+
+Stronger:
+
+> The model is most useful when the task requires interpretable comparisons across cases.
+
+## Final Pass
+
+Before producing the final answer, remove any sentence that exists mainly to protect against a hypothetical objection rather than to advance the text. Deliver text that is concise, direct, confident, logically organized, and free of unnecessary disclaimers.

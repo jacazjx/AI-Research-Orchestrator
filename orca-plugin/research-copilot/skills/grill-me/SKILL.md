@@ -34,28 +34,33 @@ description: 在立项时分轮确认研究方向、动机、目标、评测基�
 
 例如研究者说“让模型更轻”，先确认瓶颈是峰值显存、部署体积还是推理延迟。若回答是显存，再问目标硬件、批量和允许的精度损失。若给出的协议已写明这些条件，直接引用协议并核对缺口。
 
-## 来源
+## 原版访谈方法
 
-依据 Matt Pocock 的 grill-me 与 grilling 分轮访谈方法改写。这里增加科研目标确认和交接规则，使用普通对话与文件阅读，不依赖额外技能调用。
+Matt Pocock 的 [原始入口](upstream/skills/productivity/grill-me/SKILL.md) 委托给下方完整的 grilling 技能。通过文件阅读即可使用。另见[完整使用指南](upstream/docs/productivity/grill-me.md)与[许可](upstream/LICENSE)。核实事实时使用当前可用且已获授权的工具。原版涉及委派的步骤不构成启动其他会话的授权。
 
-MIT License
 
-Copyright (c) 2026 Matt Pocock
+Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask the whole frontier in one round: number each question and give your recommended answer. Then wait for the user's answers before the next round.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Format a round like so:
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+```
+❓ **Q1** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>
+
+➡️ <your recommended answer>
+
+---
+
+❓ **Q2** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>
+
+➡️ <your recommended answer>
+```
+
+Word each question so "yes" accepts your recommended answer.
+
+Each round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.
+
+Finding _facts_ is your job, never the user's. When a frontier question needs a fact from the environment (filesystem, tools, etc.), dispatch a sub-agent with a fresh context window to find it; don't ask the user for anything you could look up yourself. The _decisions_ are the user's: put each to them and wait.
+
+The session is done when the frontier is empty: every branch of the design tree visited, every fact looked up, nothing left silently assumed. Do not act on it until the user confirms you have reached a shared understanding.

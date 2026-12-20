@@ -26,15 +26,29 @@ class PackageTests(unittest.TestCase):
         self.assertEqual({panel["id"] for panel in manifest["contributes"]["panels"]},
                          {"research-copilot", "dashboard"})
         entries = load_pool(plugin / "skills")
-        self.assertEqual(len(entries), 15)
-        added = {"grill-me", "clarify-research-idea", "research-novelty-positioning", "anti-defensive-writing"}
+        self.assertEqual(len(entries), 20)
+        added = {
+            "grill-me", "clarify-research-idea", "research-novelty-positioning", "anti-defensive-writing",
+            "writing-quality-check", "latex-citation-curator", "paper-writing", "paper-review", "paper-policy", "paper-figures-tables",
+        }
         bodies = {meta["id"]: body.decode("utf-8") for meta, body in entries}
+        registered = {meta["id"]: meta.get("resources", []) for meta, _ in entries}
         for name in added:
             with self.subTest(name=name):
                 body = bodies[name]
                 self.assertEqual(body.splitlines()[1], f"name: {name}")
                 self.assertTrue(body.splitlines()[2].startswith("description: "))
-                self.assertNotRegex(body, r"(?i)\.codex/|\.claude/|references/|call the skill tool|[a-z]:\\")
+                self.assertIn("ORCA.md", registered[name])
+                package = plugin / "skills" / name
+                actual = {p.relative_to(package).as_posix() for p in package.rglob("*")
+                          if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"}
+                self.assertEqual(actual, {"SKILL.md", *registered[name]})
+        self.assertIn("references/quality-scoring.md", registered["latex-citation-curator"])
+        self.assertIn("scripts/fetch_verified_bibtex.py", registered["latex-citation-curator"])
+        self.assertIn("references/hard-rules.yaml", registered["paper-policy"])
+        self.assertIn("references/pre-submission-audit.md", registered["paper-review"])
+        self.assertIn("references/section-drafting.md", registered["paper-writing"])
+        self.assertIn("figure-guide/README_CN.md", registered["paper-figures-tables"])
 
     def test_dashboard_install_is_idempotent(self):
         for layout in (dashboard.PATCHES, dashboard.LEGACY_PATCHES):

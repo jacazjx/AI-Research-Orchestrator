@@ -1,39 +1,105 @@
 ---
 name: research-novelty-positioning
-description: 围绕具体候选检索最接近的原文，判断实质重合、可保留的差异和贡献边界，给出继续、重定位、修改或停止主张的建议。
+description: Investigate and position a concrete research idea against its closest prior work by reading the actual methods, settings, evidence, and contribution boundaries. Use for novelty checks, nearest-work comparisons, contribution positioning, idea differentiation, or deciding whether an idea should be retained, revised, or abandoned. Do not use for citation-only requests or broad literature surveys with no candidate idea.
 ---
 
-# 定位候选的实际贡献
+# Research Novelty Positioning
 
-当手中已有候选机制，需要判断应如何发展和表述贡献时使用。输入为候选版本、研究问题、现有证据与限制。单纯搜集论文可用 literature-discovery，核对几篇指定论文的局部机制可用 literature-comparison。缺少具体候选时先澄清想法。
+## Objective
 
-## 建立比较依据
+Find the strongest defensible contribution in the user's idea. Similar work is a comparison target, not an automatic rejection. Retain and develop the idea when a meaningful difference remains; stop the novelty argument only when the core problem, mechanism, and claimed contribution materially coincide with prior work.
 
-1. 固定待判断的主张。记录任务和数据条件、关键操作在哪里发生、训练信号与目标、资源和信息限制、评价方法。说明拟贡献的是问题、机制、理论、组合方式还是新证据。
-2. 检索同一问题和约束、同一机制的其他叫法、早期前身、近期及同期工作、相同收益与评测条件。按实质接近程度选原始论文与官方实现。新查询反复出现相同方法时可以收束。记录检索日期、覆盖范围和访问限制。缺少外部检索能力时只报告可核实的材料，不能声称完成最新查新。
-3. 阅读原文的问题设定、关键公式、实现路径、对照和作者的贡献陈述。逐篇给出稳定链接及章节、图表或代码位置。标题与摘要只用于初筛。用下表逐项比较，保留不利证据。
+## Establish the Candidate Claim
 
-| 维度 | 最接近工作的做法与出处 | 候选做法 | 差异改变了什么 |
-| --- | --- | --- | --- |
-| 问题和数据条件 | | | |
-| 机制、操作顺序和信息流 | | | |
-| 目标、假设与预算 | | | |
-| 实验与支持的结论 | | | |
-| 主要贡献 | | | |
+Before searching, express the idea as a compact comparison tuple:
 
-## 做出判断
+- research question and intended claim;
+- task, data, population, or system setting;
+- proposed mechanism and where it acts;
+- learning signal, objective, or optimization target;
+- assumptions and resource constraints;
+- evaluation target and expected evidence;
+- contribution type: new problem, method, integration, theory, evidence, or reframing.
 
-将关系区分为核心撞车、部分实质重合、已有组件或相邻工作。先尝试保留有意义的差异。判断新条件是否揭示旧方法的失效点，新组合是否带来可验证的能力，或新证据是否改变原结论的适用范围。改名、单纯换数据集和未验证的提升不足以支撑新意。
+Infer this tuple from the user's description and current project artifacts. Ask one focused question only when a missing element would materially change the comparison.
 
-- RETAIN 适用于贡献清楚且能验证的候选。
-- REPOSITION 适用于机制有前身、但问题边界或新证据提供了独立贡献的候选。
-- REVISE 适用于仍需实质技术改动的候选，明确最小改动和判断实验。
-- STOP_NOVELTY_CLAIM 仅在问题、机制和主要贡献均实质重合，且剩余差异无法支撑贡献时使用。点名冲突论文和原文位置，停止这项主张。
+## Retrieve the Closest Work
 
-证据不足时明确暂不能判定，说明最缺哪段原文或哪个对照。不要用未检索到结果证明首创。
+Search the current literature; novelty conclusions are time-sensitive. For technical searches, rely on primary sources such as papers, proceedings, author manuscripts, official repositories, and benchmark documentation.
 
-## 交付
+Use several query families as needed:
 
-给出一个主建议、逐篇对照、最强反例和一段可引用的贡献陈述。该段说明现有工作的边界、具体推进及重要性。撞车时改写为重合依据。最后列出不能声称的内容和最小区分实验。
+- exact mechanism plus task or domain;
+- problem setting plus the defining constraint;
+- component names, older terminology, and likely precursors;
+- claimed benefit plus the evaluation setting;
+- recent and concurrent work that combines the same ingredients.
 
-在新颖性检查角色中将建议和依据写入 novelty.md，逐篇定位写入 related.csv。result.json 的 verdict 按角色约定使用 distinguishable、overlap 或 insufficient，依据当前证据填写。建议不会自动触发交接或更改研究目标。
+Rank hits by conceptual proximity, not keyword overlap. Open and read the most relevant papers far enough to establish their problem formulation, core method, technical mechanism, experimental setting, main results, limitations, and authors' stated contribution. A title or abstract can nominate a paper, but cannot establish a collision.
+
+Stop when new searches repeatedly return already-covered method families and no new close collision appears. State the search date and any database or access limitation that affects confidence.
+
+## Build a Collision Matrix
+
+For each closest paper, compare:
+
+| Dimension | Prior work | Candidate idea | Consequence |
+|---|---|---|---|
+| Research question | | | |
+| Setting and constraints | | | |
+| Core mechanism | | | |
+| Integration or execution path | | | |
+| Assumptions | | | |
+| Evidence and evaluation | | | |
+| Main contribution claim | | | |
+
+Classify the relationship using one of these labels:
+
+- `core_collision`: same central problem, key mechanism, and main contribution;
+- `substantial_overlap`: important shared core, but a credible differentiator may remain;
+- `component_precursor`: a building block exists, while the proposed organization or use is different;
+- `adjacent_work`: relevant context without a direct novelty threat.
+
+Do not treat work in the same topic area, use of one shared component, or a superficial vocabulary match as a collision.
+
+## Test Whether the Difference Matters
+
+A difference can support novelty when it does at least one of the following:
+
+- addresses a constraint or failure mode the closest work leaves unresolved;
+- changes the mechanism, objective, information flow, or theoretical account;
+- combines known pieces into a technically non-obvious system with a new capability;
+- extends the valid operating regime or exposes a previously unmeasured phenomenon;
+- provides stronger causal, theoretical, or empirical evidence for a disputed point;
+- reorganizes the problem so that a new research question becomes testable.
+
+A renamed component, an arbitrary dataset swap, packaging alone, or an unverified performance gain is not enough. When the difference depends on an empirical claim, identify the decisive experiment needed to establish it.
+
+## Decide and Position
+
+Return exactly one primary disposition:
+
+- `RETAIN`: the core contribution is distinct and already clear;
+- `REPOSITION`: the idea remains valuable, but its novelty should be stated relative to known precursors;
+- `REVISE`: a substantial collision exists and a concrete methodological change is needed;
+- `STOP_NOVELTY_CLAIM`: unavoidable core collision leaves no credible contribution boundary.
+
+For `RETAIN`, `REPOSITION`, or `REVISE`, write one concise novelty paragraph in this form:
+
+> Existing work establishes the nearest capability and its boundary. The proposed work advances it through a specific technical difference. That difference matters because it changes the question that can be answered, the regime that can be handled, or the evidence that can be obtained.
+
+Replace the generic wording with paper-specific mechanisms and evidence. Avoid claims of absolute originality or universal superiority.
+
+For `STOP_NOVELTY_CLAIM`, name the colliding work, identify the overlapping problem, mechanism, and contribution, and explain why the remaining differences are not substantive. Do not manufacture novelty to preserve the idea.
+
+## Deliverable
+
+Lead with the disposition, then provide:
+
+1. the candidate-claim tuple;
+2. the closest-work collision matrix with direct source links and method-level evidence locators where possible;
+3. the defensible novelty paragraph or the collision explanation;
+4. the claim boundary: what may and may not be said;
+5. the smallest next technical change or experiment that would strengthen the contribution.
+
+Preserve negative findings and unresolved uncertainty. Never invent papers, results, or technical details. Do not start experiments or modify research artifacts unless the user also asked for those actions.

@@ -67,7 +67,7 @@ def _read_overrides(path: Path) -> dict[str, dict[str, Any]]:
 
 
 def _catalog(overrides: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
-    base = {entry["id"]: {**{key: entry[key] for key in _FIELDS if key != "body"}, "body": body.decode("utf-8")}
+    base = {entry["id"]: {**entry, "body": body.decode("utf-8")}
             for entry, body in load_pool()}
     rows = []
     for slug in list(base) + sorted(overrides.keys() - base.keys()):
@@ -76,6 +76,7 @@ def _catalog(overrides: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
         if definition:
             rows.append({
                 **_clean_skill(definition),
+                "resources": base.get(slug, {}).get("resources", []),
                 "builtin": slug in base,
                 "enabled": patch.get("enabled", True),
                 "deleted": patch.get("deleted", False),
@@ -85,7 +86,7 @@ def _catalog(overrides: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
-def active_pool() -> list[tuple[dict[str, str], bytes]]:
+def active_pool() -> list[tuple[dict[str, Any], bytes]]:
     """Resolve once at run creation. No live run reads the mutable catalog."""
     entries = []
     for row in _catalog(_read_overrides(library_path())):
@@ -93,6 +94,8 @@ def active_pool() -> list[tuple[dict[str, str], bytes]]:
             body = row["body"].encode("utf-8")
             entry = {key: row[key] for key in _FIELDS if key != "body"}
             entry.update(path=f"{entry['id']}/SKILL.md", sha256=_digest(body))
+            if row["resources"]:
+                entry["resources"] = row["resources"]
             entries.append((entry, body))
     return entries
 

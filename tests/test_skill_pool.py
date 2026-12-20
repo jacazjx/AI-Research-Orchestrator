@@ -71,6 +71,26 @@ class SkillPoolTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed within this run"):
             self.engine("run-old")
 
+    def test_run_freezes_listed_skill_files_only(self):
+        index = self.source / "index.json"
+        catalog = json.loads(index.read_text())
+        catalog["skills"][0]["resources"] = ["references/method.md", "scripts/helper.py"]
+        index.write_text(json.dumps(catalog))
+        root = self.source / "research-check"
+        for rel in ["references/method.md", "scripts/helper.py", "scripts/unlisted.py"]:
+            (root / rel).parent.mkdir(exist_ok=True)
+            (root / rel).write_text("raise RuntimeError('do not execute')")
+        self.store.create_run(self.problem, self.config, "with-files")
+        frozen = self.store.run_dir("with-files") / "skills" / "research-check"
+        (root / "references/method.md").write_text("changed")
+        self.assertIn("do not execute", (frozen / "references/method.md").read_text())
+        self.assertTrue((frozen / "scripts/helper.py").is_file())
+        self.assertFalse((frozen / "scripts/unlisted.py").exists())
+        catalog["skills"][0]["resources"] = ["../index.json"]
+        index.write_text(json.dumps(catalog))
+        with self.assertRaisesRegex(ValueError, "invalid resource path"):
+            load_pool(self.source)
+
     def test_catalog_rejects_outside_file_before_creating_run(self):
         index = self.source / "index.json"
         record = json.loads(index.read_text())

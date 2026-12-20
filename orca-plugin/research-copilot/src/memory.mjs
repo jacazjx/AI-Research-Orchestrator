@@ -84,7 +84,7 @@ export function roleProfile(source, role, graph) {
   })
   const markdown = source.replace('{{workflow.contacts}}', () => entries.join('\n'))
     .replace('{{workflow.handoffs}}', () => transfers.join('\n'))
-    .trimEnd() + '\n\n## 可选技能\n\n在本次研究目录运行 `node state.mjs skills`，或查阅 `skills/index.json`。按当前任务选择零项、一项或多项，只读所选的 `skills/<id>/SKILL.md`。以研究目标和角色交付要求为准。\n'
+    .trimEnd() + '\n\n## 可选技能\n\n在本次研究目录运行 `node state.mjs skills`，或查阅 `skills/index.json`。选择需要的技能。先查同目录 ORCA.md，再读完整的 `skills/<id>/SKILL.md` 及所需参考资料。以研究目标和角色交付要求为准。\n'
   const [heading, ...parts] = markdown.trim().split(/^## /m)
   const [name, group] = heading.trim().split(/\r?\n\s*\r?\n/)
   const sections = parts.map(part => {
@@ -232,7 +232,7 @@ export function taskPrompt(root, task) {
     '先读 STATE.md、WORKFLOW.md、roles.json。进入研究目录，用 node state.mjs plan 读当前计划，node state.mjs show 读当前状态。按需用 node state.mjs lessons 查阅经验教训。',
     '按 STATE.md 认领任务，未成功认领不得开始。按任务编号查看计划和输入证据。',
     interview ? '首次立项请先读取并使用 grill-me 技能（' + interview.path + '）。先查已有资料，再分轮询问研究方向、动机和目标，确认 benchmark、基线、指标、目标期刊或会议、资源约束和研究边界。等研究者确认后再用 brief 写入 research_goal。' : '',
-    '技能是普通 UTF-8 Markdown 文件。相对路径从共享研究目录解析，用当前 Agent 的文件读取能力打开即可，无需安装或调用专用工具。',
+    '技能从共享研究目录的 skills/<id>/ 读取。若有 ORCA.md 先读跨平台说明，再读完整 SKILL.md 和所需参考资料。文件内相对路径从引用文件所在目录解析。未授权时不要安装依赖、执行脚本或保存凭据。',
     '可选技能目录：' + path.join(root, 'skills', 'index.json'),
     skills.length ? (interview ? '其他技能按需选择。' : '可按需选择技能，也可以不用。') + '已启用：' + skills.map(s => s.id).join('、') : '本次研究未启用技能。',
     '计划只写仍有效的目标和待办，变更时完整替换。状态只反映当前事实。不要往这两处写历史、旧方案、过程或问答。可复用的观察与建议单独用 learn 追加到 lessons.jsonl。',

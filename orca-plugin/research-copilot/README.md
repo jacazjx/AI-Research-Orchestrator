@@ -89,7 +89,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 启用、停用、移除，并从已移除列表恢复。此处写入本机技能库，不修改安装包里的内置文件。
 移除可逆；恢复时沿用原启用状态。新增 ID 已存在时不会覆盖原技能。
 
-插件在 `skills/index.json` 登记 15 项内置技能。所有角色共享同一份清单，按任务选择技能。关闭 `grill-me` 后，新研究仍可通过入口角色的基本问题确认目标。
+插件在 `skills/index.json` 登记 20 项内置技能。所有角色共享同一份清单，按任务选择技能。关闭 `grill-me` 后，新研究仍可通过入口角色的基本问题确认目标。
 
 | 任务 | 可选技能 | 预期产出 |
 | --- | --- | --- |
@@ -98,9 +98,23 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 | 判断候选的贡献能否成立 | `research-novelty-positioning` | 最强反例、差异定位与保留或修改建议 |
 | 精修已有文字中的重复辩解 | `anti-defensive-writing` | 保留证据边界的精简稿或修订建议 |
 
-每项能力只保留一个内置入口，按产出区分：论文写作与改写 → `manuscript-writing`；数据图表 →
-`paper-figures-tables`；逐条回复审稿意见和核对改动 → `revision-closure`。数字、引文与论断的证据核验
-仍由 `evidence-audit` 承担。新来源与已有能力重叠时，更新原技能，不新增同义条目。
+论文任务按产出选择技能。
+
+| 任务 | 技能 | 交付依据 |
+| --- | --- | --- |
+| 组织整稿、跨章节修订 | `paper-writing` | 主张、原始证据、方法和结论相互对应。单段改写可用 `manuscript-writing` |
+| 模拟评审、自查整篇论证 | `paper-review` | 按严重性排序的问题和解决条件。逐条回应与承诺核对使用 `revision-closure` |
+| 定位具体阅读障碍 | `writing-quality-check` | 位置、可能误读、修改建议与复读问题 |
+| 缺引与 BibTeX | `latex-citation-curator` | 分别记录书目字段和原文支持程度。通用数值与事实核对使用 `evidence-audit` |
+| 数据图表和图注 | `paper-figures-tables` | 可编辑来源、数值口径、成稿尺寸和版面检查 |
+| 判断规则的适用条件 | `paper-policy` | 来源、版本、稿件阶段、现有证据和人工待确认项 |
+
+技能管理中可展开「配套文件」查看每个内置技能的文件清单。新研究保留所选技能的入口、参考资料、规则、示例与脚本。编辑内置技能覆盖入口正文，仍保留其登记的附件。停用后整包不进入新研究。选用技能时先读该目录的 `ORCA.md`（如有），再读 `SKILL.md` 和本次所需的原始资料。
+
+- `paper-writing`、`paper-review` 和 `paper-policy` 保留 DELONG-L 的原目录及 MIT 声明。规则脚本的依赖见 requirements-policy.txt。同级技能若被停用，依赖它的检查应如实标注缺口。
+- `latex-citation-curator` 含字段核验、评分、中文检索说明与原工具。没有运行校验器时不能报告自动验证通过。该技能、`clarify-research-idea` 和 `research-novelty-positioning` 来自用户本地目录，未见单独的再分发许可。对外发布前需先确认许可。
+- `writing-quality-check` 含 Cheng-I Wu 的完整写作质量清单及缩写检查工具，遵循 [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/)，限非商业使用。`paper-figures-tables` 中的中英文指南来自 Zhuang Liu，遵循 CC BY 4.0。六幅引自其他论文的图保留上游链接，示例页所需的 cvpr.sty 从官方模板取得。
+- `grill-me` 的原始入口、访谈方法和说明在 upstream/ 下。`anti-defensive-writing` 保留 Kiterlin 的原文和三个示例。两者附 MIT 许可。
 
 检索新文献 → `literature-discovery`；拿已找到的论文核对机制 → `literature-comparison`。
 从现有观测估计效应和不确定性 → `statistical-analysis`；核对目标 venue 的官方要求 →
@@ -110,7 +124,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 添加技能：创建 `skills/<id>/SKILL.md`，在索引填入
 `id`、`title`、`description`、`version`、`path`、`source`、`license`。
 路径必须是 `<id>/SKILL.md`，同一 ID 只能出现一次。先审查第三方内容与许可证，
-再显式登记。当前只快照 UTF-8 Markdown，不导入或运行脚本、不自动联网更新，
+附属文件逐项登记在 `resources` 中，路径相对该技能目录。创建研究不执行脚本、不自动联网更新，
 技能也不会增加宿主权限或改变研究问题与角色输出契约。
 
 新研究把启用的技能清单与 Markdown 正文保存到 `.research/runs/<run_id>/skills/`，包括用户的自定义修改。

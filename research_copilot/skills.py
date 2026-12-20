@@ -1,4 +1,4 @@
-"""Snapshot a reviewed, documentation-only skill catalog for one research run."""
+"""Snapshot skill entries and their declared resources without executing package code."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -34,7 +35,7 @@ def _read_member(root: Path, rel: str, limit: int) -> bytes:
     return body
 
 
-def load_pool(root: Path | None = None) -> list[tuple[dict[str, str], bytes]]:
+def load_pool(root: Path | None = None) -> list[tuple[dict[str, Any], bytes]]:
     """Load only the indexed SKILL.md files; never scan or execute pool contents."""
     explicit = os.environ.get(POOL_ENV)
     if root is None and not explicit and not _DEFAULT_POOL.is_dir():
@@ -62,18 +63,32 @@ def load_pool(root: Path | None = None) -> list[tuple[dict[str, str], bytes]]:
             raise ValueError(f"skill {slug} must reference {rel}")
         body = _read_member(root, rel, _MAX_SKILL)
         entry = {key: row[key] for key in _METADATA}
+        if row.get("resources"):
+            for file in row["resources"]:
+                if (not re.fullmatch(r"[\w./-]+", file) or file == "SKILL.md"
+                        or any(part in {"", ".", ".."} for part in file.split("/"))):
+                    raise ValueError(f"invalid resource path for {slug}: {file}")
+                item = root / slug / file
+                if item.resolve() != item or not item.is_file():
+                    raise ValueError(f"missing or linked skill resource: {item}")
+            entry["resources"] = row["resources"]
         entry["sha256"] = _digest(body)
         entries.append((entry, body))
     return entries
 
 
-def snapshot_pool(dest: Path, entries: list[tuple[dict[str, str], bytes]]) -> dict[str, Any] | None:
+def snapshot_pool(dest: Path, entries: list[tuple[dict[str, Any], bytes]]) -> dict[str, Any] | None:
     if not entries:
         return None
+    source = Path(os.environ.get(POOL_ENV) or _DEFAULT_POOL).expanduser().resolve()
     for entry, body in entries:
         target = dest / entry["path"]
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(body)
+        for file in entry.get("resources", []):
+            member = target.parent / file
+            member.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source / entry["id"] / file, member)
     index = {"schema_version": 1, "skills": [entry for entry, _ in entries]}
     payload = (json.dumps(index, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     (dest / "index.json").write_bytes(payload)

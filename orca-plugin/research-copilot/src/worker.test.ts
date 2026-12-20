@@ -8,6 +8,13 @@ import { prepareStudy } from './workflow'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 
+const paperSkills = [
+  'writing-quality-check', 'latex-citation-curator', 'paper-writing', 'paper-review', 'paper-policy'
+]
+const portableSkills = [
+  'grill-me', 'clarify-research-idea', 'research-novelty-positioning', 'anti-defensive-writing', ...paperSkills
+]
+
 const CAPS = ['workspace:read', 'workspace:write', 'storage:own', 'settings:own', 'terminal:send', 'agent:launch', 'notifications:show']
 
 // Keep global cross-agent settings isolated from the user's real file.
@@ -200,7 +207,7 @@ test('control actions update the run record through the Python CLI', async () =>
   const pool = path.join(project, '.research', 'runs', 'r2', 'skills')
   const skillIndex = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf-8'))
   assert.deepEqual(skillIndex.skills.map((skill: any) => skill.id),
-    ['literature-comparison', 'low-budget-experiment', 'evidence-audit', 'manuscript-writing', 'paper-figures-tables', 'revision-closure', 'literature-discovery', 'statistical-analysis', 'submission-preflight', 'reproducibility-handoff', 'paper-architecture-diagram', 'grill-me', 'clarify-research-idea', 'research-novelty-positioning', 'anti-defensive-writing'])
+    ['literature-comparison', 'low-budget-experiment', 'evidence-audit', 'manuscript-writing', 'paper-figures-tables', 'revision-closure', 'literature-discovery', 'statistical-analysis', 'submission-preflight', 'reproducibility-handoff', 'paper-architecture-diagram', ...portableSkills])
   assert.ok(fs.existsSync(path.join(pool, 'evidence-audit', 'SKILL.md')))
 
 
@@ -915,18 +922,30 @@ test('intake uses the same readable study files for each provider and honors dis
       const { root, prompt } = create(agent)
       assert.ok(prompt.includes('skills/grill-me/SKILL.md'))
       const catalog = JSON.parse(fs.readFileSync(path.join(root, 'skills/index.json'), 'utf8'))
-      for (const id of ['grill-me', 'clarify-research-idea', 'research-novelty-positioning', 'anti-defensive-writing']) {
+      for (const id of [...portableSkills, 'paper-figures-tables']) {
         const entry = catalog.skills.find(row => row.id === id)
         const body = fs.readFileSync(path.join(root, 'skills', entry.path), 'utf8')
         assert.ok(body.includes('name: ' + id))
+        assert.ok(entry.resources.includes('ORCA.md'))
+        const manifest = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf8'))
+        assert.deepEqual(entry.resources, manifest.skills.find(s => s.id === id).resources)
+        for (const file of ['SKILL.md', ...entry.resources]) {
+          const original = fs.readFileSync(path.join(pool, id, file))
+          const frozen = fs.readFileSync(path.join(root, 'skills', id, file))
+          assert.ok(original.equals(frozen), id + '/' + file)
+        }
         assert.ok(prompt.includes(id))
         assert.ok(!prompt.includes(body))
       }
     }
-    fs.writeFileSync(library, JSON.stringify({ overrides: { 'grill-me': { enabled: false } } }))
+    fs.writeFileSync(library, JSON.stringify({ overrides: { 'grill-me': { enabled: false }, 'paper-policy': { enabled: false },
+      'paper-review': { definition: { title: 'My review', body: 'My instructions' } } } }))
     const { root, prompt } = create('claude')
-    assert.doesNotMatch(prompt, /grill-me/)
+    assert.doesNotMatch(prompt, /grill-me|paper-policy/)
+    assert.ok(!fs.existsSync(path.join(root, 'skills/paper-policy')))
     assert.ok(!fs.existsSync(path.join(root, 'skills/grill-me')))
+    assert.equal(fs.readFileSync(path.join(root, 'skills/paper-review/SKILL.md'), 'utf8'), 'My instructions')
+    assert.ok(fs.existsSync(path.join(root, 'skills/paper-review/references/issue-board.md')))
     assert.match(prompt, /benchmark/)
     assert.match(prompt, /research_goal/)
   } finally {
@@ -1113,7 +1132,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       env: { ...process.env, ORCA_AGENT_SESSION_ID: actor, ORCA_TERMINAL_HANDLE: '' }
     })
     const catalog = JSON.parse(cli('session1', ['skills']))
-    for (const id of ['grill-me', 'clarify-research-idea', 'research-novelty-positioning', 'anti-defensive-writing']) {
+    for (const id of [...portableSkills, 'paper-figures-tables']) {
       assert.equal(catalog.find(s => s.id === id).path, 'skills/' + id + '/SKILL.md')
     }
     assert.ok(catalog.some(s => s.id === 'fixture-review'))
@@ -1130,6 +1149,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.match(secondPrompt, /fixture-review/)
     assert.doesNotMatch(secondPrompt, /首次立项请先读取|skills\/grill-me\/SKILL\.md/)
     assert.ok(secondPrompt.includes('research-novelty-positioning'))
+    for (const id of paperSkills) assert.ok(secondPrompt.includes(id))
     assert.doesNotMatch(secondPrompt, /evidence-audit|# Edited|先比较相关工作/)
     assert.match(secondPrompt, /# 新颖性检查 · Novelty Checker/)
     assert.match(secondPrompt, /artifacts\/t4-1\/result\.json/)

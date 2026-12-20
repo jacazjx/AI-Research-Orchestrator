@@ -22,6 +22,16 @@ function mount(request = async () => ({ ok: true, skills: [] })) {
   return context.dashboard
 }
 
+test('the skill manager shows the actual resources of each skill package', () => {
+  const dash = mount()
+  dash.state.skillItems = [{ id: 'paper-policy', enabled: true,
+    resources: ['ORCA.md', 'references/hard-rules.yaml', 'scripts/<tool>.py'] }]
+  const view = dash.renderSkillManager()
+  assert.match(view, /配套文件（3）/)
+  assert.match(view, /references\/hard-rules.yaml/)
+  assert.match(view, /scripts\/&lt;tool&gt;\.py/)
+})
+
 test('attention queue sorts actionable runs first and escapes artifacts', () => {
   const dash = mount()
   const stats = { researchCount: 1, running: 0, waiting: 1, inReview: 0, research: [{

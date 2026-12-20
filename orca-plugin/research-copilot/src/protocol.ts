@@ -240,7 +240,7 @@ export type SkillDefinition = {
   body: string
 }
 
-export type SkillRow = SkillDefinition & { enabled: boolean; builtin: boolean; deleted: boolean }
+export type SkillRow = SkillDefinition & { resources?: string[]; enabled: boolean; builtin: boolean; deleted: boolean }
 export type Lesson = {
   ts: string
   kind: 'experience' | 'lesson'

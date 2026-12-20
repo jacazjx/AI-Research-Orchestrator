@@ -1,0 +1,4 @@
+interface:
+  display_name: "Research Novelty Positioning"
+  short_description: "Deep prior-art comparison and defensible novelty claims"
+  default_prompt: "Use $research-novelty-positioning to compare this idea with its closest prior work and write a defensible novelty claim."

@@ -56,7 +56,22 @@ export function projectWorkflow(project: string): string {
   return file
 }
 
-// Keep the active Markdown catalog with the study, including user edits.
+// Copy only package members declared by the built-in catalog. User edits
+// replace the entry text only, never the resource list.
+function copyResources(pool: string, dest: string, id: string, resources: string[]) {
+  const base = fs.realpathSync(path.join(pool, id))
+  for (const file of resources) {
+    if (!/^[\w./-]+$/.test(file) || file.split('/').some(part => !part || part === '.' || part === '..') || file === 'SKILL.md') {
+      throw new Error('无效的技能资源路径 ' + file)
+    }
+    const source = path.join(base, file)
+    if (fs.realpathSync(source) !== source) throw new Error('技能资源不能为链接 ' + file)
+    const target = path.join(dest, id, file)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.copyFileSync(source, target)
+  }
+}
+
 function snapshotSkills(root: string, pool: string, library: string) {
   const { skills } = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf8'))
   const overrides = fs.existsSync(library) ? JSON.parse(fs.readFileSync(library, 'utf8')).overrides : {}
@@ -69,11 +84,13 @@ function snapshotSkills(root: string, pool: string, library: string) {
     if (patch.deleted || patch.enabled === false) continue
     const entry = patch.definition || builtins.get(id)
     if (!entry || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) continue
-    const { body, ...metadata } = entry
+    const { body, resources: _ignored, ...metadata } = entry
+    const resources = builtins.get(id)?.resources || []
     const file = id + '/SKILL.md'
     fs.mkdirSync(path.join(dest, id))
     fs.writeFileSync(path.join(dest, file), body ?? fs.readFileSync(path.join(pool, file), 'utf8'))
-    catalog.push({ ...metadata, id, path: file })
+    if (resources.length) copyResources(pool, dest, id, resources)
+    catalog.push({ ...metadata, id, path: file, ...(resources.length && { resources }) })
   }
   fs.writeFileSync(path.join(dest, 'index.json'), JSON.stringify({ schema_version: 1, skills: catalog }, null, 2))
 }

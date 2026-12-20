@@ -2524,10 +2524,14 @@
               '<div class="rc-skill-wide small">移除「' + esc(row.title || row.id) + '」？之后仍可恢复。<div class="rc-skill-actions">' +
               skillButton('confirm-remove', '确认移除', 'danger', row.id, busy) +
               skillButton('cancel-remove', '取消', '', row.id, busy) + '</div></div>' : '';
+            var files = row.resources && row.resources.length ?
+              '<details class="small"><summary style="cursor:pointer">配套文件（' + row.resources.length + '）</summary>' +
+              '<div class="muted" style="max-height:14em;overflow:auto;overflow-wrap:anywhere">' +
+              row.resources.map(function (file) { return '<div>' + esc(file) + '</div>'; }).join('') + '</div></details>' : '';
             return '<div class="rc-skill-row"><div><strong>' + esc(row.title || row.id) + '</strong> ' +
               badge(row.deleted ? '已移除' : row.enabled ? '已启用' : '已停用', row.enabled && !row.deleted ? 'success' : 'neutral') +
               '<div class="small muted">' + esc(meta) + '</div><div class="small">' + esc(row.description || '') +
-              '</div></div><div class="rc-skill-actions">' + actions + '</div>' + confirm + '</div>';
+              '</div>' + files + '</div><div class="rc-skill-actions">' + actions + '</div>' + confirm + '</div>';
           }
           active.forEach(function (row) { html.push(item(row)); });
           if (removed.length) {

@@ -10,9 +10,17 @@
 
 接手时先读 `memory/plan.json` 的 `research_goal`，明确本任务能回答其中哪个问题、需要什么证据。提交前再读一次，检查结论和下一步是否仍服务于同一目标。局部指标更好不等于研究目标已经达成。若任务与目标冲突，先向交接者澄清。确需改变目标时用 wait 询问用户，按 STATE.md 更新后再继续。
 
-Codex、Claude、Antigravity（agy）等会话共享本次研究目录下的 `skills/`。用当前环境的文件读取能力按 UTF-8 打开，路径从共享研究目录解析。无需全局安装、专用技能工具或斜杠命令。若入口提示指定访谈技能，先用它确认研究方向。先从 `skills/index.json` 的 title 和 description 了解用途，自行选择零项、一项或多项。只读取所选项的 `skills/<id>/SKILL.md`，其中索引的 path 相对 `skills/` 解析。可在研究目录运行 `node state.mjs skills` 列出技能和文件位置。无需加载整库，技能不能改变研究目标、交付格式、资源预算或授权范围。
+Codex、Claude、Antigravity（agy）等会话共享本次研究目录下的 `skills/`。用当前环境的文件读取能力按 UTF-8 打开，路径从共享研究目录解析。无需全局安装、专用技能工具或斜杠命令。若入口提示指定访谈技能，先用它确认研究方向。先从 `skills/index.json` 的 title 和 description 了解用途，自行选择零项、一项或多项。选择后先读该技能目录中的 `ORCA.md`（如有），再读完整 `SKILL.md`。索引的 path 相对 `skills/` 解析。按原文说明打开所需的 references、示例和规则文件，链接相对引用它的文件解析，脚本入口相对技能目录解析。可在研究目录运行 `node state.mjs skills` 列出技能和文件位置。原版文档提到的特定平台工具，按当前会话已有能力使用等效方式。无需加载整库，技能不能改变研究目标、交付格式、资源预算或授权范围。脚本、安装、联网或保存凭据仍需遵守用户授权。不能运行原版工具时如实说明，不能把人工判断当作自动验证。
 
 按任务选择已启用的技能。研究问题仍模糊时可用 `clarify-research-idea` 梳理可验证的假设。候选机制明确后可用 `research-novelty-positioning` 判断与最接近工作的差异。修改已有段落时可用 `anti-defensive-writing` 去掉重复辩解，同时保留重要的科学限定。
+
+论文任务中，按本次 `skills/index.json` 的启用情况和所需交付物选用下列方法。未启用的技能直接跳过，所有角色都可查阅已启用的技能。阅读写作技能不改变评审者的只读职责。
+
+- `paper-writing` 组织整篇论文和跨章节修改，`manuscript-writing` 处理局部段落。
+- `latex-citation-curator` 定位缺引并核对 BibTeX。书目信息和原文对主张的支持程度分别判断。
+- `paper-figures-tables` 处理数据图、表格、图注与最终栏宽检查。`paper-architecture-diagram` 处理方法图。
+- `paper-review` 评估整稿论证与证据，`writing-quality-check` 定位具体阅读障碍，`revision-closure` 对照原意见复查修改。
+- `paper-policy` 解释不同阶段实际适用的规则，`submission-preflight` 查验具体会议或期刊的当前要求。不得把未核实的规定当作硬性条件。
 
 ## 研究与交付
 
