@@ -213,6 +213,8 @@ export type SkillDefinition = {
 }
 
 export type SkillRow = SkillDefinition & { enabled: boolean; builtin: boolean; deleted: boolean }
+export type IntakeStatus = { state: "idle" | "talking" | "ready" | "starting" | "started" | "invalid" | "failed"; runId?: string; message?: string }
+
 export type SkillListResult = { ok: true; skills: SkillRow[] } | { ok: false; message: string }
 
 declare module 'orca' {
@@ -223,6 +225,14 @@ declare module 'orca' {
     'skills.remove': { input: { id: string }; output: SkillListResult }
     'skills.restore': { input: { id: string }; output: SkillListResult }
     /** List research runs and available problem packs in the focused workspace. */
+    'research.begin': {
+      input: { projectPath: string; workspaceId: string; agent: string; model?: string; effort?: string }
+      output: { started: boolean; message: string }
+    }
+    'research.advance': {
+      input: { projectPath: string; workspaceId: string }
+      output: IntakeStatus
+    }
     'runs.list': {
       input: Record<string, never>
       output: {
@@ -234,6 +244,7 @@ declare module 'orca' {
         runs: RunSummary[]
         problems: ProblemInfo[]
         agentCards?: AgentCard[]
+        intake?: IntakeStatus
       }
     }
     /** Full detail for one run (phases, tasks, events, evidence, audit). */

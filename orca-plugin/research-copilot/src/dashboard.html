@@ -828,7 +828,7 @@
           newProjectOpen: false,
           newProjectName: '',
           newProjectDir: '',
-          newProjectSeed: true,
+          newProjectSeed: false,
           cardOpen: readCardOpen()
         };
         var loadInFlight = false;
@@ -1830,7 +1830,6 @@
           } else {
             badges.push(badge('暂无运行', 'neutral', true));
           }
-          if (problems.length) badges.push(badge('问题包 ' + problems.length, 'neutral', true));
           var sub = submissionFor(project.key);
           if (project.tag === 'research' && sub && sub.stage) {
             badges.push(badge('投稿：' + (SUBMISSION_STAGE_LABELS[sub.stage] || sub.stage), SUBMISSION_STAGE_TONES[sub.stage] || 'neutral', true));
@@ -2549,7 +2548,7 @@
                 '<input type="text" data-field="newProjectName" value="' + esc(name) + '" placeholder="' + esc(base ? '留空则使用文件夹名：' + base : '留空则默认使用文件夹名') + '"' + (state.busy ? ' disabled' : '') + ' />' +
               '</label>' +
               '<div class="modal-hint" data-folder-plan>' + esc(plan.label) + '</div>' +
-              '<label class="checkbox-row"><input type="checkbox" data-field="newProjectSeed"' + (state.newProjectSeed ? ' checked' : '') + (state.busy ? ' disabled' : '') + ' /> 复制 Bandits (FVTG-CP) 示例问题包与基准到项目根目录 problem.json / problem.md</label>' +
+              '<label class="checkbox-row"><input type="checkbox" data-field="newProjectSeed"' + (state.newProjectSeed ? ' checked' : '') + (state.busy ? ' disabled' : '') + ' /> 用内置 Bandits 示例演练（可选）</label>' +
               '<div class="row" style="margin-top:4px">' +
                 '<button type="button" class="btn primary" data-action="create-project"' + (state.busy || state.pickingFolder ? ' disabled' : '') + '>' + (state.busy === 'create-project' ? '正在创建…' : '创建科研项目') + '</button>' +
                 '<button type="button" class="btn ghost" data-action="cancel-new-project"' + (state.busy ? ' disabled' : '') + '>取消</button>' +

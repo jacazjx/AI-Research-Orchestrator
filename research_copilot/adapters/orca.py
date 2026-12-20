@@ -289,7 +289,7 @@ class OrcaAdapter(WorkerAdapter):
 
     _HANDOFF_FILE = ".research-copilot-handoff.json"
     _LEGACY_HANDOFF_FILE = ".scientist-two-handoff.json"
-    _GENERATED_DIRS = {".git", ".research", "__pycache__", "node_modules", ".venv", ".pytest_cache"}
+    _GENERATED_DIRS = {".git", ".research", ".research_copilot", "__pycache__", "node_modules", ".venv", ".pytest_cache"}
 
     @classmethod
     def _safe_workspace_path(cls, rel: str) -> bool:

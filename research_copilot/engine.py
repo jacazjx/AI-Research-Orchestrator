@@ -795,7 +795,19 @@ class Engine:
             self._finalize_run("failed", outcome="novelty_unverified",
                                error="No seed idea has verified novelty evidence; review the sources before dispatching experiments.")
             return "failed"
-        if self._check_gate("after_ideas", f"已生成 {len(self._seed_ideas())} 个种子想法并按新颖性排序，批准后复现基线", {"ideas": [{"title": i.get("title"), "novelty_score": i.get("novelty_score")} for i in st.get("ideas", [])]}):
+        experiment_inputs = [
+            label for key, label in (("baseline", "基线"), ("benchmarks", "评测方案"), ("metrics", "评测指标"))
+            if not self.problem.get(key)
+        ]
+        message = f"已生成 {len(self._seed_ideas())} 个种子想法并按新颖性排序。"
+        if experiment_inputs:
+            message += "仍需确认：" + "、".join(experiment_inputs) + "。请在批准前确认实验输入。"
+        else:
+            message += "请核对评测口径，批准后复现基线。"
+        if self._check_gate("after_ideas", message, {
+            "ideas": [{"title": i.get("title"), "novelty_score": i.get("novelty_score")} for i in st.get("ideas", [])],
+            "unconfirmed_experiment_inputs": experiment_inputs,
+        }):
             return "waiting_approval"
         return self._set_phase("baseline", "seed ideas ranked; reproducing baseline")
 

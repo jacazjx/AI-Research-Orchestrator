@@ -23,7 +23,7 @@ function mount(request) {
     setTimeout() {}
   }
   vm.runInNewContext(script.replace(entry,
-    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl }; render = function () {}; })();'), context)
+    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, launchProblemAgent }; render = function () {}; })();'), context)
   const panel = context.panel
   Object.assign(panel.state, { projectPath: '/project', workspaceId: 'ws', selectedRunId: 'old', detail: detail('old'), note: 'previous note' })
   return panel
@@ -73,3 +73,18 @@ test('a list response does not restore the selection captured before a manual sw
   assert.equal(panel.state.selectedRunId, 'new')
   assert.equal(panel.state.detail.run.run_id, 'new')
 })
+
+test('the first research screen asks for an Agent, not a problem file', async () => {
+  const seen = [];
+  const panel = mount((kind, input) => {
+    seen.push([kind, input]);
+    if (kind === 'research.begin') return { started: true };
+    throw new Error('unexpected request: ' + kind);
+  });
+  assert.match(panel.renderResearchConversation(), /开始研究/);
+  assert.doesNotMatch(panel.renderResearchConversation(), /problem\.json|创建空问题包/);
+  await panel.launchProblemAgent();
+  assert.equal(seen[0][0], 'research.begin');
+  assert.equal(seen[0][1].workspaceId, 'ws');
+  assert.equal(panel.state.intake.state, 'talking');
+});

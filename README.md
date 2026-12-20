@@ -214,11 +214,7 @@ tests/              # Python 单元/端到端测试 + 假 Orca CLI
 
 ### 新建自己的研究问题
 
-在 `examples/<your_problem>/problem.json` 提供（通过 ResearchCopilot 插件在用户项目中创建/复制问题包时，`problem.json` 与 `problem.md` 位于项目根目录 `./problem.json`、`./problem.md`；本仓库作为开发仓库，示例与测试仍使用 `examples/` 布局）：
-
-- `research_question`、`baseline`（论文/仓库/入口）、`benchmarks`（子集/全集、指标、数据协议）
-- `metrics`、`constraints`（例如禁止改评测协议/数据/指标）、`deliverables`、`acceptance`
-- `role_agents`（可选：不同角色用不同 Orca 代理）、`budgets`（可选覆盖默认预算）、`gates`（可选人工审批点）
+在 Orca Dashboard 创建项目，打开项目侧边栏，选择 Agent 和模型后点“开始研究”。直接在对话里说明你的研究意图；问题包是 Agent 与引擎之间的内部文件，不是需要预填的表单。确认目标后，侧边栏会检查交接并启动前期研究；运行仍在 `.research/runs/` 中记录。已有的研究配置可以走高级入口或 CLI，开发仓库中的 `examples/` 仅供示例。
 
 代码类角色会把任务说明交给隔离 worktree 中的编码代理；分析类角色读写 `.research` 产物并把结构化结果写入规定路径。
 

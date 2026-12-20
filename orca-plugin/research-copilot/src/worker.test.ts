@@ -884,3 +884,65 @@ test('manages the skill catalog without touching frozen runs', async () => {
     fs.rmSync(project, { recursive: true, force: true })
   }
 })
+
+test('research starts with a conversation and only a confirmed handoff launches one run', async () => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-intake-'))
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-intake-host-'))
+  const fake = path.join(fixture, 'fake.mjs')
+  const argsLog = path.join(fixture, 'args.json')
+  const prevCli = process.env.ORCA_CLI_COMMAND
+  fs.writeFileSync(fake, `import fs from 'node:fs';
+fs.writeFileSync(${JSON.stringify(argsLog)},JSON.stringify(process.argv.slice(2)));
+console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId:"fixture-chat"},prompt:{outcome:"journaled"}}}));`)
+  process.env.ORCA_CLI_COMMAND = fake
+  const host = mockHost({
+    capabilities: CAPS,
+    results: { ...baseHostResults(project), 'terminal.create': { terminalId: 'term-intake' } },
+    storage: {}
+  })
+  const worker = await mountWorker(main, { host })
+  const scope = { projectPath: project, workspaceId: 'w1' }
+  try {
+    const stale = await worker.request('research.begin', { ...scope, workspaceId: 'elsewhere', agent: 'codex' })
+    assert.equal(stale.started, false)
+    const start = await worker.request('research.begin', { ...scope, agent: 'codex', model: 'gpt-test', effort: 'high' })
+    assert.equal(start.started, true, start.message)
+    const args = JSON.parse(fs.readFileSync(argsLog, 'utf8'))
+    assert.deepEqual(args.slice(0, 8), ['agent','launch','--agent','codex','--model','gpt-test','--effort','high'])
+    assert.ok(args[args.indexOf('--prompt') + 1].includes('.research_copilot/INTAKE.md'))
+    assert.ok(!fs.existsSync(path.join(project, 'problem.json')))
+    assert.ok(!fs.existsSync(path.join(project, 'examples')))
+    const home = path.join(project, '.research_copilot')
+    const { id } = JSON.parse(fs.readFileSync(path.join(home, 'active.json'), 'utf8'))
+    const handoffFile = path.join(home, id, 'handoff.json')
+    const draft = { request_id: id, confirmed: false, title: 'Measured study', research_question: 'Which gives lower variance?' }
+    const write = (data) => fs.writeFileSync(handoffFile, JSON.stringify(data))
+    write(draft)
+    const pending = await worker.request('research.advance', scope)
+    assert.equal(pending.state, 'invalid')
+    assert.ok(!fs.existsSync(path.join(project, '.research')))
+    write({ ...draft, confirmed: true, request_id: 'wrong' })
+    assert.equal((await worker.request('research.advance', scope)).state, 'invalid')
+    write({ ...draft, confirmed: true, role_agents: { idea_generator: 'untrusted-choice' } })
+    const attempts = await Promise.all([worker.request('research.advance', scope), worker.request('research.advance', scope)])
+    assert.ok(attempts.some(r => r.state === 'started'))
+    const state = await worker.request('runs.list', {})
+    assert.equal(state.runs.length, 1)
+    assert.equal(state.runs[0].status, 'initialized')
+    assert.equal(state.intake.state, 'started')
+    assert.equal(host.calls.filter(c => c.method === 'terminal.create').length, 1)
+    const run = JSON.parse(fs.readFileSync(path.join(project, '.research','runs',state.runs[0].run_id,'run.json'),'utf8'))
+    assert.equal(run.problem_snapshot.research_question, draft.research_question)
+    assert.notEqual(run.config.agents.idea_generator.agent, 'untrusted-choice')
+    assert.deepEqual(run.config.gates, ['after_ideas', 'before_finalize'])
+    await worker.request('research.advance', scope)
+    assert.equal(host.calls.filter(c => c.method === 'terminal.create').length, 1)
+    assert.deepEqual(worker.refusals, [])
+  } finally {
+    await worker.deactivate()
+    if (prevCli === undefined) delete process.env.ORCA_CLI_COMMAND
+    else process.env.ORCA_CLI_COMMAND = prevCli
+    fs.rmSync(project, { recursive: true, force: true })
+    fs.rmSync(fixture, { recursive: true, force: true })
+  }
+})

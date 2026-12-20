@@ -7,6 +7,7 @@
 //   project workspaces, creates research projects, and manages global
 //   cross-agent settings shared by every project.
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -16,6 +17,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import type {
   ControlAction,
   ControlOutcome,
+  IntakeStatus,
   EventRow,
   Personalization,
   ProblemInfo,
@@ -1647,7 +1649,212 @@ async function launchProblemAgentViaCli(
   }
 }
 
+const INTAKE_GUIDE = [
+  '# ResearchCopilot: 研究意图交接',
+  '',
+  '先在对话里问用户想解决什么、已有材料是什么、哪些约束不能改变。分轮问真正影响研究的问题；不要把内部字段做成用户表单。',
+  '在对话里简短复述你理解的目标和约束。用户确认后，才向当前请求专用的 handoff.json 写入完整的 JSON 对象。',
+  '对象字段：request_id（本次请求 ID）、confirmed（true）、title、research_question；可选 domain、baseline、benchmarks、metrics、constraints、deliverables、acceptance。',
+  '只记录确认过的信息。没有准备好的基准和指标可以留空，禁止用示例数据或虚构信息补齐。请不要启动实验、改角色模型、覆盖旧稿或改其他请求的文件。',
+  'ResearchCopilot 检查交接后会自动开始前期研究。实验前仍需要在侧边栏确认；不用让用户手动管理这些文件。'
+].join('\n') + '\n'
+
+function intakeHome(project: string, create = false): string {
+  const dir = path.join(project, '.research_copilot')
+  if (create && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
+  if (!existingDir(dir) || fs.realpathSync(dir) !== path.join(fs.realpathSync(project), '.research_copilot')) {
+    throw new Error('研究对话目录不可用')
+  }
+  return dir
+}
+
+function ensureIntakeGuide(project: string): string {
+  const guide = path.join(intakeHome(project, true), 'INTAKE.md')
+  try { fs.writeFileSync(guide, INTAKE_GUIDE, { encoding: 'utf8', flag: 'wx' }) } catch (error) {
+    if (error?.code !== 'EEXIST' || !fs.lstatSync(guide).isFile()) throw error
+  }
+  return guide
+}
+
+function readIntakeJson(file: string): any {
+  const st = fs.lstatSync(file, { throwIfNoEntry: false })
+  if (!st) return null
+  if (!st.isFile() || st.size > 128 * 1024) throw new Error('交接内容太大或不可用')
+  return JSON.parse(fs.readFileSync(file, 'utf8'))
+}
+
+function activeIntake(project: string): { root: string; id: string; runId: string } | null {
+  const home = path.join(project, '.research_copilot')
+  if (!fs.existsSync(home)) return null
+  const dir = intakeHome(project)
+  const req = readIntakeJson(path.join(dir, 'active.json'))
+  if (!req) return null
+  if (typeof req.id !== 'string' || !/^[0-9a-f]{32}$/.test(req.id)) throw new Error('研究对话标识无效')
+  const root = path.join(dir, req.id)
+  if (!fs.lstatSync(root, { throwIfNoEntry: false })?.isDirectory()) throw new Error('研究对话目录不可用')
+  return { root, id: req.id, runId: 'research-' + req.id }
+}
+
+function intakeStatus(project: string): IntakeStatus {
+  try {
+    const req = activeIntake(project)
+    if (!req) return { state: 'idle' }
+    if (fs.existsSync(path.join(req.root, 'started'))) return { state: 'started', runId: req.runId }
+    if (fs.existsSync(path.join(req.root, 'init-failed'))) {
+      return { state: 'failed', message: '研究初始化失败。检查 Python 环境后可以重新打开研究对话。' }
+    }
+    const runPath = path.join(project, '.research', 'runs', req.runId, 'run.json')
+    if (fs.existsSync(path.join(req.root, 'claim'))) {
+      if (fs.existsSync(runPath)) return { state: 'starting', runId: req.runId }
+      return { state: 'starting' }
+    }
+    if (fs.existsSync(path.join(req.root, 'handoff.json'))) return { state: 'ready' }
+    return { state: 'talking' }
+  } catch {
+    return { state: 'invalid', message: '研究需求交接暂不可用，请在原对话中重试。' }
+  }
+}
+
+function validatedIntake(req: { root: string; id: string }) {
+  const d = asRecord(readIntakeJson(path.join(req.root, 'handoff.json')))
+  const title = typeof d.title === 'string' ? d.title.trim() : ''
+  const question = typeof d.research_question === 'string' ? d.research_question.trim() : ''
+  if (d.request_id !== req.id || d.confirmed !== true || !title || !question || title.length > 400 || question.length > 12000) {
+    throw new Error('等待 Agent 在对话中确认研究需求并完成交接。')
+  }
+  const projectFields: Record<string, unknown> = {}
+  for (const key of ['baseline', 'benchmarks', 'acceptance']) {
+    if (d[key] && typeof d[key] === 'object' && !Array.isArray(d[key])) projectFields[key] = d[key]
+  }
+  for (const key of ['metrics', 'constraints', 'deliverables']) {
+    if (Array.isArray(d[key]) && d[key].every((x) => typeof x === 'string')) projectFields[key] = d[key]
+  }
+  return {
+    ...projectFields,
+    schema_version: 1, id: 'intake-' + req.id, title, research_question: question,
+    domain: typeof d.domain === 'string' ? d.domain.trim() : '',
+    // The intake agent cannot choose the runner, path, budget, role assignments, or gates.
+    gates: ['after_ideas', 'before_finalize']
+  }
+}
+
+function watchIntake(orca: OrcaWorkerApi, projectPath: string, workspaceId: string, id: string): void {
+  const expires = Date.now() + 2 * 60 * 60 * 1000;
+  let inFlight = false;
+  const timer = setInterval(async () => {
+    if (inFlight) return;
+    if (Date.now() > expires) { clearInterval(timer); return; }
+    inFlight = true;
+    try {
+      if (activeIntake(projectPath)?.id !== id) { clearInterval(timer); return; }
+      const state = intakeStatus(projectPath).state;
+      if (state === 'started' || state === 'starting' || state === 'failed') { clearInterval(timer); return; }
+      if (state === 'ready') {
+        await advanceIntake(orca, { projectPath, workspaceId });
+      }
+    } catch {
+      clearInterval(timer);
+    } finally {
+      inFlight = false;
+    }
+  }, 3000);
+  timer.unref?.();
+}
+
+async function beginIntake(orca: OrcaWorkerApi, input: any) {
+  const workspaceId = input.workspaceId
+  const project = await resolveRunWorkspace(orca, input.projectPath, workspaceId, true)
+  if (!project) return { started: false, message: 'Orca 工作区已切换，请刷新后重试' }
+  const agent = String(input.agent || '').trim()
+  const model = String(input.model || '').trim()
+  const effort = String(input.effort || '').trim()
+  if (!agent || (effort && !model)) return { started: false, message: '请先选择 Agent 和适用的模型' }
+  try {
+    ensureWorkspaceScaffold(project)
+    const guide = ensureIntakeGuide(project)
+    const home = intakeHome(project)
+    let req = activeIntake(project)
+    // An interrupted conversation can be reopened without clearing its handoff.
+    const state = intakeStatus(project).state
+    if (req && state === 'failed') {
+      fs.renameSync(path.join(home, 'active.json'), path.join(req.root, 'retired-active.json'))
+      req = null
+    } else if (req && state !== 'talking') {
+      return { started: false, message: '已有需求交接或研究运行，请查看侧边栏进度。' }
+    }
+    if (!req) {
+      const id = randomUUID().replace(/-/g, '')
+      const dir = path.join(home, id)
+      fs.mkdirSync(dir)
+      fs.writeFileSync(path.join(home, 'active.json'), JSON.stringify({ id }), { encoding: 'utf8', flag: 'wx' })
+      req = { root: dir, id, runId: 'research-' + id }
+    }
+    const prompt = [
+      '你是本次 ResearchCopilot 的需求访谈 Agent。直接开始和用户对话，不让用户创建或填写问题包。',
+      '请先读此项目下的 .research_copilot/INTAKE.md：' + guide,
+      '每次只询问会改变研究方向或约束的必要信息，已提供的材料不要重复问。',
+      '本次 request_id：' + req.id,
+      '用户在对话确认后，把最终 JSON 一次写入：' + path.join(req.root, 'handoff.json'),
+      '不要自行运行研究命令，系统会接手；告诉用户需求已交接，可以在侧边栏查看进度。'
+    ].join('\n')
+    const launched = await launchProblemAgentViaCli(agent, project, prompt, model, effort)
+    if (!launched.ok && !launched.unsupported) return { started: false, message: launched.message }
+    if (!launched.ok) {
+      const args: Record<string, unknown> = { workspaceId, agent, prompt }
+      if (model) args.model = model
+      if (effort) args.effort = effort
+      await orca.host.call('agent.launch', args)
+    }
+    watchIntake(orca, project, workspaceId, req.id)
+    return { started: true, message: '已打开研究对话。直接告诉 Agent 你想研究什么。' }
+  } catch (error) { return { started: false, message: errorText(error) } }
+}
+
+async function advanceIntake(orca: OrcaWorkerApi, input: any): Promise<IntakeStatus> {
+  const project = await resolveRunWorkspace(orca, input.projectPath, input.workspaceId, true)
+  if (!project) return { state: 'idle' }
+  const req = activeIntake(project)
+  if (!req || intakeStatus(project).state !== 'ready') return intakeStatus(project)
+  let spec: any
+  try { spec = validatedIntake(req) } catch {
+    return { state: 'invalid', message: 'Agent 尚未完成交接，请在原对话中确认研究目标。' }
+  }
+  const claim = path.join(req.root, 'claim')
+  try { fs.writeFileSync(claim, '', { flag: 'wx' }) } catch (error) {
+    if (error?.code === 'EEXIST') return intakeStatus(project)
+    throw error
+  }
+  let terminalRequested = false
+  try {
+    const problemFile = path.join(req.root, 'problem.json')
+    fs.writeFileSync(problemFile, JSON.stringify(spec, null, 2), { encoding: 'utf8', flag: 'wx' })
+    const res = await runCli(orca, project, [
+      'init', '--problem', problemFile, '--adapter', 'orca', '--project-root', project, '--run-id', req.runId, '--json'
+    ])
+    if (!res.ok) {
+      fs.writeFileSync(path.join(req.root, 'init-failed'), '', { flag: 'wx' })
+      return intakeStatus(project)
+    }
+    if (!await resolveRunWorkspace(orca, project, input.workspaceId, true)) {
+      return { state: 'starting', runId: req.runId, message: '已保存研究。请回到原工作区继续。' }
+    }
+    const { python, module } = await cliSettings(orca)
+    terminalRequested = true
+    await orca.host.call('terminal.create', {
+      workspaceId: input.workspaceId, title: 'ResearchCopilot · 开始研究',
+      command: `${commandBinary(python)} -m ${module} run ${req.runId}`
+    })
+    fs.writeFileSync(path.join(req.root, 'started'), '', { flag: 'wx' })
+    orca.panels.post('runs.changed', { runId: req.runId, reason: 'research.intake' })
+    return { state: 'started', runId: req.runId }
+  } catch {
+    return { state: 'starting', runId: req.runId, message: terminalRequested ? '终端启动未确认，请先检查当前终端。' : '研究已交接；请检查运行状态。' }
+  }
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
+  orca.panels.handle('research.begin', (input) => beginIntake(orca, input))
+  orca.panels.handle('research.advance', (input) => advanceIntake(orca, input))
   // ------------------------------------------------------------ project panel
   orca.panels.handle('runs.list', async () => {
     const ctx = await resolveFocusedContext(orca)
@@ -1680,7 +1887,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       submission,
       runs: listRunsFromDisk(ctx.projectPath),
       problems: listProblemsFromDisk(ctx.projectPath),
-      agentCards
+      agentCards,
+      intake: intakeStatus(ctx.projectPath)
     }
   })
 
@@ -2096,14 +2304,15 @@ export default function activate(orca: OrcaWorkerApi): void {
           `Research runs are stored under \`.research/runs/\`. The bundled \`research_copilot/\` package and \`prompts/\` let you run \`python -m research_copilot\` directly in this folder.\n`,
         'utf-8'
       )
-      fs.writeFileSync(path.join(projectDir, '.gitignore'), '.research/\n__pycache__/\n*.pyc\n', 'utf-8')
+      fs.writeFileSync(path.join(projectDir, '.gitignore'), '.research/\n.research_copilot/\n__pycache__/\n*.pyc\n', 'utf-8')
       const pkgRoot = detectPackageRoot()
       if (pkgRoot) {
         // Bundle the local engine and prompts so `python -m research_copilot run`
         // works from the new project's terminal without extra PYTHONPATH setup.
         ensureWorkspaceScaffold(projectDir)
       }
-      if (seedExample !== false) {
+      ensureIntakeGuide(projectDir)
+      if (seedExample === true) {
         const exampleSrc = pkgRoot ? path.join(pkgRoot, 'examples', 'bandits_fvtg_cp') : ''
         if (exampleSrc && existingDir(exampleSrc)) seedExampleProblemPack(projectDir)
       }

@@ -1001,6 +1001,16 @@
             state.projectName = res.projectName || (nextProjectPath ? nextProjectPath.split(/[\\/]/).filter(Boolean).pop() : null);
             state.runs = Array.isArray(res.runs) ? res.runs : [];
             state.problems = Array.isArray(res.problems) ? res.problems : [];
+            state.intake = res.intake || { state: 'idle' };
+            if (state.intake.state === 'ready' && nextProjectPath && nextWorkspaceId) {
+              var advance = await orca.plugin.request('research.advance', { projectPath: nextProjectPath, workspaceId: nextWorkspaceId });
+              if (workspace !== workspaceRevision) return;
+              state.intake = advance || state.intake;
+              if (advance && advance.state === 'started' && advance.runId) {
+                pendingSelectedRunId = advance.runId;
+                pendingRefresh = true;
+              }
+            }
             state.agentCards = Array.isArray(res.agentCards) ? res.agentCards : [];
             if (projectChanged) {
               state.error = null;
@@ -1040,7 +1050,7 @@
             state.refreshing = false;
             state.loaded = true;
             state.lastUpdated = fmtTime(new Date());
-            if (draftProblemsList().length) {
+            if (state.projectPath && !state.runs.length) {
               setTimeout(function () { void ensureProblemModels(false); }, 0);
             }
             if ((!state.modelCatalog || state.modelCatalog.error) && !modelCatalogLoad) {
@@ -1443,10 +1453,6 @@
           return (Array.isArray(state.problems) ? state.problems : []).filter(function (p) { return p.ready !== false; });
         }
 
-        function draftProblemsList() {
-          return (Array.isArray(state.problems) ? state.problems : []).filter(function (p) { return p.ready === false; });
-        }
-
         function ensureProblemModels(force) {
           var agent = state.problemAgent || 'claude';
           if (!force && state.problemModels && state.problemModels.loaded && state.problemModels.agent === agent) return Promise.resolve();
@@ -1504,106 +1510,33 @@
           return request;
         }
 
-        async function createEmptyProblem() {
-          if (state.busy) return;
-          state.busy = 'create-problem';
-          state.error = null;
-          state.notice = null;
-          render();
-          try {
-            var res = await orca.plugin.request('problems.create', { mode: 'empty' });
-            if (!res.ok) {
-              state.error = res.message || '创建空问题包失败';
-            } else {
-              state.notice = res.message || '已创建空问题包并初始化工作区';
-              if (res.problems) state.problems = res.problems;
-              state.problemPath = '';
-              await refreshList(undefined, true);
-            }
-          } catch (e) {
-            state.error = errText(e);
-          } finally {
-            state.busy = null;
-            render();
-          }
-        }
-
         async function launchProblemAgent() {
-          if (state.busy) return;
-          var drafts = draftProblemsList();
-          var draft = drafts.length ? drafts[0] : null;
-          if (!draft) {
-            state.error = '未找到待完善的问题包';
-            render();
-            return;
-          }
+          if (state.busy || !state.projectPath || !state.workspaceId) return;
+          var revision = workspaceRevision;
           state.busy = 'launch-agent';
           state.error = null;
           state.notice = null;
           render();
           try {
-            var launchPayload = {
-              agent: state.problemAgent || 'claude',
-              problemPath: draft.path,
-              projectPath: state.projectPath || undefined
-            };
-            if (state.problemModel) launchPayload.model = state.problemModel;
-            if (state.problemModel && state.problemEffort) launchPayload.effort = state.problemEffort;
-            var res = await orca.plugin.request('problems.launchAgent', launchPayload);
-            if (!res.started) {
-              state.error = (res.message || '无法启动 Agent') + '；你也可以直接在 Orca 中打开新对话，让它补全 ' + draft.relative + '。';
-            } else {
-              state.notice = res.message || '已按 Orca 的 Chat | CLI 设置打开新对话并自动发送引导提示词；Agent 会主动向你提问，请直接回答它的问题。';
+            var payload = { projectPath: state.projectPath, workspaceId: state.workspaceId, agent: state.problemAgent || 'claude' };
+            if (state.problemModel) payload.model = state.problemModel;
+            if (state.problemModel && state.problemEffort) payload.effort = state.problemEffort;
+            var res = await orca.plugin.request('research.begin', payload);
+            if (revision !== workspaceRevision) return;
+            if (!res.started) state.error = res.message || '无法打开研究对话';
+            else {
+              state.intake = { state: 'talking' };
+              state.notice = res.message;
             }
           } catch (e) {
-            state.error = errText(e);
+            if (revision === workspaceRevision) state.error = errText(e);
           } finally {
             state.busy = null;
             render();
           }
         }
 
-        async function seedExampleProblem() {
-          if (state.busy) return;
-          state.busy = 'seed-problem';
-          state.error = null;
-          state.notice = null;
-          render();
-          try {
-            var res = await orca.plugin.request('problems.create', { mode: 'example' });
-            if (!res.ok) {
-              state.error = res.message || '复制示例问题包失败';
-            } else {
-              state.notice = res.message || '已复制示例问题包并初始化工作区';
-              if (res.problems) state.problems = res.problems;
-              if (res.problem && res.problem.path) state.problemPath = res.problem.path;
-              await refreshList(undefined, true);
-            }
-          } catch (e) {
-            state.error = errText(e);
-          } finally {
-            state.busy = null;
-            render();
-          }
-        }
-
-        function renderWorkspaceGuideCard() {
-          var busy = Boolean(state.busy);
-          var body = '<div class="stack">' +
-            '<div class="callout tone-accent">' +
-              '<div class="ct-title">项目尚未初始化科研工作区</div>' +
-              '<div class="small">研究运行需要问题包：项目根目录下的 <code class="path">problem.json</code> 与 <code class="path">problem.md</code>。先创建一个空问题包并初始化工作区（生成 <code class="path">problem.json</code>、<code class="path">problem.md</code>，以及 <code class="path">research_copilot/</code> 引擎与 <code class="path">prompts/</code> 提示词），然后与 Agent 对话，由 Agent 根据你的想法帮你填写问题包。</div>' +
-            '</div>' +
-            '<div class="row">' +
-              '<button type="button" class="btn primary" data-action="create-empty-problem"' + (busy ? ' disabled' : '') + '>' + (state.busy === 'create-problem' ? '正在创建空问题包…' : '创建空问题包并初始化工作区') + '</button>' +
-              '<button type="button" class="btn" data-action="seed-example-problem"' + (busy ? ' disabled' : '') + '>' + (state.busy === 'seed-problem' ? '正在复制…' : '复制内置示例问题包') + '</button>' +
-            '</div>' +
-            '<span class="small muted">空问题包只包含模板与 Agent 填写指引（title 与 research_question 留空），随后由 Agent 在对话中补全；也可以直接复制内置 Bandits (FVTG-CP) 示例问题包快速体验。</span>' +
-          '</div>';
-          return card('workspace-init', '创建问题包（初始化工作区）', '研究运行需要问题包。创建一个空问题包并初始化工作区，再与 Agent 对话让 Agent 帮你填写。', body);
-        }
-
-        function renderDraftProblemCard(problem) {
+        function renderResearchConversation() {
           var busy = Boolean(state.busy);
           var currentAgent = AGENT_OPTIONS.indexOf(state.problemAgent) >= 0 ? state.problemAgent : 'claude';
           var agentOptions = AGENT_OPTIONS.map(function (agentName) {
@@ -1655,24 +1588,27 @@
           else if (catalog && catalog.loaded && !models.length) modelHint = '该 Agent 暂未提供模型列表，将跟随 Orca 默认。';
           else if (!chosenModel) modelHint = '不指定模型与思考深度时，完全跟随 Orca 默认设置。';
           else modelHint = '模型与思考深度会通过 orca agent launch 的 --model / --effort 传入。';
-          var rel = problem && problem.relative ? problem.relative : 'problem.json';
+          var step = state.intake && state.intake.state || 'idle';
+          var statusText = step === 'talking' ? '在 Orca 对话中告诉 Agent 你的目标和约束。'
+            : step === 'starting' || step === 'ready' ? '正在交接研究需求…'
+            : step === 'invalid' ? '请在原对话中和 Agent 确认研究需求。'
+            : '选一个 Agent，直接告诉它你想研究什么。';
           var body = '<div class="stack">' +
-            '<div class="callout tone-accent">' +
-              '<div class="ct-title">空问题包已创建，等待 Agent 补全</div>' +
-              '<div class="small">问题包位置：<code class="path">' + esc(rel) + '</code>。请与 Agent 对话，让它先阅读同目录下 <code class="path">problem.md</code> 中的“Agent 填写指引”，再通过提问补全 <code class="path">problem.json</code>（至少填写非空的 title 与 research_question）。补全后本卡片会自动变为“开始研究运行”。</div>' +
-            '</div>' +
+            '<div class="callout tone-accent"><div class="small">' + esc((state.intake && state.intake.message) || statusText) + '</div></div>' +
             '<div class="grid-2">' +
-              '<label class="field"><span>选择用于填写问题包的 Agent</span><select data-field="problemAgent">' + agentOptions + '</select></label>' +
+              '<label class="field"><span>对话 Agent</span><select data-field="problemAgent">' + agentOptions + '</select></label>' +
               '<label class="field"><span>模型</span><select data-field="problemModel"' + (modelDisabled ? ' disabled' : '') + '>' + modelOptions + '</select></label>' +
               '<label class="field"><span>思考深度</span><select data-field="problemEffort"' + (effortDisabled ? ' disabled' : '') + '>' + effortOptions + '</select></label>' +
             '</div>' +
             (modelHint ? '<span class="small muted">' + esc(modelHint) + '</span>' : '') +
             '<div class="row">' +
-              '<button type="button" class="btn primary" data-action="launch-problem-agent"' + (busy ? ' disabled' : '') + '>' + (state.busy === 'launch-agent' ? '正在启动 Agent…' : '启动 Agent 对话填写问题包') + '</button>' +
+              '<button type="button" class="btn primary" data-action="launch-problem-agent"' +
+                (busy || step === 'ready' || step === 'starting' || step === 'invalid' ? ' disabled' : '') + '>' +
+                (state.busy === 'launch-agent' ? '正在打开对话…' : (step === 'talking' || step === 'failed') ? '重新打开研究对话' : '开始研究') + '</button>' +
             '</div>' +
-            '<span class="small muted">点击后会按你在 Orca 中的 Chat | CLI 设置（聊天窗口或终端）打开所选 Agent，并自动发送预设的引导提示词；Agent 会主动向你提问，你只需回答它的问题即可。也可以自行打开 Orca 的 Agent 对话，让它读取并补全该问题包。</span>' +
+            '<span class="small muted">整理好需求后系统自动进入前期研究；开始实验前会请你确认。</span>' +
           '</div>';
-          return card('workspace-init', '完善问题包（与 Agent 对话）', '空问题包已创建。点击下方按钮，Agent 会主动向你提问并帮你补全问题包；完善后即可开始研究运行。', body);
+          return card('workspace-init', '开始研究', '', body);
         }
 
         function renderPanelSettingsCard() {
@@ -2102,8 +2038,6 @@
 
           var hasRuns = state.runs.length > 0;
           var hasProblems = readyProblemsList().length > 0;
-          var draftProblems = draftProblemsList();
-          var hasDraft = draftProblems.length > 0;
 
           if (state.view === 'settings') {
             html.push('<div class="settings-head"><span class="settings-title">设置</span></div>');
@@ -2113,13 +2047,7 @@
             } else {
               var reassignHint = !state.projectPath
                 ? '未检测到 Orca 工作区，请先在 Orca 中打开一个项目。'
-                : hasRuns
-                  ? '当前没有选中的研究运行；请返回主页面选择一个运行。'
-                  : hasProblems
-                    ? '请返回主页面，在“开始研究运行”中创建第一个研究运行。'
-                    : hasDraft
-                      ? '请返回主页面，与 Agent 对话完善空问题包后即可开始研究运行。'
-                      : '请返回主页面，先创建空问题包（初始化工作区）并与 Agent 对话完善问题包。';
+                : '返回主页面开始研究，运行创建后即可调整角色分工。';
               html.push('<div class="card" style="margin-bottom:10px">' + emptyBlock('没有可设置的角色分工', reassignHint) + '</div>');
             }
             html.push('<div class="card"><div class="card-body" style="padding:10px 12px"><div class="small muted">项目内分工优先于 Dashboard 的全局分工。插件级设置（Python 命令、CLI 模块名）可在 Orca「设置 → 插件 → ResearchCopilot」中修改。</div></div></div>');
@@ -2132,9 +2060,8 @@
             html.push('<div class="card" style="margin-bottom:10px">' +
               emptyBlock('未检测到 Orca 工作区', '请先在 Orca 中打开一个项目。') + '</div>');
           } else if (!hasRuns) {
-            if (hasProblems) html.push(renderStartRunCard());
-            else if (hasDraft) html.push(renderDraftProblemCard(draftProblems[0]));
-            else html.push(renderWorkspaceGuideCard());
+            html.push(renderResearchConversation());
+            if (hasProblems) html.push('<details class="card"><summary class="small">高级：从已有研究配置启动</summary>' + renderStartRunCard() + '</details>');
           }
           if (state.showSubmission) html.push(renderSubmissionTrackerCard());
 
@@ -2149,16 +2076,6 @@
 
           if (state.selectedRunId && !d && state.detailLoading) {
             html.push('<div class="loading" role="status">正在加载运行详情…</div>');
-          }
-
-          if (!hasRuns && state.projectPath) {
-            var emptyRunDesc = hasProblems
-              ? '使用上方“开始研究运行”创建第一个研究运行；创建后面板会自动显示。'
-              : hasDraft
-                ? '上方空问题包正在等待 Agent 补全；问题包完善后即可开始研究运行。'
-                : '请先在上方创建空问题包并初始化工作区，然后与 Agent 对话让 Agent 填写问题包；完善后即可开始研究运行。';
-            html.push('<div class="card" style="margin-bottom:10px">' +
-              emptyBlock('还没有研究运行', emptyRunDesc) + '</div>');
           }
 
           if (d) {
@@ -2493,9 +2410,7 @@
           if (action === 'card-settings-cancel') { state.cardSettingsId = null; state.cardSettingsModel = ''; state.cardSettingsEffort = ''; render(); return; }
           if (action === 'engine') { void startEngine(); return; }
           if (action === 'create') { void startRun(); return; }
-          if (action === 'create-empty-problem') { void createEmptyProblem(); return; }
           if (action === 'launch-problem-agent') { void launchProblemAgent(); return; }
-          if (action === 'seed-example-problem') { void seedExampleProblem(); return; }
           if (action === 'sub-reject') { void saveSubmission({ stage: 'rejected' }, '已标记为被拒'); return; }
           if (action === 'sub-restart') { void saveSubmission({ stage: 'preparing' }, '已重新开始投稿流程'); return; }
           if (action === 'sub-clear') { void saveSubmission({ stage: null }, '已清除投稿跟踪'); return; }
