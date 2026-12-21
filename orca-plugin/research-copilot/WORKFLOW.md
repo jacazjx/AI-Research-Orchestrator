@@ -1,6 +1,6 @@
 # ResearchCopilot 研究工作流（6 阶段双 Agent 博弈）
 
-本研究分为 **6 个阶段**，每个阶段配置 **2 个异构 Agent（共 12 个角色）**：左方负责建构与执行，右方负责独立质疑、证据核验与阶段放行。每个会话认领自己的任务后，先读 `STATE.md`、`memory/plan.json`、`memory/state.json`，按需查阅 `memory/lessons.jsonl`，依托项目根目录的公共工作区推进工作，用可核查的证据进行阶段内博弈并决定推进、本阶段重做还是退回上游。
+本研究分为 **6 个阶段**，每个阶段配置 **2 个异构 Agent（共 12 个角色）**：左方负责建构与执行，右方负责独立质疑、证据核验与阶段放行。每个会话认领自己的任务后，先读 `STATE.md`、`memory/problem.json`、`memory/plan.json`、`memory/state.json`，按需查阅 `memory/lessons.jsonl`，依托项目根目录的公共工作区推进工作，对照研究契约与可核查证据进行阶段内博弈并决定推进、本阶段重做还是退回上游。
 
 ## 协作图
 

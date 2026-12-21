@@ -36,8 +36,9 @@
 
 | 文件 | 用途 | 查看命令 |
 | --- | --- | --- |
-| `plan.json` | 用户确认的 `research_goal` 和当前各任务的 `steps`。作废内容直接移除 | `node state.mjs plan` |
-| `state.json` | 当前状态、认领会话、未解决问题和有效成果位置 | `node state.mjs show` |
+| `problem.json` | 结构化研究契约（硬约束、`non_goals`、渐进锁定协议与 `immutable_paths`、验收与投稿目标），对下游只读 | `node state.mjs problem` |
+| `plan.json` | 当前一句话 `research_goal`、确认节点、轮次上限和未结束任务的 `steps`。作废内容直接移除 | `node state.mjs plan` |
+| `state.json` | 当前状态、博弈轮次、认领会话、未解决问题和有效成果位置 | `node state.mjs show` |
 | `lessons.jsonl` | 经验与教训。只有角色主动提交 learn 时追加 | `node state.mjs lessons` |
 
 当前计划将研究目标和眼前的任务分开显示。首次用 `brief` 记录研究目标、约束和成功标准。每次交接都带上目标和本任务的要求。只有用户明确同意改题后，才用 `plan` 或 `answer` 提交新的 `research_goal` 和 `user_confirmed: true`。完成时保留目标，取消整项研究时清空目标。

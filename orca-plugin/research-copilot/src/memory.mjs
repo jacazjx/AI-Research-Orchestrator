@@ -25,6 +25,10 @@ const ROLE_STAGE = {
   release_packager: 'release', release_auditor: 'release'
 }
 
+const STAGE_ORDER = {
+  ideas: 1, experiment: 2, analysis: 3, writing: 4, review: 5, release: 6
+}
+
 const CRITIC_ROLES = new Set([
   'novelty_critic', 'experiment_critic', 'analysis_critic',
   'paper_editor', 'meta_reviewer', 'release_auditor'
@@ -62,6 +66,20 @@ const CONFLICT_ROLES = {
 
 export const VALID_CHECKPOINTS = ['before_fullset', 'before_writing', 'before_supplement']
 
+function requireValue(ok, message) {
+  if (!ok) throw new Error(message)
+}
+
+function text(value, field) {
+  requireValue(typeof value === 'string' && value.trim(), '需要填写 ' + field)
+  return value.trim()
+}
+
+function stringList(value, field) {
+  requireValue(Array.isArray(value), field + ' 须为字符串数组')
+  return value.map(item => text(item, field + ' 项'))
+}
+
 function normalizeCheckpoints(list) {
   requireValue(Array.isArray(list), 'checkpoints 须为数组')
   const out = []
@@ -78,21 +96,109 @@ function normalizeMaxRounds(value) {
   return value
 }
 
+export function emptyProblem() {
+  return {
+    schema: 1,
+    title: '',
+    research_question: '',
+    constraints: [],
+    non_goals: [],
+    deliverables: [],
+    protocol: {
+      status: 'draft',
+      baseline: null,
+      benchmarks: null,
+      immutable_paths: [],
+      metrics: [],
+      acceptance: null
+    }
+  }
+}
+
+function normalizeProtocol(patch, currentProtocol) {
+  requireValue(patch && typeof patch === 'object' && !Array.isArray(patch), 'protocol 须为对象')
+  const next = { ...emptyProblem().protocol, ...(currentProtocol || {}) }
+  if (patch.status !== undefined) {
+    requireValue(['draft', 'locked'].includes(patch.status), 'protocol.status 须为 draft 或 locked')
+    next.status = patch.status
+  }
+  if (patch.baseline !== undefined) next.baseline = patch.baseline ?? null
+  if (patch.benchmarks !== undefined) next.benchmarks = patch.benchmarks ?? null
+  if (patch.immutable_paths !== undefined) next.immutable_paths = stringList(patch.immutable_paths, 'immutable_paths')
+  if (patch.metrics !== undefined) next.metrics = stringList(patch.metrics, 'metrics')
+  if (patch.acceptance !== undefined) next.acceptance = patch.acceptance ?? null
+  return next
+}
+
+// Extract only the pure scientific contract from a legacy or user-supplied problem.json,
+// stripping old Python runner knobs (role_agents, budgets, demo_adapter, gates).
+export function extractProblemPatch(raw) {
+  requireValue(raw && typeof raw === 'object' && !Array.isArray(raw), 'problem 须为对象')
+  const out = {}
+  if (typeof raw.title === 'string' && raw.title.trim()) out.title = raw.title.trim()
+  if (typeof raw.research_question === 'string' && raw.research_question.trim()) {
+    out.research_question = raw.research_question.trim()
+  }
+  if (raw.constraints !== undefined) out.constraints = stringList(raw.constraints, 'constraints')
+  if (raw.non_goals !== undefined) out.non_goals = stringList(raw.non_goals, 'non_goals')
+  if (raw.deliverables !== undefined) out.deliverables = stringList(raw.deliverables, 'deliverables')
+  if (raw.review_target !== undefined) {
+    out.review_target = raw.review_target === null ? null : reviewTarget(raw.review_target)
+  }
+  const proto = raw.protocol && typeof raw.protocol === 'object' && !Array.isArray(raw.protocol)
+    ? { ...raw.protocol }
+    : {}
+  for (const key of ['baseline', 'benchmarks', 'immutable_paths', 'metrics', 'acceptance']) {
+    if (raw[key] !== undefined && proto[key] === undefined) proto[key] = raw[key]
+  }
+  if (Object.keys(proto).length) out.protocol = proto
+  return out
+}
+
+function mergeProblem(base, patch) {
+  const next = {
+    ...emptyProblem(),
+    ...base,
+    protocol: { ...emptyProblem().protocol, ...(base?.protocol || {}) }
+  }
+  if (patch.title !== undefined) next.title = text(patch.title, 'title')
+  if (patch.research_question !== undefined) next.research_question = text(patch.research_question, 'research_question')
+  if (patch.constraints !== undefined) next.constraints = stringList(patch.constraints, 'constraints')
+  if (patch.non_goals !== undefined) next.non_goals = stringList(patch.non_goals, 'non_goals')
+  if (patch.deliverables !== undefined) next.deliverables = stringList(patch.deliverables, 'deliverables')
+  if (patch.review_target !== undefined) {
+    if (patch.review_target === null) delete next.review_target
+    else next.review_target = reviewTarget(patch.review_target)
+  }
+  if (patch.protocol !== undefined) next.protocol = normalizeProtocol(patch.protocol, next.protocol)
+  return next
+}
+
+function hasActiveContractRules(problem) {
+  return Boolean(problem?.constraints?.length || problem?.protocol?.immutable_paths?.length)
+}
+
+function checkCriticContract(root, task, problem, evidenceRel) {
+  if (!hasActiveContractRules(problem)) return
+  const full = path.resolve(root, evidenceRel)
+  requireValue(/\.json$/i.test(evidenceRel), '裁判放行或交付的证据须为 result.json')
+  const result = JSON.parse(fs.readFileSync(full, 'utf8'))
+  const check = result?.data?.contract_check
+  requireValue(
+    check && check.compliant === true && (
+      (typeof check.checked === 'string' && check.checked.trim().length > 0) ||
+      (Array.isArray(check.checked) && check.checked.length > 0)
+    ),
+    '放行或交付前，须在 result.json 的 data.contract_check 中完成对 problem.json 硬约束与只读协议路径的合规核验（compliant: true 与 checked 说明）'
+  )
+}
+
 function checkpointFor(fromRole, toRole, change) {
   if (fromRole === 'experiment_critic' && toRole === 'experiment_coder' && change.scale_to_fullset === true) return 'before_fullset'
   if (fromRole === 'analysis_critic' && toRole === 'experiment_coder') return 'before_fullset'
   if (fromRole === 'analysis_critic' && toRole === 'paper_writer') return 'before_writing'
   if (fromRole === 'meta_reviewer' && ['analysis_coder', 'experiment_coder'].includes(toRole)) return 'before_supplement'
   return null
-}
-
-function requireValue(ok, message) {
-  if (!ok) throw new Error(message)
-}
-
-function text(value, field) {
-  requireValue(typeof value === 'string' && value.trim(), '需要填写 ' + field)
-  return value.trim()
 }
 
 function checkEvidenceFile(root, rel) {
@@ -214,6 +320,20 @@ export function readPlan(root) {
   return { title: plan.title, research_goal: plan.goal, steps: plan.steps }
 }
 
+export function readProblem(root) {
+  const file = memoryFile(root, 'problem.json')
+  if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'))
+  // Read-only fallback for studies created before memory/problem.json existed.
+  const plan = readPlan(root)
+  const fallback = {
+    ...emptyProblem(),
+    title: plan.title || '',
+    research_question: plan.research_goal || ''
+  }
+  if (plan.review_target) fallback.review_target = plan.review_target
+  return fallback
+}
+
 export function readLessons(root, limit = 30) {
   const lines = fs.readFileSync(memoryFile(root, 'lessons.jsonl'), 'utf8').trim().split('\n')
   return lines.slice(-limit).filter(Boolean).map(line => JSON.parse(line))
@@ -250,8 +370,6 @@ function writeMemory(root, update) {
   }
 }
 
-// A role can work on multiple candidates at once. Reuse a slot on reassignment
-// and retain the current contact for questions after a handoff.
 function emptyDirectory() {
   return Object.fromEntries(Object.keys(WORKFLOW_ROLES).map(id => [id, []]))
 }
@@ -325,8 +443,9 @@ export function initialize(root, routes) {
   }
   return writeMemory(root, () => {
     fs.writeFileSync(memoryFile(root, 'lessons.jsonl'), '')
+    replace(root, 'problem.json', emptyProblem())
     replace(root, 'plan.json', { title: '研究对话', research_goal: '', steps: {
-      t0: '与用户确认目标、交付物、资源、可选确认节点与实验范围；按已有材料直接路由，或定位局限并提出可检验候选方案。'
+      t0: '与用户确认研究问题、硬约束、不做事项、评测协议（或导入项目 problem.json）及交付范围；写入契约后按已有材料直接路由，或定位局限并提出可检验候选方案。'
     } })
     replace(root, 'state.json', state)
     return state
@@ -338,10 +457,54 @@ export function availableSkills(root) {
   return skills.map(({ id, title, description, path }) => ({ id, title, description, path: 'skills/' + path }))
 }
 
+function formatContractBlock(problem, role) {
+  const lines = []
+  if (problem.research_question) lines.push('研究契约（只读，来自 memory/problem.json）：' + problem.research_question)
+  if (problem.constraints?.length) {
+    lines.push('不可突破硬约束：' + problem.constraints.map((c, i) => `${i + 1}) ${c}`).join('；'))
+  }
+  if (problem.non_goals?.length) {
+    lines.push('明确不做（non_goals）：' + problem.non_goals.join('；'))
+  }
+  const proto = problem.protocol || {}
+  const protoParts = []
+  if (proto.baseline) protoParts.push('基线=' + (typeof proto.baseline === 'string' ? proto.baseline : JSON.stringify(proto.baseline)))
+  if (proto.metrics?.length) protoParts.push('指标=' + proto.metrics.join(' / '))
+  if (proto.immutable_paths?.length) protoParts.push('只读协议路径（严禁修改）=' + proto.immutable_paths.join(', '))
+  if (proto.acceptance) protoParts.push('验收标准=' + (typeof proto.acceptance === 'string' ? proto.acceptance : JSON.stringify(proto.acceptance)))
+  if (protoParts.length) {
+    lines.push('实验协议（' + (proto.status === 'locked' ? '已锁定' : '草案') + '）：' + protoParts.join('；'))
+  }
+  if (problem.deliverables?.length) {
+    lines.push('交付范围：' + problem.deliverables.join('；'))
+  }
+  if (CRITIC_ROLES.has(role) && hasActiveContractRules(problem)) {
+    lines.push('裁判合规门禁：放行到下一阶段或执行 deliver 前，须在 result.json 的 data.contract_check 中填写 {"compliant": true, "checked": "..."} 确认已逐条核对硬约束与只读协议路径。')
+  }
+  return lines
+}
+
+function projectProblemHint(projectRoot, task) {
+  if (task.id !== 't0') return ''
+  const candidate = path.join(projectRoot, 'problem.json')
+  if (!fs.existsSync(candidate)) return ''
+  try {
+    const raw = JSON.parse(fs.readFileSync(candidate, 'utf8'))
+    if (typeof raw?.research_question === 'string' && raw.research_question.trim()) {
+      return '检测到项目根目录已有 problem.json（' + candidate + '）：请先读取其中的研究问题、基线、评测协议、指标、硬约束与验收标准，与用户快速确认后通过 brief（可直接传 from_problem_file: "problem.json" 或整理为 problem 对象）写入 memory/problem.json，无需重复询问已明确项，且不照搬旧引擎调度参数。'
+    }
+  } catch {
+    // ignore malformed or unreadable root problem.json
+  }
+  return ''
+}
+
 export function taskPrompt(root, task) {
   const file = 'prompts/roles/' + task.role + '.md'
   const profile = fs.readFileSync(path.join(root, file), 'utf8').trim()
   const plan = readPlan(root)
+  const problem = readProblem(root)
+  const reviewTgt = problem.review_target || plan.review_target
   const skills = availableSkills(root)
   const enabledIds = new Set(skills.map(s => s.id))
   const recommended = (ROLE_SKILLS[task.role] || []).filter(id => enabledIds.has(id))
@@ -352,24 +515,26 @@ export function taskPrompt(root, task) {
     '你在同一个 Orca 工作区参与研究，只负责当前任务 ' + task.id + '，角色为 ' + task.role + '（本阶段第 ' + round + '/' + maxRounds + ' 轮博弈）。',
     '公共项目工作区（项目根目录）：' + projectRoot + '（共享目录：src/ 源码、manuscript/ 论文、literature/ 文献、logs/ 实验原始日志）',
     '本次研究记录目录：' + root + '（存放 memory/、state.mjs 与轻量任务交付 artifacts/' + task.id + '/）',
-    '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal。'),
+    '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal 与 memory/problem.json 研究契约。'),
+    ...formatContractBlock(problem, task.role),
+    projectProblemHint(projectRoot, task),
     '当前任务：' + plan.steps[task.id],
-    plan.review_target ? '投稿目标与研究方向：' + JSON.stringify(plan.review_target) : '',
+    reviewTgt ? '投稿目标与研究方向：' + JSON.stringify(reviewTgt) : '',
     plan.checkpoints?.length ? '已启用的人工确认节点：' + plan.checkpoints.join('、') : '',
-    isReviewer(task.role) ? (plan.review_target
+    isReviewer(task.role) ? (reviewTgt
       ? '本任务明确要求模拟评分。先读 SCORING.md：首次正式评审使用 venue_full（目标会议或期刊跨年份至少 10 篇正式论文，同方向优先，不足时同场所其他方向补足）；修稿复审或元评审主席仲裁可使用 venue_delta 复核并校准已有基线样本池，提交 compare 成功后再打分。'
       : '本任务明确要求模拟评分。先读 SCORING.md：当前未指定 review_target，可使用 general 模式完成六维诊断分与 1–5 综合模拟评分，提交 compare 成功后再交接。') : '',
-    '接手和交接前都要核对最新研究目标。如果任务偏离目标，先澄清，不得自行改题。',
+    '接手和交接前都要运行 node state.mjs problem 与 node state.mjs plan 核对研究契约与目标。如果任务偏离契约，先澄清，不得自行放宽标准或改题。',
     '将源码、论文、文献、原始日志直接写入项目根目录对应公共目录，并在 ' + path.join(root, 'artifacts', task.id) + ' 写入 result.json 与任务附件；交接时 evidence 指向已落盘的 artifacts/' + task.id + '/result.json。',
     '认领会自动登记你的窗口，系统会自动拦截同候选跨跳自审。咨询前运行 node state.mjs contacts ' + task.role + '，仅联系名单中的直接相邻角色。上游可回问，只有下游可接手任务。其他信息从共享材料获取。',
     '请阅读 prompts/common.md 和本次角色文件 ' + file + '。只执行已分配的职责。',
-    '先读 STATE.md、WORKFLOW.md、roles.json。进入研究目录，用 node state.mjs plan 读当前计划，node state.mjs show 读当前状态。按需用 node state.mjs lessons 查阅经验教训。',
+    '先读 STATE.md、WORKFLOW.md、roles.json。进入研究目录，用 node state.mjs problem 读研究契约，node state.mjs plan 读当前计划，node state.mjs show 读当前状态。按需用 node state.mjs lessons 查阅经验教训。',
     '按 STATE.md 认领任务，未成功认领不得开始。按任务编号查看计划和输入证据。',
     '技能从共享研究目录的 skills/<id>/ 读取。若有 ORCA.md 先读跨平台说明，再读完整 SKILL.md 和所需参考资料。文件内相对路径从引用文件所在目录解析。未授权时不要安装依赖、执行脚本或保存凭据。',
     '可选技能目录：' + path.join(root, 'skills', 'index.json'),
     recommended.length ? '本角色优先推荐技能：' + recommended.join('、') : '',
     skills.length ? '全部已启用共享技能：' + skills.map(s => s.id).join('、') : '本次研究未启用共享技能。',
-    '计划只写仍有效的目标和待办，变更时完整替换。状态只反映当前事实。不要往这两处写历史、旧方案、过程或问答。可复用的观察与建议单独用 learn 追加到 lessons.jsonl。',
+    '契约只由用户确认修改；计划只写仍有效的待办；状态只反映当前事实；可复用的观察与建议单独用 learn 追加到 lessons.jsonl。',
     '完成后根据协作图和证据选择下一步，提交交接，再通过 Orca agent launch 或 agent send 通知本次返回的各个接手角色。不得启动 Python 调度器。',
     profile
   ].filter(Boolean).join('\n')
@@ -437,6 +602,47 @@ function nextRoundFor(task, toRole, plan, change) {
   return currentRound + 1
 }
 
+function loadProjectProblemPatch(root, rel) {
+  const value = text(rel, 'from_problem_file')
+  requireValue(!path.isAbsolute(value), 'from_problem_file 须为项目根目录内的相对路径')
+  const project = projectRootOf(root)
+  const full = path.resolve(project, value)
+  requireValue(full === project || full.startsWith(project + path.sep), 'from_problem_file 不能越出项目根目录')
+  requireValue(fs.existsSync(full) && fs.statSync(full).isFile(), '未找到问题包文件：' + value)
+  return extractProblemPatch(JSON.parse(fs.readFileSync(full, 'utf8')))
+}
+
+function problemPatchFromChange(root, change) {
+  let patch = {}
+  if (change.from_problem_file !== undefined) {
+    patch = loadProjectProblemPatch(root, change.from_problem_file)
+  }
+  if (change.problem !== undefined) {
+    const explicit = extractProblemPatch(change.problem)
+    patch = {
+      ...patch,
+      ...explicit,
+      ...(patch.protocol || explicit.protocol ? { protocol: { ...(patch.protocol || {}), ...(explicit.protocol || {}) } } : {})
+    }
+  }
+  const top = extractProblemPatch({
+    ...(change.research_question !== undefined && { research_question: change.research_question }),
+    ...(change.constraints !== undefined && { constraints: change.constraints }),
+    ...(change.non_goals !== undefined && { non_goals: change.non_goals }),
+    ...(change.deliverables !== undefined && { deliverables: change.deliverables }),
+    ...(change.review_target !== undefined && { review_target: change.review_target }),
+    ...(change.protocol !== undefined && { protocol: change.protocol })
+  })
+  if (Object.keys(top).length) {
+    patch = {
+      ...patch,
+      ...top,
+      ...(patch.protocol || top.protocol ? { protocol: { ...(patch.protocol || {}), ...(top.protocol || {}) } } : {})
+    }
+  }
+  return patch
+}
+
 function updateMemory(root, change) {
   const s = current(root)
   requireValue(change.rev === s.rev, '版本已变化，先运行 show 再决定是否继续')
@@ -445,7 +651,10 @@ function updateMemory(root, change) {
   const action = change.action
   const task = s.tasks.find(t => t.id === change.task)
   const plan = readPlan(root)
-  const previous = JSON.stringify(plan)
+  let problem = readProblem(root)
+  const previousPlan = JSON.stringify(plan)
+  const previousProblem = JSON.stringify(problem)
+  const hadProblemFile = fs.existsSync(memoryFile(root, 'problem.json'))
   const now = new Date().toISOString()
   const routes = () => studyGraph(root).routes
   const next = []
@@ -484,22 +693,23 @@ function updateMemory(root, change) {
     } else {
       requireValue(task.owner === actor, '只有认领者可以提交任务')
       requireValue(task.state === 'waiting' ? action === 'answer' : action !== 'answer', '请检查任务是否在等回复')
+      const patch = ['brief', 'plan', 'answer', 'problem'].includes(action) ? problemPatchFromChange(root, change) : {}
+      const hasProblemPatch = Object.keys(patch).length > 0
       if ((action === 'plan' || action === 'answer') && (change.research_goal !== undefined || change.goal !== undefined)) {
         requireValue(plan.research_goal && change.user_confirmed === true, '变更研究目标须先取得用户确认')
         plan.research_goal = text(change.research_goal ?? change.goal, 'research_goal')
+        if (!patch.research_question) patch.research_question = plan.research_goal
       }
-      if (['brief', 'plan', 'answer'].includes(action) && change.review_target !== undefined) {
-        requireValue(action === 'brief' || change.user_confirmed === true, '变更投稿目标须先取得用户确认')
-        plan.review_target = reviewTarget(change.review_target)
-        for (const open of s.tasks) delete open.compared_version
+      if (['plan', 'answer', 'problem'].includes(action) && hasProblemPatch) {
+        requireValue(change.user_confirmed === true, '变更研究契约（problem.json）或投稿目标须先取得用户确认')
       }
-      if (['brief', 'plan', 'answer'].includes(action) && change.checkpoints !== undefined) {
+      if (['brief', 'plan', 'answer', 'problem'].includes(action) && change.checkpoints !== undefined) {
         requireValue(action === 'brief' || change.user_confirmed === true, '变更人工确认节点须先取得用户确认')
         const normalized = normalizeCheckpoints(change.checkpoints)
         if (normalized.length) plan.checkpoints = normalized
         else delete plan.checkpoints
       }
-      if (['brief', 'plan', 'answer'].includes(action) && change.max_stage_rounds !== undefined) {
+      if (['brief', 'plan', 'answer', 'problem'].includes(action) && change.max_stage_rounds !== undefined) {
         requireValue(action === 'brief' || change.user_confirmed === true, '变更博弈轮次上限须先取得用户确认')
         plan.max_stage_rounds = normalizeMaxRounds(change.max_stage_rounds)
       }
@@ -512,14 +722,25 @@ function updateMemory(root, change) {
         if (change.request !== undefined) plan.steps[task.id] = text(change.request, 'request')
       } else if (action === 'brief') {
         requireValue(task.id === 't0' && !plan.research_goal, '仅入口角色可首次确认研究目标')
-        plan.title = text(change.title, 'title')
-        plan.research_goal = text(change.research_goal ?? change.goal, 'research_goal')
+        const goal = text(change.research_goal ?? change.goal ?? patch.research_question, 'research_goal')
+        const title = text(change.title ?? patch.title, 'title')
+        plan.title = title
+        plan.research_goal = goal
         plan.steps.t0 = text(change.request ?? '按已有材料直接路由，或定位局限并提出可检验候选方案。', 'request')
+        problem = mergeProblem(problem, { title, research_question: goal, ...patch })
+      } else if (action === 'problem') {
+        requireValue(plan.research_goal, '请先通过 brief 完成立项确认')
+        requireValue(change.user_confirmed === true, '变更研究契约（problem.json）须先取得用户确认')
+        requireValue(hasProblemPatch, '需要提供要更新的研究契约字段')
       } else if (action === 'plan') {
         plan.steps[task.id] = text(change.request, 'request')
-        if (change.title !== undefined) plan.title = text(change.title, 'title')
+        if (change.title !== undefined) {
+          plan.title = text(change.title, 'title')
+          patch.title = plan.title
+        }
       } else if (action === 'compare') {
-        const comparison = checkComparison(root, task, plan.review_target)
+        const reviewTgt = problem.review_target || plan.review_target
+        const comparison = checkComparison(root, task, reviewTgt)
         requireValue(!fs.existsSync(path.join(root, 'artifacts', task.id, 'result.json')), '请在写评分结果前完成 compare，重新比较前移走已作废的 result.json')
         task.compared_version = comparison.manuscript_version
       } else if (action === 'learn') {
@@ -535,18 +756,23 @@ function updateMemory(root, change) {
         requireValue(plan.research_goal && change.evidence, '交接需要已确认目标和证据')
         requireValue(Array.isArray(change.next) && change.next.length, '需要指定接手角色与任务')
         const baseEvidence = checkEvidenceFile(root, change.evidence)
-        if (isReviewer(task.role)) checkReviewHandoff(root, task, plan.review_target, change)
+        const reviewTgt = problem.review_target || plan.review_target
+        if (isReviewer(task.role)) checkReviewHandoff(root, task, reviewTgt, change)
         const allowed = routes()[task.role]
         const activeCheckpoints = new Set(plan.checkpoints || [])
+        const fromOrder = STAGE_ORDER[ROLE_STAGE[task.role]] || 0
         for (const [i, item] of change.next.entries()) {
           requireValue(item.role !== 'outputs' && allowed.includes(item.role), '协作图没有这条交接路径')
+          const toOrder = STAGE_ORDER[ROLE_STAGE[item.role]] || 0
+          const isAdvancing = CRITIC_ROLES.has(task.role) && toOrder > fromOrder
+          const itemEvidence = item.evidence ? checkEvidenceFile(root, item.evidence) : baseEvidence
+          if (isAdvancing) checkCriticContract(root, task, problem, itemEvidence)
           const cp = checkpointFor(task.role, item.role, change)
           if (cp && activeCheckpoints.has(cp)) {
             requireValue(change.checkpoint_approved === true,
               '已启用人工确认节点（' + cp + '），请先用 wait 征求用户确认，获批后附 checkpoint_approved: true 再交接')
           }
           const round = nextRoundFor(task, item.role, plan, change)
-          const itemEvidence = item.evidence ? checkEvidenceFile(root, item.evidence) : baseEvidence
           const id = 't' + (s.rev + 1) + '-' + (i + 1)
           plan.steps[id] = text(item.request, 'request')
           next.push({ id, role: item.role, state: 'ready', round, sender: actor,
@@ -560,12 +786,27 @@ function updateMemory(root, change) {
         if (action === 'deliver') {
           requireValue(routes()[task.role].includes('outputs') && change.evidence, '交付需满足协作图出口并提供成果位置')
           const delivered = checkEvidenceFile(root, change.evidence)
+          if (CRITIC_ROLES.has(task.role)) checkCriticContract(root, task, problem, delivered)
           s.outputs = { ...s.outputs, [task.idea_id]: delivered }
         }
         releaseContact(s, task)
         s.tasks = s.tasks.filter(t => t !== task)
         delete plan.steps[task.id]
       } else throw new Error('未知操作 ' + action)
+
+      if (action !== 'brief' && Object.keys(patch).length > 0) {
+        const prevTarget = JSON.stringify(problem.review_target || null)
+        problem = mergeProblem(problem, patch)
+        if (patch.title) plan.title = problem.title
+        if (patch.research_question && change.research_goal === undefined && change.goal === undefined) {
+          plan.research_goal = problem.research_question
+        }
+        if (JSON.stringify(problem.review_target || null) !== prevTarget) {
+          for (const open of s.tasks) delete open.compared_version
+        }
+      }
+      // Keep review_target solely in problem.json on new runs; remove any duplicate on plan.
+      if (hadProblemFile && 'review_target' in plan) delete plan.review_target
     }
     s.status = status(s)
   }
@@ -575,12 +816,14 @@ function updateMemory(root, change) {
       delete plan.review_target
       delete plan.checkpoints
       delete plan.max_stage_rounds
+      problem = emptyProblem()
     }
     plan.steps = {}
   }
   s.rev++
   s.updated_at = now
-  if (JSON.stringify(plan) !== previous) replace(root, 'plan.json', plan)
+  if (JSON.stringify(plan) !== previousPlan) replace(root, 'plan.json', plan)
+  if (hadProblemFile && JSON.stringify(problem) !== previousProblem) replace(root, 'problem.json', problem)
   replace(root, 'state.json', s)
   return { ...s, next }
 }

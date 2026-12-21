@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import type { RunDetail } from './protocol'
-import { current, readPlan, readLessons, initialize, graphFor, roleProfile, taskPrompt, WORKFLOW_ROLES, WORKSPACE_DIRS } from './memory.mjs'
+import { current, readPlan, readProblem, readLessons, initialize, graphFor, roleProfile, taskPrompt, WORKFLOW_ROLES, WORKSPACE_DIRS } from './memory.mjs'
 
 const template = fileURLToPath(new URL('../WORKFLOW.md', import.meta.url))
 
@@ -179,7 +179,7 @@ function studyPhase(role: string) {
 
 export function studyDetail(dir: string, includeLessons = true): RunDetail | null {
   if (!isStudy(dir)) return null
-  const state = current(dir), plan = readPlan(dir)
+  const state = current(dir), plan = readPlan(dir), problem = readProblem(dir)
   const graphFile = path.join(dir, 'WORKFLOW.md')
   const graph = includeLessons && fs.existsSync(graphFile) ? graphFor(fs.readFileSync(graphFile, 'utf8')) : null
   const roster = includeLessons && fs.existsSync(path.join(dir, 'roles.json')) ? readRoster(dir) : null
@@ -201,7 +201,7 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
   return {
     summary, run: { ...summary, outcome: null, research_question: plan.research_goal || null, ...(agents && { agents }) },
     workflow: { roleLabels: WORKFLOW_ROLES, directory: dir, ...(graph && { graph }),
-      plan, tasks: state.tasks, outputs: state.outputs,
+      problem, plan, tasks: state.tasks, outputs: state.outputs,
       ...(state.rev != null && { rev: state.rev }),
       ...(state.blocker && { blocker: state.blocker }),
       ...(state.role_sessions && { roleSessions: state.role_sessions }),

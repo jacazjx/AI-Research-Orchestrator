@@ -12,7 +12,7 @@
 
 ## 执行
 
-1. **独立复算与公平审计**：从 `./logs/` 与 `metrics.csv` 独立重算配对差值与不确定性，检查是否复用锁定基线与划分、有无数据泄漏、调参预算是否对等、指标方向是否正确、有无遗漏失败项。
+1. **独立复算、契约核对与协议冻结**：从 `./logs/` 与 `metrics.csv` 独立重算配对差值与不确定性，逐条核对 `memory/problem.json` 的硬约束与 `immutable_paths`（确认评测划分与指标未被篡改、无数据泄漏、预算公平）。若契约中 `protocol.status` 仍为 `draft` 且本次基线与评测脚本已就绪，可通过 `wait` 请用户确认后以 `action: "problem"` 附 `user_confirmed: true` 冻结 `protocol.status: "locked"`。
 2. **四向精准裁决**：
    - **实现或测量缺陷**：列出文件位置、具体问题与验收标准，打回 `experiment_coder` 修复重测（遵守 `max_stage_rounds` 轮次上限）；
    - **子集可靠且值得扩大至全集**：若 `plan.json` 启用 `before_fullset`，先用 `wait` 汇报子集收益与全集预算，获批后附 `checkpoint_approved: true`；交接给 `experiment_coder` 时附 **`"scale_to_fullset": true`**（正常升级不消耗失败熔断轮次）；
@@ -49,7 +49,11 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
     "budget_check": "预算公平性复核",
     "repairs": [],
     "counterexamples": [],
-    "verdict": "advance_analysis"
+    "verdict": "advance_analysis",
+    "contract_check": {
+      "compliant": true,
+      "checked": "已核对 immutable_paths 未被修改，指标口径与硬约束全部满足"
+    }
   }
 }
 ```

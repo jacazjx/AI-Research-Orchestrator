@@ -2130,8 +2130,38 @@
         }
 
         function renderStudy(d) {
-          var run = d.run, flow = d.workflow, plan = flow.plan;
+          var run = d.run, flow = d.workflow, plan = flow.plan, problem = flow.problem || {};
           var label = function (role) { return flow.roleLabels[role] || role; };
+          var reviewTarget = problem.review_target || plan.review_target;
+          var proto = problem.protocol || {};
+          var fmtSpecValue = function (val) {
+            if (!val) return '';
+            return typeof val === 'string' ? val : JSON.stringify(val);
+          };
+          var contractParts = [];
+          if (problem.constraints && problem.constraints.length) {
+            contractParts.push('<div class="event-main"><div class="event-name">硬约束（不可突破）</div><div class="small">' +
+              problem.constraints.map(function (c, i) { return esc((i + 1) + '. ' + c); }).join('<br>') + '</div></div>');
+          }
+          if (problem.non_goals && problem.non_goals.length) {
+            contractParts.push('<div class="event-main"><div class="event-name">明确不做</div><div class="small">' +
+              problem.non_goals.map(function (c) { return esc('· ' + c); }).join('<br>') + '</div></div>');
+          }
+          var protoRows = [];
+          if (proto.baseline) protoRows.push('基线：' + fmtSpecValue(proto.baseline));
+          if (proto.benchmarks) protoRows.push('基准：' + fmtSpecValue(proto.benchmarks));
+          if (proto.metrics && proto.metrics.length) protoRows.push('指标：' + proto.metrics.join(' / '));
+          if (proto.immutable_paths && proto.immutable_paths.length) protoRows.push('只读路径：' + proto.immutable_paths.join(', '));
+          if (proto.acceptance) protoRows.push('验收：' + fmtSpecValue(proto.acceptance));
+          if (protoRows.length) {
+            var lockBadge = badge(proto.status === 'locked' ? '协议已锁定' : '协议草案', proto.status === 'locked' ? 'success' : 'neutral');
+            contractParts.push('<div class="event-main"><div class="event-head"><span class="event-name">实验协议与验收</span>' + lockBadge + '</div><div class="small">' +
+              protoRows.map(function (r) { return esc(r); }).join('<br>') + '</div></div>');
+          }
+          if (problem.deliverables && problem.deliverables.length) {
+            contractParts.push('<div class="event-main"><div class="event-name">交付范围</div><div class="small">' +
+              esc(problem.deliverables.join(' · ')) + '</div></div>');
+          }
           var steps = flow.tasks.map(function (task) {
             return '<div class="event-main"><div class="event-head">' + badge(task.idea_id, 'neutral', true) +
               '<span class="event-name">' + esc(label(task.role)) + '</span></div>' +
@@ -2139,9 +2169,10 @@
           }).join('');
           var planned = '<div class="stack">' +
             '<div class="event-main"><div class="event-name">研究目标</div><div class="small" style="white-space:pre-wrap">' +
-            esc(plan.research_goal || (run.status === 'cancelled' ? '研究已取消' : '待与用户确认')) + '</div></div>' +
-            (plan.review_target ? '<div class="event-main"><div class="event-name">投稿目标与对照方向</div><div class="small">' +
-              esc([plan.review_target.venue, plan.review_target.edition, plan.review_target.direction].join(' · ')) + '</div></div>' : '') +
+            esc(problem.research_question || plan.research_goal || (run.status === 'cancelled' ? '研究已取消' : '待与用户确认')) + '</div></div>' +
+            contractParts.join('') +
+            (reviewTarget ? '<div class="event-main"><div class="event-name">投稿目标与对照方向</div><div class="small">' +
+              esc([reviewTarget.venue, reviewTarget.edition, reviewTarget.direction].join(' · ')) + '</div></div>' : '') +
             (plan.checkpoints && plan.checkpoints.length ? '<div class="event-main"><div class="event-name">人工确认节点</div><div class="small">' +
               esc(plan.checkpoints.join(' · ')) + '</div></div>' : '') +
             '<div class="event-name">当前任务</div>' +

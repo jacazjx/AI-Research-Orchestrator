@@ -106,7 +106,15 @@ test('the workflow panel keeps plans, live work and lessons separate', () => {
         {idea_id: 'B', session_id: 'the-chat-id', agent: 'codex', model: 'test-model', modelLabel: 'Test Model', selected: true, available: true},
         {idea_id: 'C', session_id: 'the-other-id', agent: 'claude', model: 'other-model', available: false}
       ], ablation_coding: [] },
-      plan: { title: '回到实验', research_goal: '检验方法', review_target: { venue: '会议 A', edition: '2027', direction: '表格分类' }, steps: { t1: '复验', t2: '消融' } },
+      problem: {
+        title: '回到实验', research_question: '检验方法',
+        constraints: ['禁止改动评测脚本', '单卡预算上限'],
+        non_goals: ['不引入外部数据'],
+        deliverables: ['论文 PDF', '复现代码'],
+        review_target: { venue: '会议 A', edition: '2027', direction: '表格分类' },
+        protocol: { status: 'locked', baseline: 'UP-OCP', immutable_paths: ['src/eval/metrics.py'], metrics: ['coverage >= 0.95'], acceptance: '延迟降 30%' }
+      },
+      plan: { title: '回到实验', research_goal: '检验方法', steps: { t1: '复验', t2: '消融' } },
       tasks: [
         { id: 't1', role: 'fullset_coding', idea_id: 'B', state: 'ready' },
         { id: 't2', role: 'ablation_coding', idea_id: 'A', state: 'waiting', owner: 'session2', question: '换数据吗？' }
@@ -120,6 +128,9 @@ test('the workflow panel keeps plans, live work and lessons separate', () => {
   })
   const [plan, state, lessons] = view.split(/当前状态|经验与教训/)
   assert.match(plan, /当前计划/)
+  assert.match(plan, /硬约束（不可突破）[\s\S]*禁止改动评测脚本/)
+  assert.match(plan, /明确不做[\s\S]*不引入外部数据/)
+  assert.match(plan, /协议已锁定[\s\S]*src\/eval\/metrics\.py/)
   assert.match(plan, /会议 A · 2027 · 表格分类/)
   assert.match(plan, /研究目标[\s\S]*检验方法[\s\S]*当前任务[\s\S]*复验/)
   assert.doesNotMatch(plan, /等你回复|session2|指标失真/)

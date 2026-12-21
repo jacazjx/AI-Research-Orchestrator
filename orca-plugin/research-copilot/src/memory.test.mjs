@@ -6,7 +6,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { apply, contacts, current, readPlan, readLessons, initialize, routesFor, WORKFLOW_ROLES as roles } from './memory.mjs'
+import { apply, contacts, current, readPlan, readProblem, readLessons, initialize, routesFor, extractProblemPatch, WORKFLOW_ROLES as roles } from './memory.mjs'
 
 const workflow = fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8')
 
@@ -485,6 +485,108 @@ test('the shared research goal survives parallel task changes and only changes u
   assert.deepEqual(Object.values(readPlan(root).steps), ['记录耗时', 'evaluate'])
 })
 
+test('problem.json enforces read-only contract lock, progressive protocol freeze, import stripping, and critic gate', t => {
+  const { root, step } = create(t)
+  // Simulate importing a legacy bandits-style problem.json from project root.
+  const projectRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'rc-problem-import-'))
+  t.after(() => fs.rmSync(projectRoot, { recursive: true, force: true }))
+  const runDir = path.join(projectRoot, '.research', 'runs', 'agent-test')
+  fs.mkdirSync(runDir, { recursive: true })
+  fs.writeFileSync(path.join(runDir, 'WORKFLOW.md'), workflow)
+  initialize(runDir, routesFor(workflow, roles))
+  fs.writeFileSync(path.join(projectRoot, 'problem.json'), JSON.stringify({
+    title: 'Bandits OCP',
+    research_question: 'Keep 0.95 coverage while reducing width',
+    baseline: { method: 'UP-OCP' },
+    benchmarks: { subset: ['a'], full: 'all' },
+    metrics: ['coverage >= 0.95', 'avg_width (lower is better)'],
+    constraints: ['Do not modify streams.py', 'No test-set tuning'],
+    deliverables: ['Reproducible code', 'Paper PDF'],
+    acceptance: { coverage_target: 0.95 },
+    role_agents: { subset_coding: 'claude' },
+    budgets: { max_limitation_rounds: 16 },
+    demo_adapter: 'demo',
+    gates: ['before_finalize']
+  }))
+  const stripped = extractProblemPatch(JSON.parse(fs.readFileSync(path.join(projectRoot, 'problem.json'), 'utf8')))
+  assert.equal(stripped.role_agents, undefined)
+  assert.equal(stripped.budgets, undefined)
+  assert.equal(stripped.demo_adapter, undefined)
+  assert.equal(stripped.gates, undefined)
+  assert.deepEqual(stripped.constraints, ['Do not modify streams.py', 'No test-set tuning'])
+
+  const runStep = (action, fields = {}) => {
+    const s = current(runDir), task = s.tasks[0]
+    return apply(runDir, { action, rev: s.rev, task: task?.id, actor: fields.actor || task?.owner || 's1', role: task?.role, ...fields })
+  }
+  runStep('claim', { actor: 's-proposer' })
+  runStep('brief', {
+    actor: 's-proposer',
+    from_problem_file: 'problem.json',
+    non_goals: ['No extra external pretraining'],
+    protocol: { status: 'draft', immutable_paths: ['src/eval/streams.py'] },
+    request: 'Propose mechanism'
+  })
+  const prob = readProblem(runDir)
+  assert.equal(prob.title, 'Bandits OCP')
+  assert.equal(prob.protocol.status, 'draft')
+  assert.deepEqual(prob.protocol.immutable_paths, ['src/eval/streams.py'])
+  assert.deepEqual(prob.non_goals, ['No extra external pretraining'])
+  assert.equal(readPlan(runDir).review_target, undefined)
+
+  // Modifying problem.json without user_confirmed fails; freezing protocol with user_confirmed succeeds.
+  assert.throws(() => runStep('problem', {
+    actor: 's-proposer', protocol: { status: 'locked' }
+  }), /用户确认/)
+  runStep('problem', {
+    actor: 's-proposer', user_confirmed: true, protocol: { status: 'locked' }
+  })
+  assert.equal(readProblem(runDir).protocol.status, 'locked')
+
+  // Critic advancing to next stage is blocked until result.json carries contract_check.compliant === true.
+  const t0Res = path.join(runDir, 'artifacts', 't0', 'result.json')
+  fs.writeFileSync(t0Res, JSON.stringify({ task_id: 't0', role: 'idea_proposer', idea_id: 'seed', data: {} }))
+  runStep('handoff', { actor: 's-proposer', evidence: 'artifacts/t0/result.json', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: 'audit' }] })
+  const ncTask = runStep('claim', { actor: 's-critic' }).tasks[0]
+  const ncRes = path.join(runDir, 'artifacts', ncTask.id, 'result.json')
+  fs.writeFileSync(ncRes, JSON.stringify({ task_id: ncTask.id, role: 'novelty_critic', idea_id: 'A.1', data: { verdict: 'approve' } }))
+  assert.throws(() => runStep('handoff', {
+    actor: 's-critic', evidence: 'artifacts/' + ncTask.id + '/result.json',
+    next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'run' }]
+  }), /contract_check/)
+
+  // Rejecting back inside the same stage with compliant: false IS allowed!
+  fs.writeFileSync(ncRes, JSON.stringify({
+    task_id: ncTask.id, role: 'novelty_critic', idea_id: 'A.1',
+    data: { verdict: 'reject_revise', contract_check: { compliant: false, checked: 'Violates non_goals' } }
+  }))
+  runStep('handoff', {
+    actor: 's-critic', evidence: 'artifacts/' + ncTask.id + '/result.json',
+    next: [{ role: 'idea_proposer', idea_id: 'A.1', request: 'fix violation' }]
+  })
+
+  // After fixing, advancing with compliant: true succeeds!
+  const p2 = runStep('claim', { actor: 's-proposer' }).tasks[0]
+  fs.writeFileSync(path.join(runDir, 'artifacts', p2.id, 'result.json'), JSON.stringify({ task_id: p2.id, role: 'idea_proposer', idea_id: 'A.1', data: {} }))
+  runStep('handoff', { actor: 's-proposer', evidence: 'artifacts/' + p2.id + '/result.json', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: 're-audit' }] })
+  const nc2 = runStep('claim', { actor: 's-critic' }).tasks[0]
+  fs.writeFileSync(path.join(runDir, 'artifacts', nc2.id, 'result.json'), JSON.stringify({
+    task_id: nc2.id, role: 'novelty_critic', idea_id: 'A.1',
+    data: { verdict: 'approve', contract_check: { compliant: true, checked: 'All constraints & non_goals satisfied' } }
+  }))
+  const advanced = runStep('handoff', {
+    actor: 's-critic', evidence: 'artifacts/' + nc2.id + '/result.json',
+    next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'run' }]
+  })
+  assert.equal(advanced.tasks[0].role, 'experiment_coder')
+
+  // Legacy 0.3.x study without memory/problem.json falls back cleanly without mutating disk.
+  fs.unlinkSync(path.join(root, 'memory', 'problem.json'))
+  const fallback = readProblem(root)
+  assert.equal(fallback.protocol.status, 'draft')
+  assert.ok(!fs.existsSync(path.join(root, 'memory', 'problem.json')))
+})
+
 test('reading a 0.3.0 plan exposes its goal without rewriting the study', t => {
   const {root} = create(t)
   const file = path.join(root, 'memory', 'plan.json')
@@ -517,7 +619,7 @@ test('a plan replaces obsolete instructions, status forgets resolved questions, 
   const handoff = pass('novelty_critic')
   const plan = readPlan(root)
   assert.deepEqual(plan.steps, { [handoff.next[0].id]: 'evaluate' })
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['lessons.jsonl','plan.json','state.json'])
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['lessons.jsonl','plan.json','problem.json','state.json'])
   assert.ok(fs.readFileSync(path.join(dir, 'lessons.jsonl'), 'utf8').startsWith(earlier))
   assert.deepEqual(readLessons(root).map(({kind, observation, takeaway}) => ({kind, observation, takeaway})), [first, second])
   const state = current(root)

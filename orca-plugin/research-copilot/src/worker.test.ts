@@ -1172,12 +1172,22 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     for (const skill of catalog) assert.ok(fs.existsSync(path.join(dir, skill.path)))
     cli('session1', ['claim', 't0', 'idea_proposer', '1'])
     assert.ok(fs.existsSync(path.join(dir, 'artifacts', 't0')))
-    cli('session1', ['apply', '-'], { action: 'brief', task: 't0', rev: 2, title: '新方向', research_goal: '检验推理耗时', request: '先比较相关工作' })
+    cli('session1', ['apply', '-'], {
+      action: 'brief', task: 't0', rev: 2, title: '新方向', research_goal: '检验推理耗时',
+      constraints: ['严禁改动评测划分'], non_goals: ['不做模型蒸馏'],
+      protocol: { status: 'draft', immutable_paths: ['src/eval/metrics.py'] },
+      request: '先比较相关工作'
+    })
+    assert.deepEqual(JSON.parse(cli('session1', ['problem'])).constraints, ['严禁改动评测划分'])
     fs.writeFileSync(path.join(dir, 'artifacts', 't0', 'result.json'), JSON.stringify({ task_id: 't0', role: 'idea_proposer', idea_id: 'seed', data: {} }))
     cli('session1', ['apply', '-'], { action: 'handoff', task: 't0', rev: 3,
       evidence: 'artifacts/t0/result.json', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: '核对差异' }] })
     const secondPrompt = cli('session1', ['prompt', 't4-1'])
     assert.match(secondPrompt, /研究目标：检验推理耗时/)
+    assert.match(secondPrompt, /严禁改动评测划分/)
+    assert.match(secondPrompt, /不做模型蒸馏/)
+    assert.match(secondPrompt, /src\/eval\/metrics\.py/)
+    assert.match(secondPrompt, /contract_check/)
     assert.match(secondPrompt, /当前任务：核对差异/)
     assert.match(secondPrompt, /fixture-review/)
     assert.doesNotMatch(secondPrompt, /grill-me|# 研究需求访谈/)

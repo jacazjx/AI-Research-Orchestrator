@@ -49,7 +49,11 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
     "difference": "实质差异与新增贡献",
     "distinguishing_test": "能区分两者的最小对照",
     "verdict": "approve",
-    "rejection_criteria": []
+    "rejection_criteria": [],
+    "contract_check": {
+      "compliant": true,
+      "checked": "已对照 problem.json 核对研究问题、硬约束与 non_goals，未偏题越界"
+    }
   }
 }
 ```

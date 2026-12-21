@@ -44,7 +44,11 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
     "issue_table": "edit-issues.csv",
     "major_count": 0,
     "rebuttal_verified": true,
-    "verdict": "approve_review"
+    "verdict": "approve_review",
+    "contract_check": {
+      "compliant": true,
+      "checked": "已核对稿件主张与 problem.json 研究问题、硬约束及交付范围一致"
+    }
   }
 }
 ```

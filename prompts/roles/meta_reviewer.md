@@ -91,7 +91,11 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
       "confidence_level": "medium",
       "response_assessment": "对照审稿意见、作者回应和实际修改，解释最终评分变化"
     },
-    "confidence": "说明置信度来源、样本覆盖和证据局限"
+    "confidence": "说明置信度来源、样本覆盖和证据局限",
+    "contract_check": {
+      "compliant": true,
+      "checked": "已核对稿件结论、回应与 problem.json 验收标准及硬约束一致"
+    }
   }
 }
 ```

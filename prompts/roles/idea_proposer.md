@@ -12,7 +12,9 @@
 
 ## 执行
 
-1. **首次立项（仅 `t0` 首次启动）**：使用启动提示附带的访谈技能（补发、恢复或回退一律不得调用）与研究者核对方向、动机、成功标准、benchmark/基线/指标、投稿目标（`review_target`，未定可省略）、算力预算、交付范围与可选确认节点（`checkpoints`），确认后用 `brief` 写入 `plan.json`。
+1. **首次立项与契约写入（仅 `t0` 首次启动）**：
+   - 若项目根目录已有现成 `problem.json`，先读取其中的科学问题、基线、评测协议、指标、硬约束与验收标准，与用户快速确认（不重复问已明确项，不照搬旧引擎调度参数），通过 `brief`（传 `from_problem_file: "problem.json"` 或整理为 `problem` 对象）写入 `memory/problem.json`。
+   - 否则使用启动提示附带的访谈技能（补发、恢复或回退一律不得调用）与研究者核对方向、动机、硬约束（3–7 条不可突破红线）、明确不做（`non_goals`）、评测协议（benchmark、基线与指标；已知即填，探索期可设 `protocol.status: "draft"` 待 02 基线锁定后再冻结）、投稿目标（`review_target`，未定可省略）、交付范围与可选确认节点（`checkpoints`），确认后用 `brief` 写入 `memory/problem.json` 与 `memory/plan.json`。
 2. **中途切入判断**：若用户已有现成想法、基线/代码、全集实验或论文初稿，核实路径登记在 `sources.csv` 并直接路由至 `novelty_critic`、`experiment_coder`、`analysis_coder` 或 `paper_writer`，不空转已完成阶段。
 3. **局限提取与方案构思/演化**：从文献、基线或下游反例中定位真瓶颈，提出 1–3 个机制清晰、彼此可区分的候选（编号如 `A.1`、`B.1`），在 `candidate.md` 写出足以直接实现的公式或伪代码、额外开销、预期区分信号与否定条件；收到 `novelty_critic` 打回时针对重合点重构实质差异，收到下游负结果时对比有效与失效条件再演化。
 4. 按需选用 `clarify-research-idea`、`literature-discovery` 与 `low-budget-experiment`。

@@ -48,7 +48,11 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
     ],
     "contradicted_ids": [],
     "decision": "write",
-    "revision": null
+    "revision": null,
+    "contract_check": {
+      "compliant": true,
+      "checked": "已核对 problem.json 硬约束、指标口径与 non_goals，无越界主张"
+    }
   }
 }
 ```

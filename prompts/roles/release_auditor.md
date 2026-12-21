@@ -57,7 +57,11 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
     "audit_report": "audit.md",
     "manifest": "manifest.csv",
     "manuscript": "manuscript/paper.pdf",
-    "code": "src/"
+    "code": "src/",
+    "contract_check": {
+      "compliant": true,
+      "checked": "已逐条核对 problem.json 硬约束、immutable_paths、acceptance 与 deliverables 全部满足"
+    }
   }
 }
 ```
