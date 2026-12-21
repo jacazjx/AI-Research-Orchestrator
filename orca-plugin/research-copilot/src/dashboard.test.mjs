@@ -32,6 +32,12 @@ test('the skill manager shows the actual resources of each skill package', () =>
   assert.match(view, /scripts\/&lt;tool&gt;\.py/)
 })
 
+test('the dashboard identifies the intake-only skill even with a custom title', () => {
+  const dash = mount()
+  dash.state.skillItems = [{ id: 'grill-me', title: 'Interview', enabled: true }, { id: 'paper-review', enabled: true }]
+  assert.equal(dash.renderSkillManager().split('仅首个 Agent').length, 2)
+})
+
 test('attention queue sorts actionable runs first and escapes artifacts', () => {
   const dash = mount()
   const stats = { researchCount: 1, running: 0, waiting: 1, inReview: 0, research: [{

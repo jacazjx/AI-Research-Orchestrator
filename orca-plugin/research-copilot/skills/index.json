@@ -247,8 +247,8 @@
     {
       "id": "grill-me",
       "title": "研究需求访谈",
-      "description": "在立项时分轮确认研究方向、动机、目标、评测基准、投稿目标、资源与边界，形成可由研究者确认的目标摘要。",
-      "version": "1.1.0",
+      "description": "仅首个 Agent 在首次立项时使用，分轮确认研究方向、动机、目标、评测基准、投稿目标、资源与边界。",
+      "version": "1.2.0",
       "path": "grill-me/SKILL.md",
       "source": "Research interview adapted from Matt Pocock, mattpocock/skills, main (2026-12-20). https://github.com/mattpocock/skills/blob/main/docs/productivity/grill-me.md and https://github.com/mattpocock/skills/blob/main/skills/productivity/grilling/SKILL.md",
       "license": "MIT",

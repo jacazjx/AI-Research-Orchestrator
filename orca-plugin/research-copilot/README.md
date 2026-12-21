@@ -41,7 +41,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 
 当前计划将研究目标和眼前的任务分开显示。首次用 `brief` 记录研究目标、约束和成功标准。每次交接都带上目标和本任务的要求。只有用户明确同意改题后，才用 `plan` 或 `answer` 提交新的 `research_goal` 和 `user_confirmed: true`。完成时保留目标，取消整项研究时清空目标。
 
-启用 `grill-me` 时，首个 Agent 的启动提示会明确要求读取 `skills/grill-me/SKILL.md`。它先查看已有材料，再分轮确认研究方向、动机、benchmark、基线、成功标准、目标期刊或会议、资源与研究边界。研究者确认后，入口角色把有效摘要写入 `research_goal`。后续角色接手时不重复访谈。
+启用 `grill-me` 时，插件只将访谈正文和使用指南发给首次启动的 `t0` Agent，不写入研究的共享技能目录。补发、恢复任务或回退到提取局限角色时都不会重新分发。首个 Agent 先查看已有材料，再分轮确认研究方向、动机、benchmark、基线、成功标准、目标期刊或会议、资源与研究边界。研究者确认后，入口角色把有效摘要写入 `research_goal`。后续角色接手时不重复访谈。
 
 所有角色可在研究目录运行 `node state.mjs skills` 查看已启用的技能和文件位置。Codex、Claude 和 Antigravity（agy）都可以直接按 UTF-8 读取研究目录下的 `skills/<id>/SKILL.md`。技能随研究保存，后续修改技能库只影响新研究。
 
@@ -91,7 +91,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 启用、停用、移除，并从已移除列表恢复。此处写入本机技能库，不修改安装包里的内置文件。
 移除可逆；恢复时沿用原启用状态。新增 ID 已存在时不会覆盖原技能。
 
-插件在 `skills/index.json` 登记 20 项内置技能。所有角色共享同一份清单，按任务选择技能。关闭 `grill-me` 后，新研究仍可通过入口角色的基本问题确认目标。
+插件在 `skills/index.json` 登记 20 项内置技能。其中 `grill-me` 仅首个 Agent 可用，其余 19 项启用后由各角色共享。关闭 `grill-me` 后，新研究仍可通过入口角色的基本问题确认目标。
 
 | 任务 | 可选技能 | 预期产出 |
 | --- | --- | --- |
@@ -111,7 +111,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 | 数据图表和图注 | `paper-figures-tables` | 可编辑来源、数值口径、成稿尺寸和版面检查 |
 | 判断规则的适用条件 | `paper-policy` | 来源、版本、稿件阶段、现有证据和人工待确认项 |
 
-技能管理中可展开「配套文件」查看每个内置技能的文件清单。新研究保留所选技能的入口、参考资料、规则、示例与脚本。编辑内置技能覆盖入口正文，仍保留其登记的附件。停用后整包不进入新研究。选用技能时先读该目录的 `ORCA.md`（如有），再读 `SKILL.md` 和本次所需的原始资料。
+技能管理中可展开「配套文件」查看每个内置技能的文件清单。新研究保留所选共享技能的入口、参考资料、规则、示例与脚本。编辑内置技能覆盖入口正文，仍保留其登记的附件。停用后整包不进入新研究。选用技能时先读该目录的 `ORCA.md`（如有），再读 `SKILL.md` 和本次所需的原始资料。
 
 - `paper-writing`、`paper-review` 和 `paper-policy` 保留 DELONG-L 的原目录及 MIT 声明。规则脚本的依赖见 requirements-policy.txt。同级技能若被停用，依赖它的检查应如实标注缺口。
 - `latex-citation-curator` 含字段核验、评分、中文检索说明与原工具。没有运行校验器时不能报告自动验证通过。该技能、`clarify-research-idea` 和 `research-novelty-positioning` 来自用户本地目录，未见单独的再分发许可。对外发布前需先确认许可。

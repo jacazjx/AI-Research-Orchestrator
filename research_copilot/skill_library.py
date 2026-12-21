@@ -90,7 +90,8 @@ def active_pool() -> list[tuple[dict[str, Any], bytes]]:
     """Resolve once at run creation. No live run reads the mutable catalog."""
     entries = []
     for row in _catalog(_read_overrides(library_path())):
-        if row["enabled"] and not row["deleted"]:
+        # Only the initial Orca launch can receive the private intake prompt.
+        if row["id"] != "grill-me" and row["enabled"] and not row["deleted"]:
             body = row["body"].encode("utf-8")
             entry = {key: row[key] for key in _FIELDS if key != "body"}
             entry.update(path=f"{entry['id']}/SKILL.md", sha256=_digest(body))

@@ -35,6 +35,11 @@ class SkillLibraryTests(unittest.TestCase):
         return {"id": "custom", "title": "Custom", "description": "Use for review", "version": "1",
                 "source": "Self", "license": "MIT", "body": "# Method", "editing": False, **changes}
 
+    def test_intake_is_configurable_but_never_shared_with_python_workers(self):
+        self.call("save", **self.custom(id="grill-me"))
+        self.assertIn("grill-me", [row["id"] for row in manage_library("list")])
+        self.assertNotIn("grill-me", [row["id"] for row, _ in active_pool()])
+
     def test_crud_and_enable_for_next_run_only(self):
         store = RunStore(self.root / ".research")
         problem = load_problem(make_problem(self.root))

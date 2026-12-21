@@ -220,7 +220,6 @@ export function taskPrompt(root, task) {
   const profile = fs.readFileSync(path.join(root, file), 'utf8').trim()
   const plan = readPlan(root)
   const skills = availableSkills(root)
-  const interview = task.id === 't0' && !plan.research_goal && skills.find(s => s.id === 'grill-me')
   return [
     '你在同一个 Orca 工作区参与研究，只负责当前任务 ' + task.id + '，角色为 ' + task.role + '。',
     '共享研究目录为 ' + root,
@@ -234,10 +233,9 @@ export function taskPrompt(root, task) {
     '请阅读 prompts/common.md 和本次角色文件 ' + file + '。只执行已分配的职责。',
     '先读 STATE.md、WORKFLOW.md、roles.json。进入研究目录，用 node state.mjs plan 读当前计划，node state.mjs show 读当前状态。按需用 node state.mjs lessons 查阅经验教训。',
     '按 STATE.md 认领任务，未成功认领不得开始。按任务编号查看计划和输入证据。',
-    interview ? '首次立项请先读取并使用 grill-me 技能（' + interview.path + '）。先查已有资料，再分轮询问研究方向、动机和目标，确认 benchmark、基线、指标、目标期刊或会议、资源约束和研究边界。等研究者确认后再用 brief 写入 research_goal 和已明确的 review_target。' : '',
     '技能从共享研究目录的 skills/<id>/ 读取。若有 ORCA.md 先读跨平台说明，再读完整 SKILL.md 和所需参考资料。文件内相对路径从引用文件所在目录解析。未授权时不要安装依赖、执行脚本或保存凭据。',
     '可选技能目录：' + path.join(root, 'skills', 'index.json'),
-    skills.length ? (interview ? '其他技能按需选择。' : '可按需选择技能，也可以不用。') + '已启用：' + skills.map(s => s.id).join('、') : '本次研究未启用技能。',
+    skills.length ? '可按需选择的共享技能：' + skills.map(s => s.id).join('、') : '本次研究未启用共享技能。',
     '计划只写仍有效的目标和待办，变更时完整替换。状态只反映当前事实。不要往这两处写历史、旧方案、过程或问答。可复用的观察与建议单独用 learn 追加到 lessons.jsonl。',
     '完成后根据协作图和证据选择下一步，提交交接，再通过 Orca agent launch 或 agent send 通知本次返回的各个接手角色。不得启动 Python 调度器。',
     profile

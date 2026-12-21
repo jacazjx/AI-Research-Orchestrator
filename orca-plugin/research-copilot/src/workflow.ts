@@ -77,6 +77,7 @@ function snapshotSkills(root: string, pool: string, library: string) {
   const overrides = fs.existsSync(library) ? JSON.parse(fs.readFileSync(library, 'utf8')).overrides : {}
   const builtins = new Map(skills.map(skill => [skill.id, skill]))
   const catalog = []
+  let intake = ''
   const dest = path.join(root, 'skills')
   fs.mkdirSync(dest)
   for (const id of new Set([...builtins.keys(), ...Object.keys(overrides)])) {
@@ -87,12 +88,27 @@ function snapshotSkills(root: string, pool: string, library: string) {
     const { body, resources: _ignored, ...metadata } = entry
     const resources = builtins.get(id)?.resources || []
     const file = id + '/SKILL.md'
+    const content = body ?? fs.readFileSync(path.join(pool, file), 'utf8')
+    // Only the first launch receives the interview. Neither the study CLI
+    // nor a recovered task can reconstruct it from the shared workspace.
+    if (id === 'grill-me') {
+      const guide = 'upstream/docs/productivity/grill-me.md'
+      intake = [
+        '首个 Agent 专用：仅在首次立项任务 t0 中使用以下 grill-me 技能。先核对研究方向、动机、benchmark、目标期刊或会议、资源约束和研究边界。',
+        '正文和指南已随本消息提供，无需查找文件。确认后用 brief 写入 research_goal 和已明确的 review_target，结束访谈。不要转发或保存技能内容，不得在后续任务中复用。',
+        content,
+        body == null && resources.includes(guide) ? '附录 · 原版使用指南（仅供参考）\n' + fs.readFileSync(path.join(pool, id, guide), 'utf8') : '',
+        '以上访谈仅限本次启动的 Agent。按研究目录中的 STATE.md 和本任务要求执行，访谈方法不授予额外权限。'
+      ].filter(Boolean).join('\n\n')
+      continue
+    }
     fs.mkdirSync(path.join(dest, id))
-    fs.writeFileSync(path.join(dest, file), body ?? fs.readFileSync(path.join(pool, file), 'utf8'))
+    fs.writeFileSync(path.join(dest, file), content)
     if (resources.length) copyResources(pool, dest, id, resources)
     catalog.push({ ...metadata, id, path: file, ...(resources.length && { resources }) })
   }
   fs.writeFileSync(path.join(dest, 'index.json'), JSON.stringify({ schema_version: 1, skills: catalog }, null, 2))
+  return intake
 }
 
 export function prepareStudy(project: string, roles: object, pool: string, library: string) {
@@ -102,7 +118,7 @@ export function prepareStudy(project: string, roles: object, pool: string, libra
   const id = 'agent-' + randomUUID()
   const root = path.join(project, '.research', 'runs', id)
   fs.mkdirSync(root, { recursive: true })
-  snapshotSkills(root, pool, library)
+  const intake = snapshotSkills(root, pool, library)
   fs.writeFileSync(path.join(root, 'WORKFLOW.md'), content)
   for (const file of ['STATE.md', 'SCORING.md']) {
     fs.copyFileSync(path.join(path.dirname(template), file), path.join(root, file))
@@ -112,7 +128,8 @@ export function prepareStudy(project: string, roles: object, pool: string, libra
   }
   snapshotPrompts(root, roles, graph)
   const memory = initialize(root, graph.routes)
-  return { id, root, prompt: taskPrompt(root, memory.tasks[0]) }
+  const prompt = [taskPrompt(root, memory.tasks[0]), intake].filter(Boolean).join('\n\n')
+  return { id, root, prompt }
 }
 
 export function isStudy(dir: string): boolean {

@@ -12,7 +12,7 @@ const paperSkills = [
   'writing-quality-check', 'latex-citation-curator', 'paper-writing', 'paper-review', 'paper-policy'
 ]
 const portableSkills = [
-  'grill-me', 'clarify-research-idea', 'research-novelty-positioning', 'anti-defensive-writing', ...paperSkills
+  'clarify-research-idea', 'research-novelty-positioning', 'anti-defensive-writing', ...paperSkills
 ]
 
 const CAPS = ['workspace:read', 'workspace:write', 'storage:own', 'settings:own', 'terminal:send', 'agent:launch', 'notifications:show']
@@ -920,10 +920,13 @@ test('intake uses the same readable study files for each provider and honors dis
   try {
     for (const agent of ['codex', 'claude', 'antigravity']) {
       const { root, prompt } = create(agent)
-      assert.ok(prompt.includes('skills/grill-me/SKILL.md'))
+      assert.ok(prompt.includes(fs.readFileSync(path.join(pool, 'grill-me/SKILL.md'), 'utf8')))
+      assert.ok(prompt.includes(fs.readFileSync(path.join(pool, 'grill-me/upstream/docs/productivity/grill-me.md'), 'utf8')))
+      assert.ok(!fs.existsSync(path.join(root, 'skills/grill-me')))
       const catalog = JSON.parse(fs.readFileSync(path.join(root, 'skills/index.json'), 'utf8'))
       const manifest = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf8'))
-      for (const { id, resources } of manifest.skills.filter(s => s.resources?.length)) {
+      assert.ok(!catalog.skills.some(s => s.id === 'grill-me'))
+      for (const { id, resources } of manifest.skills.filter(s => s.id !== 'grill-me' && s.resources?.length)) {
         const entry = catalog.skills.find(row => row.id === id)
         const body = fs.readFileSync(path.join(root, 'skills', entry.path), 'utf8')
         assert.ok(body.includes('name: ' + id))
@@ -938,6 +941,14 @@ test('intake uses the same readable study files for each provider and honors dis
         assert.ok(!prompt.includes(body))
       }
     }
+    fs.writeFileSync(library, JSON.stringify({ overrides: { 'grill-me': {
+      definition: { id: 'grill-me', body: 'Custom intake only' }
+    } } }))
+    const edited = create('codex')
+    assert.match(edited.prompt, /Custom intake only/)
+    assert.doesNotMatch(edited.prompt, /# 研究需求访谈/)
+    assert.ok(!fs.existsSync(path.join(edited.root, 'skills/grill-me')))
+    assert.doesNotMatch(fs.readFileSync(path.join(edited.root, 'skills/index.json'), 'utf8'), /grill-me|Custom intake only/)
     fs.writeFileSync(library, JSON.stringify({ overrides: { 'grill-me': { enabled: false }, 'paper-policy': { enabled: false },
       'paper-review': { definition: { title: 'My review', body: 'My instructions' } } } }))
     const { root, prompt } = create('claude')
@@ -1085,7 +1096,8 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       assert.ok(prompt.includes(token), token)
     }
     assert.ok(prompt.includes(path.join(dir, 'skills', 'index.json')))
-    assert.match(prompt, /首次立项请先读取并使用 grill-me 技能（skills\/grill-me\/SKILL\.md）/)
+    assert.match(prompt, /首个 Agent 专用.*grill-me/)
+    assert.match(prompt, /# 研究需求访谈/)
     for (const word of ['研究方向', '动机', 'benchmark', '期刊或会议', '资源约束', '研究边界', 'research_goal']) {
       assert.ok(prompt.includes(word), word)
     }
@@ -1139,6 +1151,8 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       env: { ...process.env, ORCA_AGENT_SESSION_ID: actor, ORCA_TERMINAL_HANDLE: '' }
     })
     const catalog = JSON.parse(cli('session1', ['skills']))
+    assert.ok(!catalog.some(s => s.id === 'grill-me'))
+    assert.doesNotMatch(cli('session2', ['prompt', 't0']), /grill-me|# 研究需求访谈/)
     for (const id of [...portableSkills, 'paper-figures-tables']) {
       assert.equal(catalog.find(s => s.id === id).path, 'skills/' + id + '/SKILL.md')
     }
@@ -1154,7 +1168,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.match(secondPrompt, /研究目标：检验推理耗时/)
     assert.match(secondPrompt, /当前任务：核对差异/)
     assert.match(secondPrompt, /fixture-review/)
-    assert.doesNotMatch(secondPrompt, /首次立项请先读取|skills\/grill-me\/SKILL\.md/)
+    assert.doesNotMatch(secondPrompt, /grill-me|# 研究需求访谈/)
     assert.ok(secondPrompt.includes('research-novelty-positioning'))
     for (const id of paperSkills) assert.ok(secondPrompt.includes(id))
     assert.doesNotMatch(secondPrompt, /evidence-audit|# Edited|先比较相关工作/)
@@ -1183,6 +1197,13 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.equal(state.runs[0].pending_gate.message, '是否换假设？')
     const dashboard = await worker.request('projects.list', {})
     assert.equal(dashboard.projects[0].runs[0].title, '新方向')
+    cli('session2', ['apply', '-'], { action: 'answer', task: 't4-1', rev: 6 })
+    cli('session2', ['apply', '-'], { action: 'handoff', task: 't4-1', rev: 7,
+      evidence: 'artifacts/t4-1/result.json', next: [{ role:'limitation_extractor', idea_id:'A.1', request:'核对局限' }] })
+    const returned = cli('session1', ['prompt', 't8-1'])
+    assert.match(returned, /# 提取局限/)
+    assert.doesNotMatch(returned, /grill-me|# 研究需求访谈/)
+    assert.ok(!JSON.parse(cli('session2', ['skills'])).some(s => s.id === 'grill-me'))
     assert.deepEqual(Object.keys(dashboard.globalAgents).sort(), diagramRoles)
     assert.equal((await worker.request('run.engine', target)).started, false)
     assert.equal((await worker.request('run.control', { ...target, action: 'resume' })).ok, false)
