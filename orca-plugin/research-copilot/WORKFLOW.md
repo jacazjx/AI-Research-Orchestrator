@@ -1,14 +1,20 @@
-# ResearchCopilot 研究工作流（6 阶段双 Agent 博弈）
+# ResearchCopilot 研究工作流（前置立项官 + 6 阶段双 Agent 自主博弈）
 
-本研究分为 **6 个阶段**，每个阶段配置 **2 个异构 Agent（共 12 个角色）**：左方负责建构与执行，右方负责独立质疑、证据核验与阶段放行。每个会话认领自己的任务后，先读 `STATE.md`、`memory/problem.json`、`memory/plan.json`、`memory/state.json`，按需查阅 `memory/lessons.jsonl`，依托项目根目录的公共工作区推进工作，对照研究契约与可核查证据进行阶段内博弈并决定推进、本阶段重做还是退回上游。
+本研究由 **1 个前置立项官** 与 **6 阶段 × 每阶段 2 个异构 Agent（共 13 个角色）** 组成：
+
+- **00 立项（`research_intake`）**：唯一面向用户的立项对话入口，负责确认目标、锁定只读研究契约 `memory/problem.json`，并将任务路由进自主流水线。**一旦交出任务，任何下游回环都不会返回立项官**。
+- **01–06 自主博弈流水线（12 角色）**：彻底脱离用户聊天上下文，左方负责建构与执行，右方负责独立质疑、契约合规核验与阶段放行。任务交出后，各角色必须依托项目根目录公共工作区与共享记忆**持续自主迭代、按证据演化与纠偏，直到 `release_auditor` 完成最终 `deliver` 交付**，不得因常规研究抉择或单次失败停下来等待用户指令。
 
 ## 协作图
 
 ```mermaid
 flowchart TB
   human["用户的研究目标"]
+  subgraph intake["立项 · Research Intake"]
+    research_intake["立项官"]
+  end
   subgraph ideas["构思 · Framing & Ideation"]
-    idea_proposer["方案构思者"] -->|提交方案或已有想法，独立查新| novelty_critic["查新与立项裁判"]
+    idea_proposer["方案构思者"] -->|提交方案，独立查新| novelty_critic["查新与立项裁判"]
     novelty_critic -->|重合或假设不清，打回重构| idea_proposer
   end
   subgraph evaluation["实验 · Baseline & Experiments"]
@@ -31,10 +37,12 @@ flowchart TB
     release_packager["交付整理员"] --> release_auditor["一致性审计官"]
     release_auditor -->|打包或说明缺漏，打回补齐| release_packager
   end
-  human --> idea_proposer
-  idea_proposer -->|已有基线或方案，直接进实验| experiment_coder
-  idea_proposer -->|已有全集结果，直接进分析| analysis_coder
-  idea_proposer -->|已有完备实验或初稿，直接写作修订| paper_writer
+  human --> research_intake
+  research_intake -->|从零起步，进入构思| idea_proposer
+  research_intake -->|已有想法，直接查新| novelty_critic
+  research_intake -->|已有基线或方案，直接进实验| experiment_coder
+  research_intake -->|已有全集结果，直接进分析| analysis_coder
+  research_intake -->|已有完备实验或初稿，直接写作修订| paper_writer
   novelty_critic -->|差异成立，进入实验| experiment_coder
   experiment_critic -->|可信负结果，回构思演化| idea_proposer
   experiment_critic -->|全集扎实且领先，进分析| analysis_coder
@@ -53,53 +61,32 @@ flowchart TB
 
 ## 公共项目工作区与任务记录分工
 
-所有 12 个角色共享**项目根目录 `./`** 作为统一工作区，将真实研究资产沉淀到可版本控制的项目目录，而非分散塞进隐藏目录：
+所有 13 个角色共享**项目根目录 `./`** 作为统一工作区，将真实研究资产沉淀到可版本控制的项目目录：
 
 - `./src/`：共享源码（锁定基线、评测脚手架、候选实现 `src/candidates/<idea_id>/` 与消融代码；并行改动公共模块时用 `orca worktree create` 隔离）。
-- `./manuscript/`：共享论文工程（`paper.tex`、`references.bib`、`figures/`、`paper.pdf`），原地迭代，不再每轮整包复制。
+- `./manuscript/`：共享论文工程（`paper.tex`、`references.bib`、`figures/`、`paper.pdf`），原地迭代。
 - `./literature/`：共享文献与查新资料库（核读笔记、最接近工作表、目标场所历年对照样本），跨角色复用。
-- `./logs/`：共享实验原始日志与输出（按 `logs/<run_id>/<task_id>/` 归档，互不覆盖）。
+- `./logs/`：共享实验原始日志与输出（按 `logs/<run_id>/<task_id>/` 归档）。
 - `.research/runs/<run_id>/artifacts/<task_id>/`：仅存放本次任务的轻量交接凭证（`result.json`、评议报告与结构化 CSV 索引），通过项目根相对路径引用公共目录资产。
 
-## 双 Agent 阶段博弈护栏
+## 自主迭代与双 Agent 博弈护栏
 
-1. **阶段跃迁定权**：每个阶段的推进、本阶段打回或退回上游均由该阶段**裁判侧（反方）**依据可核查证据拍板；系统自动拦截同候选跨跳自审。
-2. **证据筹码制**：反方打回必须列出可核查的证伪依据、具体位置与明确验收标准；正方回应必须落到实际代码、原始日志或修改后的正文，不靠口头辩解过关。
-3. **轮次熔断**：系统在活跃任务上记录本阶段内部博弈轮次 `round`（进入新阶段归 1，阶段内裁判打回递增 1，默认上限 3 轮；可通过 `plan.json` 的 `max_stage_rounds` 调整）。达到上限后若仍未收敛，禁止继续在阶段内打转——必须退回上游重构，或先用 `wait` 将分歧交给用户裁决，获批后附 `round_override: true` 才可继续。
+1. **立项与执行彻底解耦（不半路停下问用户）**：只有 `research_intake` 在立项阶段与用户多轮对齐目标与 `memory/problem.json`。一旦任务交入 01–06 自主流水线，所有 12 个角色均以**“持续自主迭代直到 `deliver`”**为默认契约：常规研究决策（怎么改方案、怎么修 bug、负结果后怎么演化、怎么补实验、怎么改论文）一律由角色依据 `problem.json` 和实测证据自主推进并立即派发下一角色，**禁止停下来向用户请示下一步**。仅当遇到物理不可解的外部阻碍（缺凭据/私有数据、触达硬算力上限、用户显式启用的 `checkpoints`，或确实需要用户确认放宽 `problem.json` 红线）时才可使用 `wait`。
+2. **只读契约与裁判合规门禁**：`memory/problem.json` 对 01–06 所有角色只读（仅 `user_confirmed: true` 可改）。存在 `constraints` 或 `protocol.immutable_paths` 时，六个反方裁判放行到下一阶段或 `deliver` 前必须在 `result.json` 中填写 `data.contract_check`（`compliant: true`）。
+3. **轮次熔断自动转向（不靠停机解决僵局）**：同阶段内对同一候选打回超过 `max_stage_rounds`（默认 3 轮）时，禁止继续原地打转：
+   - 02–06 阶段：裁判必须**退回上游阶段重构**（自动将 `round` 归 1 并换方案继续迭代）；
+   - 01 构思阶段：`novelty_critic` 必须要求 `idea_proposer` **切换全新的 `idea_id`（新思路/新局限方向）**，更换 `idea_id` 自动重置 `round = 1`，持续自主探索。
+4. **交接必达**：每次 `handoff` 后发出者必须立即通过 `orca agent send` 或 `orca agent launch` 拉起接手角色并确认命令返回成功（若旧会话不可达立即改为 `launch` 新会话），确保流水线不断链。
 
-## 六个阶段怎样推进
+## 阶段职责概览
 
-### 01 构思：`idea_proposer` ⚔️ `novelty_critic`
-
-入口角色 `idea_proposer`（默认 `Antigravity`）在 `t0` 首次启动时完成立项访谈，与用户确认研究目标、评测基准、投稿目标（如有）、可选人工确认节点（`checkpoints`）和交付范围，用 `brief` 写入 `plan.json`。从零起步时定位局限并提出 1–3 个带公式/伪代码和证伪条件的候选方案；若用户已有想法、实验或稿件，登记已有证据并直接路由至对应阶段。`novelty_critic`（默认 `Codex`）只检不提，深读最接近论文原文挑刺重合与贡献边界：差异成立则放行进入 02 实验；重合或假设模糊则打回重构。
-
-### 02 实验：`experiment_coder` ⚔️ `experiment_critic`
-
-`experiment_coder`（默认 `Claude`）在同一角色内连贯完成“锁定共享基线与划分 → 子集探针验证 → 全集验证 / 审稿补测”，避免子集升全集时冷启动重读代码。`experiment_critic`（默认 `Codex`）独立从 `./logs/` 重算指标、核查数据泄漏与公平性、横向比较本研究已有候选：
-- 实现或测量有误 → 打回 `experiment_coder` 修复；
-- 子集可靠且值得扩大 → 放行 `experiment_coder` 在本阶段升至全集（若启用 `before_fullset` 须先征求用户确认；正常子集升全集不消耗失败熔断）；
-- 可信负结果 → 退回 01 `idea_proposer` 演化新方案；
-- 全集结果扎实且在候选池中领先 → 放行进入 03 分析。
-
-### 03 分析：`analysis_coder` ⚔️ `analysis_critic`
-
-`analysis_coder`（默认 `Claude`）负责多候选收敛对照、设计并执行单变量消融、敏感性分析、反例剖析以及评审要求的补充机制实验。`analysis_critic`（默认 `Codex`）专门寻找竞争解释（参数量、算力、超参、交互效应）并核查控制变量：
-- 对照不严或脚本有误 → 打回 `analysis_coder` 补测；
-- 机制被证伪 → 退回 01 `idea_proposer` 重构；
-- 发现有效改进方向 → 退回 02 `experiment_coder` 全集复验；
-- 机制成立（或补实验完成） → 放行进入 04 `paper_writer`（首次动笔前若启用 `before_writing` 先征求用户确认）。
-
-### 04 写作：`paper_writer` ⚔️ `paper_editor`
-
-`paper_writer`（默认 `Claude`）直接在 `./manuscript/` 撰写可编译 LaTeX 成稿、绘制图表、编译 `paper.pdf`，并在评审退回后负责逐条回应与改稿。`paper_editor`（默认 `Antigravity`）以独立读者身份先盲读摘要引言并复述贡献，专查逻辑跳步、术语符号、图表自明性、去防御性措辞，以及评审意见是否真落进正文：仍有阅读障碍或证据未对齐则打回修改；清晰扎实后放行送审。
-
-### 05 评审：`peer_reviewer` ⚔️ `meta_reviewer`
-
-两者遵循 [SCORING.md](SCORING.md) 的分层评分规范（`venue_full` / `venue_delta` / `general`）。`peer_reviewer`（默认 `Codex`）独立盲审并给出技术与可读性问题清单及模拟分数；`meta_reviewer`（默认 `Antigravity`）作为领域主席，一方面审视同行评审的样本和论据是否公允（有硬伤可退回 `peer_reviewer` 重审），另一方面结合最新稿件和作者回应校准分数并裁决去向：需修稿与逐条回应回 04 `paper_writer`；缺机制对照回 03 `analysis_coder`；缺新基线/数据集回 02 `experiment_coder`（后两者受可选 `before_supplement` 确认节点约束）；无阻断争议则放行进入 06 交付。
-
-### 06 交付：`release_packager` ⚔️ `release_auditor`
-
-`release_packager`（默认 `Claude`）整理最终本地交付包（`manuscript/paper.pdf`、源码入口、`README` 复现说明、投稿合规检查与限制说明、`manifest.csv`）。`release_auditor`（默认 `Codex`）独立执行四项一致性审计——论文数字 vs `./logs/`、方法描述 vs `./src/`、引文与 BibTeX 完整度、复现命令可执行性：打包说明缺漏打回 `release_packager`；稿件/引文/数字错配退回 04 `paper_writer`；代码/结果不可复现退回 02 `experiment_coder`；四项全通过后 `deliver` 正式交付本地成果。未经用户授权不推送、发布或投稿。
+- **00 立项**：`research_intake`（Antigravity）完成访谈或导入项目 `problem.json`，写入 `brief` 并路由入场后即退场。
+- **01 构思**：`idea_proposer`（Antigravity）负责局限定位、种子构思与失败演化（永不与用户闲聊等待）；`novelty_critic`（Codex）独立原文查新与放行。
+- **02 实验**：`experiment_coder`（Claude）锁基线、跑子集探针与全集验证；`experiment_critic`（Codex）独立复算、查公平泄漏、放行升全集或退回演化。
+- **03 分析**：`analysis_coder`（Claude）多候选收敛、设计并执行消融与敏感性分析；`analysis_critic`（Codex）专找替代解释、检验因果归因。
+- **04 写作**：`paper_writer`（Claude）在 `./manuscript/` 直接写 LaTeX、出图编译并负责逐条回应与改稿；`paper_editor`（Antigravity）独立盲读查可读性与修改落地。
+- **05 评审**：`peer_reviewer`（Codex）按 `SCORING.md` 分层对照盲审；`meta_reviewer`（Antigravity）校验评审公允性并裁决修稿、补实验或放行验收。
+- **06 交付**：`release_packager`（Claude）整理本地交付包与复现说明；`release_auditor`（Codex）执行四项一致性独立审计，通过后 `deliver`。未经用户授权不推送、发布或投稿。
 
 ## 编辑约定
 

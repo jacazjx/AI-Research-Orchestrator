@@ -1613,14 +1613,14 @@ async function beginStudy(orca: OrcaWorkerApi, input: any) {
   const agent = String(input.agent || '').trim()
   const model = String(input.model || '').trim()
   const effort = String(input.effort || '').trim()
-  if (!agent || (effort && !model)) return { started: false, message: '请先选择方案构思角色使用的 Agent 和模型' }
-  if (launchingStudies.has(project)) return { started: false, message: '正在打开方案构思对话。' }
+  if (!agent || (effort && !model)) return { started: false, message: '请先选择立项官角色使用的 Agent 和模型' }
+  if (launchingStudies.has(project)) return { started: false, message: '正在打开立项对话。' }
   launchingStudies.add(project)
   try {
     const pool = process.env.RESEARCH_COPILOT_SKILL_POOL || pluginSkillPool()
     const library = process.env.RESEARCH_COPILOT_SKILL_LIBRARY || path.join(os.homedir(), '.researchcopilot', 'skills-library.json')
     const { defaults: roles } = await projectDefaults(orca, project)
-    roles.idea_proposer = { agent, ...(model && { model }), ...(effort && { effort }) }
+    roles.research_intake = { agent, ...(model && { model }), ...(effort && { effort }) }
     const study = prepareStudy(project, roles, pool, library)
     const launched = await launchProblemAgentViaCli(agent, project, study.prompt, model, effort)
     if (!launched.ok && !launched.unsupported) return { started: false, runId: study.id, message: launched.message }
@@ -1635,7 +1635,7 @@ async function beginStudy(orca: OrcaWorkerApi, input: any) {
     }
     orca.panels.post('runs.changed', { runId: study.id, reason: 'research.begin' })
     orca.panels.post('projects.changed', { projectPath: project, reason: 'research.begin' })
-    return { started: true, runId: study.id, message: '已打开方案构思对话。请在对话中说明研究目标。' }
+    return { started: true, runId: study.id, message: '已打开立项对话。请在对话中说明研究目标。' }
   } catch (error) {
     return { started: false, message: errorText(error) }
   } finally {

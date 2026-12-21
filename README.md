@@ -9,12 +9,13 @@
 ## 0.3.1 在 Orca 中开展研究
 
 1. 点击「编辑工作流」查看或修改项目中的 `.research_copilot/WORKFLOW.md`。[默认工作流](orca-plugin/research-copilot/WORKFLOW.md)定义交接路径，[共享记忆规范](orca-plugin/research-copilot/STATE.md)定义如何认领任务、记录证据和处理分支。项目已有自定义工作流时保留原文件。协作图须按默认模板一行写一条箭头。
-2. 选择负责方案构思的 Agent，点击「开始研究」。插件只打开第一个角色。它和你确认目标、预算与交付物，记录到共享记忆后按已有材料路由或提交查新裁判。
-3. 6 个阶段各配置 2 个异构 Agent（共 12 个角色），共享项目根目录下的公共工作区（`./src/`、`./manuscript/`、`./literature/`、`./logs/`），在 `.research/runs/<id>/` 中通过“正方建构 ⚔️ 反方质疑与放行”的博弈闭环推进（内置轮次熔断与跨跳隔离）。
-4. 面板列出各分支的任务、阶段内博弈轮次、认领会话、待答问题、人工确认节点和交付物。待认领任务可以按原编号补发。页面刷新只读取状态，暂停或取消时还需由执行者停止在途计算。
+2. 选择负责立项官（`research_intake`）的 Agent，点击「开始研究」。插件只打开前置立项官；它一次性与你确认研究目标、硬约束与只读契约 `memory/problem.json`，单向投入自主流水线后即退场，不再接收下游回环。
+3. 01–06 共 6 个阶段各配置 2 个异构 Agent（加上前置立项官共 13 个角色），共享项目根目录下的公共工作区（`./src/`、`./manuscript/`、`./literature/`、`./logs/`），在 `.research/runs/<id>/` 中通过“正方建构 ⚔️ 反方质疑与放行”持续自主迭代直到 `release_auditor` 完成最终交付。
+4. 面板列出研究契约与红线、各分支任务、阶段内博弈轮次、认领会话、待答问题和交付物。页面刷新只读取状态，暂停或取消时还需由执行者停止在途计算。
 
 | 阶段 | 正方（建构 / 执行） | 反方（博弈 / 裁决） | 数量 |
 | --- | --- | --- | --- |
+| 00 立项 | [立项官](prompts/roles/research_intake.md)（Antigravity，单向入口不回环） | — | 1 |
 | 01 构思 | [方案构思者](prompts/roles/idea_proposer.md)（Antigravity） | [查新与立项裁判](prompts/roles/novelty_critic.md)（Codex） | 2 |
 | 02 实验 | [实验工程师](prompts/roles/experiment_coder.md)（Claude） | [实验审计官](prompts/roles/experiment_critic.md)（Codex） | 2 |
 | 03 分析 | [分析工程师](prompts/roles/analysis_coder.md)（Claude） | [机制质疑官](prompts/roles/analysis_critic.md)（Codex） | 2 |
@@ -22,7 +23,7 @@
 | 05 评审 | [独立审稿人](prompts/roles/peer_reviewer.md)（Codex） | [元评审主席](prompts/roles/meta_reviewer.md)（Antigravity） | 2 |
 | 06 交付 | [交付整理员](prompts/roles/release_packager.md)（Claude） | [一致性审计官](prompts/roles/release_auditor.md)（Codex） | 2 |
 
-在 Dashboard 的「全局设置」中单击角色，可查看职责、输入、执行、交付、结果格式、可沟通角色、判断与交接、边界、经验教训和可选技能。项目侧栏的「设置」也提供同一份角色说明。选择「开始研究」时，插件确保项目根目录存在 `src/`、`manuscript/`、`literature/`、`logs/` 公共工作区目录，并将[共用规则](prompts/common.md)和 12 份角色文件保存到本次研究的 `prompts/`。接手者读取自己的角色文件和共享记忆，已有研究沿用创建时的版本。
+在 Dashboard 的「全局设置」中单击角色，可查看职责、输入、执行、交付、结果格式、可沟通角色、判断与交接、边界、经验教训和可选技能。项目侧栏的「设置」也提供同一份角色说明。选择「开始研究」时，插件确保项目根目录存在 `src/`、`manuscript/`、`literature/`、`logs/` 公共工作区目录，并将[共用规则](prompts/common.md)和 13 份角色文件保存到本次研究的 `prompts/`。接手者读取自己的角色文件和共享记忆，已有研究沿用创建时的版本。
 
 修改 `prompts/roles/` 中的 Markdown 后，运行 `python scripts/gen_prompts.py` 更新独立安装包。开发目录直接读取 Markdown。
 

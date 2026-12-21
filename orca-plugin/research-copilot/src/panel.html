@@ -630,7 +630,7 @@
         background-size: 16px 16px;
       }
       .wf-view:active { cursor: grabbing; }
-      .wf-view.overview { height: auto; aspect-ratio: 1442 / 348; min-height: 116px; }
+      .wf-view.overview { height: auto; aspect-ratio: 1560 / 348; min-height: 116px; }
       .wf-node.long text { font-size: 12px; }
       .wf-node.current .symbol { opacity: 1; }
       .wf-stage { position: absolute; top: 0; left: 0; transform-origin: 0 0; display: block; max-width: none; }
@@ -1117,8 +1117,8 @@
             if (state.runs.length) state.justStarted = false;
             state.agentCards = Array.isArray(res.agentCards) ? res.agentCards : [];
             state.hideDefaultCards = !!res.hideDefaultCards;
-            var entry = res.assignments && (res.assignments.idea_proposer || res.assignments.limitation_extractor);
-            var prevEntry = state.assignments && (state.assignments.idea_proposer || state.assignments.limitation_extractor);
+            var entry = res.assignments && (res.assignments.research_intake || res.assignments.idea_proposer || res.assignments.limitation_extractor);
+            var prevEntry = state.assignments && (state.assignments.research_intake || state.assignments.idea_proposer || state.assignments.limitation_extractor);
             if (entry && (projectChanged || JSON.stringify(entry) !== JSON.stringify(prevEntry))) {
               state.problemAgent = entry.agent;
               state.problemModel = entry.model || '';
@@ -1730,16 +1730,17 @@
         }
 
         // Layout only. The run's copy of WORKFLOW.md supplies every actual edge.
-        var mapW = 1442, mapH = 348;
+        var mapW = 1560, mapH = 348;
         var mapNodes = {
-          human: [86, 118, 'person'],
-          idea_proposer: [256, 118, 'idea'], novelty_critic: [256, 224, 'check'],
-          experiment_coder: [442, 118, 'code'], experiment_critic: [442, 224, 'check'],
-          analysis_coder: [628, 118, 'list'], analysis_critic: [628, 224, 'check'],
-          paper_writer: [814, 118, 'edit'], paper_editor: [814, 224, 'doc'],
-          peer_reviewer: [1000, 118, 'search'], meta_reviewer: [1000, 224, 'check'],
-          release_packager: [1186, 118, 'list'], release_auditor: [1186, 224, 'check'],
-          outputs: [1356, 224, 'flag']
+          human: [72, 118, 'person'],
+          research_intake: [228, 118, 'search'],
+          idea_proposer: [408, 118, 'idea'], novelty_critic: [408, 224, 'check'],
+          experiment_coder: [588, 118, 'code'], experiment_critic: [588, 224, 'check'],
+          analysis_coder: [768, 118, 'list'], analysis_critic: [768, 224, 'check'],
+          paper_writer: [948, 118, 'edit'], paper_editor: [948, 224, 'doc'],
+          peer_reviewer: [1128, 118, 'search'], meta_reviewer: [1128, 224, 'check'],
+          release_packager: [1308, 118, 'list'], release_auditor: [1308, 224, 'check'],
+          outputs: [1472, 224, 'flag']
         };
         var mapSymbols = {
           person: 'M12 4a3 3 0 1 0 .01 0M5 20v-2a7 5 0 0 1 14 0v2',
@@ -1753,27 +1754,30 @@
           flag: 'M5 22V3q4-2 8 0t7 0v10q-3 2-7 0t-8 0'
         };
         var mapBands = [
-          [256, '01   构思'], [442, '02   实验'], [628, '03   分析'],
-          [814, '04   写作'], [1000, '05   评审'], [1186, '06   交付']
+          [228, '00   立项'],
+          [408, '01   构思'], [588, '02   实验'], [768, '03   分析'],
+          [948, '04   写作'], [1128, '05   评审'], [1308, '06   交付']
         ];
 
-        // Route stage transitions, mid-stream shortcuts (top rail), and upstream retreats (bottom rail).
+        // Route one-way intake shortcuts (top rail), stage transitions, and autonomous feedback loops (bottom rail).
         var mapDetours = {
-          'novelty_critic>experiment_coder': 'M320 224 H339 Q349 224 349 214 V128 Q349 118 359 118 H376',
-          'experiment_critic>analysis_coder': 'M506 224 H525 Q535 224 535 214 V128 Q535 118 545 118 H562',
-          'analysis_critic>paper_writer': 'M692 224 H711 Q721 224 721 214 V128 Q721 118 731 118 H748',
-          'paper_editor>peer_reviewer': 'M878 224 H897 Q907 224 907 214 V128 Q907 118 917 118 H934',
-          'meta_reviewer>release_packager': 'M1064 224 H1083 Q1093 224 1093 214 V128 Q1093 118 1103 118 H1120',
-          'idea_proposer>analysis_coder': 'M256 99 V68 Q256 58 266 58 H618 Q628 58 628 68 V97',
-          'idea_proposer>paper_writer': 'M256 99 V56 Q256 46 266 46 H804 Q814 46 814 56 V97',
-          'experiment_critic>idea_proposer': 'M442 243 V278 Q442 288 432 288 H180 Q170 288 170 278 V128 Q170 118 180 118 H190',
-          'analysis_critic>idea_proposer': 'M628 243 V294 Q628 304 618 304 H172 Q162 304 162 294 V128 Q162 118 172 118 H190',
-          'analysis_critic>experiment_coder': 'M564 224 H549 Q539 224 539 214 V134 Q539 124 529 124 H508',
-          'meta_reviewer>paper_writer': 'M936 224 H921 Q911 224 911 214 V134 Q911 124 901 124 H880',
-          'meta_reviewer>analysis_coder': 'M1000 243 V282 Q1000 292 990 292 H735 Q725 292 725 282 V134 Q725 124 715 124 H694',
-          'meta_reviewer>experiment_coder': 'M1000 243 V298 Q1000 308 990 308 H549 Q539 308 539 298 V134 Q539 124 529 124 H508',
-          'release_auditor>paper_writer': 'M1186 243 V312 Q1186 322 1176 322 H921 Q911 322 911 312 V134 Q911 124 901 124 H880',
-          'release_auditor>experiment_coder': 'M1186 243 V324 Q1186 334 1176 334 H535 Q525 334 525 324 V134 Q525 124 515 124 H508'
+          'research_intake>novelty_critic': 'M292 126 H308 Q318 126 318 136 V214 Q318 224 328 224 H342',
+          'research_intake>experiment_coder': 'M228 99 V72 Q228 62 238 62 H578 Q588 62 588 72 V97',
+          'research_intake>analysis_coder': 'M228 99 V60 Q228 50 238 50 H758 Q768 50 768 60 V97',
+          'research_intake>paper_writer': 'M228 99 V48 Q228 38 238 38 H938 Q948 38 948 48 V97',
+          'novelty_critic>experiment_coder': 'M472 224 H490 Q500 224 500 214 V128 Q500 118 510 118 H522',
+          'experiment_critic>analysis_coder': 'M652 224 H670 Q680 224 680 214 V128 Q680 118 690 118 H702',
+          'analysis_critic>paper_writer': 'M832 224 H850 Q860 224 860 214 V128 Q860 118 870 118 H882',
+          'paper_editor>peer_reviewer': 'M1012 224 H1030 Q1040 224 1040 214 V128 Q1040 118 1050 118 H1062',
+          'meta_reviewer>release_packager': 'M1192 224 H1210 Q1220 224 1220 214 V128 Q1220 118 1230 118 H1242',
+          'experiment_critic>idea_proposer': 'M588 243 V278 Q588 288 578 288 H332 Q322 288 322 278 V128 Q322 118 332 118 H342',
+          'analysis_critic>idea_proposer': 'M768 243 V294 Q768 304 758 304 H324 Q314 304 314 294 V128 Q314 118 324 118 H342',
+          'analysis_critic>experiment_coder': 'M704 224 H688 Q678 224 678 214 V134 Q678 124 668 124 H654',
+          'meta_reviewer>paper_writer': 'M1064 224 H1048 Q1038 224 1038 214 V134 Q1038 124 1028 124 H1014',
+          'meta_reviewer>analysis_coder': 'M1128 243 V282 Q1128 292 1118 292 H868 Q858 292 858 282 V134 Q858 124 848 124 H834',
+          'meta_reviewer>experiment_coder': 'M1128 243 V298 Q1128 308 1118 308 H688 Q678 308 678 298 V134 Q678 124 668 124 H654',
+          'release_auditor>paper_writer': 'M1308 243 V312 Q1308 322 1298 322 H1048 Q1038 322 1038 312 V134 Q1038 124 1028 124 H1014',
+          'release_auditor>experiment_coder': 'M1308 243 V324 Q1308 334 1298 334 H676 Q666 334 666 324 V134 Q666 124 656 124 H654'
         };
 
         function workflowPath(a, b, routes) {

@@ -22,9 +22,11 @@ function promptFiles() {
   return Object.fromEntries(files.map(name => [name, fs.readFileSync(path.join(source, name), 'utf8')]))
 }
 
+const LEGACY_ENTRY = /^\s*human\s*-->\s*(?:limitation_extractor|idea_proposer)\b/m
+
 export function roleProfiles(project?: string) {
   const local = project && path.join(project, '.research_copilot', 'WORKFLOW.md')
-  const useLocal = local && fs.existsSync(local) && !/^\s*human\s*-->\s*limitation_extractor\b/m.test(fs.readFileSync(local, 'utf8'))
+  const useLocal = local && fs.existsSync(local) && !LEGACY_ENTRY.test(fs.readFileSync(local, 'utf8'))
   const source = useLocal ? local : template
   const files = promptFiles()
   const graph = graphFor(fs.readFileSync(source, 'utf8'))
@@ -55,7 +57,7 @@ export function projectWorkflow(project: string): string {
   const file = path.join(home, 'WORKFLOW.md')
   if (!fs.existsSync(file)) {
     fs.copyFileSync(template, file, fs.constants.COPYFILE_EXCL)
-  } else if (/^\s*human\s*-->\s*limitation_extractor\b/m.test(fs.readFileSync(file, 'utf8'))) {
+  } else if (LEGACY_ENTRY.test(fs.readFileSync(file, 'utf8'))) {
     const backup = path.join(home, 'WORKFLOW.legacy.md')
     if (!fs.existsSync(backup)) fs.copyFileSync(file, backup)
     fs.copyFileSync(template, file)

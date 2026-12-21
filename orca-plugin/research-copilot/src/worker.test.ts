@@ -920,7 +920,7 @@ test('intake uses the same readable study files for each provider and honors dis
   const project = fs.mkdtempSync(path.join(os.tmpdir(), '研究 目录-'))
   const pool = fileURLToPath(new URL('../skills/', import.meta.url))
   const library = path.join(project, 'overrides.json')
-  const create = agent => prepareStudy(project, { idea_proposer: { agent } }, pool, library)
+  const create = agent => prepareStudy(project, { research_intake: { agent } }, pool, library)
   try {
     for (const agent of ['codex', 'claude', 'antigravity']) {
       const { root, prompt } = create(agent)
@@ -996,11 +996,11 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     const targets = role => links.filter(link => link[1] === role).map(link => link[2]).sort()
     const diagramRoles = [...new Set(links.flatMap(link => [link[1], link[2]]))]
       .filter(role => role !== 'human' && role !== 'outputs').sort()
-    assert.equal(diagramRoles.length, 12)
+    assert.equal(diagramRoles.length, 13)
     const profiles = await worker.request('roles.list', {})
     assert.deepEqual(await worker.request('roles.list', null), profiles)
     assert.deepEqual(profiles.map(p => p.id).sort(), diagramRoles)
-    assert.equal(new Set(profiles.map(p => p.group)).size, 6)
+    assert.equal(new Set(profiles.map(p => p.group)).size, 7)
     for (const profile of profiles) {
       assert.ok(profile.label && profile.english && profile.group)
       assert.deepEqual(profile.sections.map(s => s.title), ['职责','输入','执行','交付','结果格式','可沟通角色','判断与交接','边界','经验与教训','可选技能'])
@@ -1032,7 +1032,8 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       const routing = profile.sections.find(s => s.title === '判断与交接').body
       for (const dest of targets(profile.id)) assert.ok(routing.includes(dest === 'outputs' ? 'deliver' : dest), profile.id + ' → ' + dest)
     }
-    assert.deepEqual(targets('idea_proposer'), ['analysis_coder', 'experiment_coder', 'novelty_critic', 'paper_writer'])
+    assert.deepEqual(targets('research_intake'), ['analysis_coder', 'experiment_coder', 'idea_proposer', 'novelty_critic', 'paper_writer'])
+    assert.deepEqual(targets('idea_proposer'), ['novelty_critic'])
     assert.deepEqual(targets('novelty_critic'), ['experiment_coder', 'idea_proposer'])
     assert.deepEqual(targets('experiment_coder'), ['experiment_critic'])
     assert.deepEqual(targets('experiment_critic'), ['analysis_coder', 'experiment_coder', 'idea_proposer'])
@@ -1087,7 +1088,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.deepEqual(Object.keys(roster).sort(), diagramRoles)
     assert.equal(roster.peer_reviewer.agent, 'codex')
     assert.equal(roster.peer_reviewer.model, 'gpt-test')
-    assert.equal(fs.readdirSync(path.join(dir, 'prompts', 'roles')).length, 12)
+    assert.equal(fs.readdirSync(path.join(dir, 'prompts', 'roles')).length, 13)
     for (const p of projectProfiles) {
       assert.equal(roster[p.id].label, p.label)
       assert.equal(roster[p.id].prompt, p.prompt)
@@ -1103,7 +1104,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     const args = JSON.parse(fs.readFileSync(argsLog, 'utf8'))
     assert.deepEqual(args.slice(0, 8), ['agent','launch','--agent','codex','--model','gpt-test','--effort','high'])
     const prompt = args[args.indexOf('--prompt') + 1]
-    for (const token of [dir, project, 'src/', 'manuscript/', 'literature/', 'logs/', 'WORKFLOW.md', 'STATE.md', 'roles.json', 'state.mjs', 'idea_proposer']) {
+    for (const token of [dir, project, 'src/', 'manuscript/', 'literature/', 'logs/', 'WORKFLOW.md', 'STATE.md', 'roles.json', 'state.mjs', 'research_intake']) {
       assert.ok(prompt.includes(token), token)
     }
     assert.ok(prompt.includes(path.join(dir, 'skills', 'index.json')))
@@ -1115,8 +1116,8 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.match(prompt, /fixture-review/)
     assert.doesNotMatch(prompt, /evidence-audit|# Edited/)
     assert.match(prompt, /prompts\/common\.md/)
-    assert.match(prompt, /prompts\/roles\/idea_proposer\.md/)
-    assert.match(prompt, /# 方案构思者 · Idea Proposer/)
+    assert.match(prompt, /prompts\/roles\/research_intake\.md/)
+    assert.match(prompt, /# 立项官 · Research Intake/)
     assert.doesNotMatch(prompt, /worker-start|主 Agent|# 查新与立项裁判/)
     assert.ok(!fs.existsSync(path.join(dir, 'coordinator.json')))
     assert.equal(fs.readFileSync(path.join(dir, 'WORKFLOW.md'), 'utf8'), fs.readFileSync(file, 'utf8'))
@@ -1128,14 +1129,14 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.ok(!fs.existsSync(path.join(dir, 'run.json')))
     const target = { ...scope, runId: start.runId }
     const first = await worker.request('run.detail', target)
-    const wrongWindow = await worker.request('study.openSession', { ...target, role: 'idea_proposer',
+    const wrongWindow = await worker.request('study.openSession', { ...target, role: 'research_intake',
       ideaId: 'seed', sessionId: 'not-registered', terminalHandle: '' })
     assert.equal(wrongWindow.ok, false)
     const staleWindow = await worker.request('study.openSession', { ...target, workspaceId: 'elsewhere',
-      role: 'idea_proposer', ideaId: 'seed', sessionId: 'fixture-chat', terminalHandle: '' })
+      role: 'research_intake', ideaId: 'seed', sessionId: 'fixture-chat', terminalHandle: '' })
     assert.equal(staleWindow.ok, false)
     assert.deepEqual(first, JSON.parse(JSON.stringify(first)))
-    assert.equal(first.workflow.tasks[0].role, 'idea_proposer')
+    assert.equal(first.workflow.tasks[0].role, 'research_intake')
     assert.equal(first.run.status, 'initialized')
     assert.equal(first.run.agents.experiment_coder.model, 'override')
     assert.deepEqual(first.workflow.graph.routes.experiment_critic.sort(), ['analysis_coder', 'experiment_coder', 'novelty_critic'])
@@ -1153,8 +1154,8 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.equal(reset.detail.run.agents.experiment_coder.agent, '')
     assert.equal(reset.detail.run.agents.experiment_coder.model, null)
     assert.deepEqual(reset.detail.workflow.tasks, first.workflow.tasks)
-    assert.equal(Object.keys(first.workflow.roleSessions).length, 12)
-    assert.deepEqual(first.workflow.roleSessions.idea_proposer, [
+    assert.equal(Object.keys(first.workflow.roleSessions).length, 13)
+    assert.deepEqual(first.workflow.roleSessions.research_intake, [
       { task_id: 't0', idea_id: 'seed', session_id: 'fixture-chat' }
     ])
     const cli = (actor, args, input?) => execFileSync(process.execPath, ['state.mjs', ...args], {
@@ -1170,7 +1171,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.ok(catalog.some(s => s.id === 'fixture-review'))
     assert.ok(!catalog.some(s => s.id === 'evidence-audit'))
     for (const skill of catalog) assert.ok(fs.existsSync(path.join(dir, skill.path)))
-    cli('session1', ['claim', 't0', 'idea_proposer', '1'])
+    cli('session1', ['claim', 't0', 'research_intake', '1'])
     assert.ok(fs.existsSync(path.join(dir, 'artifacts', 't0')))
     cli('session1', ['apply', '-'], {
       action: 'brief', task: 't0', rev: 2, title: '新方向', research_goal: '检验推理耗时',
@@ -1179,10 +1180,11 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       request: '先比较相关工作'
     })
     assert.deepEqual(JSON.parse(cli('session1', ['problem'])).constraints, ['严禁改动评测划分'])
-    fs.writeFileSync(path.join(dir, 'artifacts', 't0', 'result.json'), JSON.stringify({ task_id: 't0', role: 'idea_proposer', idea_id: 'seed', data: {} }))
+    fs.writeFileSync(path.join(dir, 'artifacts', 't0', 'result.json'), JSON.stringify({ task_id: 't0', role: 'research_intake', idea_id: 'seed', data: {} }))
     cli('session1', ['apply', '-'], { action: 'handoff', task: 't0', rev: 3,
       evidence: 'artifacts/t0/result.json', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: '核对差异' }] })
     const secondPrompt = cli('session1', ['prompt', 't4-1'])
+    assert.match(secondPrompt, /全自主执行模式/)
     assert.match(secondPrompt, /研究目标：检验推理耗时/)
     assert.match(secondPrompt, /严禁改动评测划分/)
     assert.match(secondPrompt, /不做模型蒸馏/)
@@ -1196,11 +1198,11 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.doesNotMatch(secondPrompt, /evidence-audit|# Edited|先比较相关工作/)
     assert.match(secondPrompt, /# 查新与立项裁判 · Novelty & Framing Critic/)
     assert.match(secondPrompt, /artifacts\/t4-1\/result\.json/)
-    assert.doesNotMatch(secondPrompt, /# 方案构思者/)
+    assert.doesNotMatch(secondPrompt, /# 立项官/)
     cli('session2', ['claim', 't4-1', 'novelty_critic', '4'])
     const peers = JSON.parse(cli('session2', ['contacts', 'novelty_critic']))
     assert.ok(peers.some(peer => peer.role === 'experiment_critic' && peer.upstream && !peer.downstream))
-    const prior = peers.find(peer => peer.role === 'idea_proposer')
+    const prior = peers.find(peer => peer.role === 'research_intake')
     assert.equal(prior.windows.length, 1)
     assert.equal(prior.windows[0].address, 'orca_session_id:session1')
     assert.equal(prior.windows[0].task_id, undefined)
@@ -1225,6 +1227,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       evidence: 'artifacts/t4-1/result.json', next: [{ role:'idea_proposer', idea_id:'A.1', request:'重构方案' }] })
     const returned = cli('session1', ['prompt', 't8-1'])
     assert.match(returned, /# 方案构思者/)
+    assert.match(returned, /全自主执行模式/)
     assert.doesNotMatch(returned, /grill-me|# 研究需求访谈/)
     assert.ok(!JSON.parse(cli('session2', ['skills'])).some(s => s.id === 'grill-me'))
     assert.deepEqual(Object.keys(dashboard.globalAgents).sort(), diagramRoles)

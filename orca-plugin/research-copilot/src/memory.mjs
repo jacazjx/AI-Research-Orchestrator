@@ -6,8 +6,9 @@ import { isReviewer, reviewTarget, checkComparison, checkReviewHandoff } from '.
 // Shared public project workspace directories at the project root (./).
 export const WORKSPACE_DIRS = ['src', 'manuscript', 'literature', 'logs']
 
-// 6 stages x 2 adversarial agents = 12 symmetric roles.
+// 1 intake coordinator + 6 stages x 2 adversarial agents = 13 roles.
 export const WORKFLOW_ROLES = {
+  research_intake: '立项官',
   idea_proposer: '方案构思者', novelty_critic: '查新与立项裁判',
   experiment_coder: '实验工程师', experiment_critic: '实验审计官',
   analysis_coder: '分析工程师', analysis_critic: '机制质疑官',
@@ -17,6 +18,7 @@ export const WORKFLOW_ROLES = {
 }
 
 const ROLE_STAGE = {
+  research_intake: 'intake',
   idea_proposer: 'ideas', novelty_critic: 'ideas',
   experiment_coder: 'experiment', experiment_critic: 'experiment',
   analysis_coder: 'analysis', analysis_critic: 'analysis',
@@ -26,7 +28,7 @@ const ROLE_STAGE = {
 }
 
 const STAGE_ORDER = {
-  ideas: 1, experiment: 2, analysis: 3, writing: 4, review: 5, release: 6
+  intake: 0, ideas: 1, experiment: 2, analysis: 3, writing: 4, review: 5, release: 6
 }
 
 const CRITIC_ROLES = new Set([
@@ -38,6 +40,7 @@ export const DEFAULT_MAX_STAGE_ROUNDS = 3
 
 // Recommended skills per role (shown in role profiles and handoff prompts).
 export const ROLE_SKILLS = {
+  research_intake: ['clarify-research-idea'],
   idea_proposer: ['clarify-research-idea', 'literature-discovery', 'low-budget-experiment'],
   novelty_critic: ['research-novelty-positioning', 'literature-comparison', 'literature-discovery'],
   experiment_coder: ['low-budget-experiment', 'reproducibility-handoff'],
@@ -243,15 +246,14 @@ export function graphFor(markdown, roles = WORKFLOW_ROLES) {
     requireValue(from !== 'outputs' && to !== 'human', '输入和交付方向错误')
     if (!routes[from].includes(to)) routes[from].push(to)
   }
-  requireValue(routes.human.length === 1 && routes.human[0] === 'idea_proposer', '入口应为方案构思者')
+  requireValue(routes.human.length === 1 && routes.human[0] === 'research_intake', '入口应为立项官')
   const reached = new Set(['human'])
   for (const node of reached) for (const dest of routes[node]) reached.add(dest)
   const exits = new Set(['outputs'])
   for (const dest of exits) for (const node of nodes) if (routes[node].includes(dest)) exits.add(node)
-  for (const node of nodes) {
-    requireValue(reached.has(node), '从入口无法到达 ' + node)
-    requireValue(exits.has(node), '无法通向交付 ' + node)
-  }
+  for (const node of Object.keys(roles)) requireValue(reached.has(node), '从入口无法到达 ' + node)
+  for (const node of nodes) requireValue(exits.has(node), '无法通向交付 ' + node)
+  requireValue(reached.has('outputs'), '从入口无法到达 outputs')
   return { routes, conditions }
 }
 
@@ -339,6 +341,8 @@ export function readLessons(root, limit = 30) {
   return lines.slice(-limit).filter(Boolean).map(line => JSON.parse(line))
 }
 
+const waitBuf = new Int32Array(new SharedArrayBuffer(4))
+
 function replace(root, name, data) {
   const temp = path.join(root, '.updating-memory', name)
   const dest = memoryFile(root, name)
@@ -348,7 +352,8 @@ function replace(root, name, data) {
       fs.renameSync(temp, dest)
       return
     } catch (error) {
-      if (error.code !== 'EPERM' || i >= 4) throw error
+      if ((error.code !== 'EPERM' && error.code !== 'EBUSY') || i >= 8) throw error
+      Atomics.wait(waitBuf, 0, 0, 5 * (i + 1))
     }
   }
 }
@@ -445,7 +450,7 @@ export function initialize(root, routes) {
     fs.writeFileSync(memoryFile(root, 'lessons.jsonl'), '')
     replace(root, 'problem.json', emptyProblem())
     replace(root, 'plan.json', { title: '研究对话', research_goal: '', steps: {
-      t0: '与用户确认研究问题、硬约束、不做事项、评测协议（或导入项目 problem.json）及交付范围；写入契约后按已有材料直接路由，或定位局限并提出可检验候选方案。'
+      t0: '与用户确认研究问题、硬约束、不做事项、评测协议（或导入项目 problem.json）及交付范围；锁定契约后单向路由进入 01–06 自主博弈流水线。'
     } })
     replace(root, 'state.json', state)
     return state
@@ -512,7 +517,12 @@ export function taskPrompt(root, task) {
   const maxRounds = plan.max_stage_rounds ?? DEFAULT_MAX_STAGE_ROUNDS
   const round = task.round || 1
   return [
-    '你在同一个 Orca 工作区参与研究，只负责当前任务 ' + task.id + '，角色为 ' + task.role + '（本阶段第 ' + round + '/' + maxRounds + ' 轮博弈）。',
+    task.role === 'research_intake'
+      ? '你是前置立项官（research_intake），只负责当前立项任务 ' + task.id + '：与用户确认契约并单向交入 01–06 自主流水线后即退场。'
+      : '你在同一个 Orca 工作区参与研究，只负责当前任务 ' + task.id + '，角色为 ' + task.role + '（本阶段第 ' + round + '/' + maxRounds + ' 轮博弈）。',
+    task.role !== 'research_intake'
+      ? '全自主执行模式：立项已由 research_intake 完成。你必须依据 memory/problem.json 与实测证据自主推进并立即拉起下一角色，持续迭代直到 release_auditor 完成 deliver；严禁停下来向用户请示常规研究决策。'
+      : '',
     '公共项目工作区（项目根目录）：' + projectRoot + '（共享目录：src/ 源码、manuscript/ 论文、literature/ 文献、logs/ 实验原始日志）',
     '本次研究记录目录：' + root + '（存放 memory/、state.mjs 与轻量任务交付 artifacts/' + task.id + '/）',
     '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal 与 memory/problem.json 研究契约。'),
@@ -535,7 +545,7 @@ export function taskPrompt(root, task) {
     recommended.length ? '本角色优先推荐技能：' + recommended.join('、') : '',
     skills.length ? '全部已启用共享技能：' + skills.map(s => s.id).join('、') : '本次研究未启用共享技能。',
     '契约只由用户确认修改；计划只写仍有效的待办；状态只反映当前事实；可复用的观察与建议单独用 learn 追加到 lessons.jsonl。',
-    '完成后根据协作图和证据选择下一步，提交交接，再通过 Orca agent launch 或 agent send 通知本次返回的各个接手角色。不得启动 Python 调度器。',
+    '完成后根据协作图和证据选择下一步，提交交接，并立即通过 orca agent send 或 orca agent launch 通知本次返回的各个接手角色且确认命令成功（旧会话不可达时立即改用 launch 启动新会话）。不得启动 Python 调度器。',
     profile
   ].filter(Boolean).join('\n')
 }
@@ -586,7 +596,7 @@ export function apply(root, change) {
   return writeMemory(root, () => updateMemory(root, change))
 }
 
-function nextRoundFor(task, toRole, plan, change) {
+function nextRoundFor(task, toRole, plan, change, item) {
   const sameStage = ROLE_STAGE[task.role] && ROLE_STAGE[task.role] === ROLE_STAGE[toRole]
   if (!sameStage) return 1
   const currentRound = task.round || 1
@@ -594,10 +604,15 @@ function nextRoundFor(task, toRole, plan, change) {
   if (task.role === 'experiment_critic' && toRole === 'experiment_coder' && change.scale_to_fullset === true) {
     return 1
   }
+  if (task.role === 'novelty_critic' && toRole === 'idea_proposer' && item?.idea_id && item.idea_id !== task.idea_id) {
+    return 1
+  }
   const maxRounds = plan.max_stage_rounds ?? DEFAULT_MAX_STAGE_ROUNDS
   if (currentRound >= maxRounds) {
     requireValue(change.round_override === true,
-      '本阶段内部博弈已达上限（' + maxRounds + ' 轮），请退回上游阶段重构，或先用 wait 征求用户裁决后再附 round_override: true 继续')
+      task.role === 'novelty_critic'
+        ? '同一候选在 01 构思博弈已达上限（' + maxRounds + ' 轮），请更换全新 idea_id 切换思路方向继续迭代，或获用户确认后附 round_override: true'
+        : '本阶段内部博弈已达上限（' + maxRounds + ' 轮），请退回上游阶段重构，或获用户裁决后附 round_override: true 继续')
   }
   return currentRound + 1
 }
@@ -772,7 +787,7 @@ function updateMemory(root, change) {
             requireValue(change.checkpoint_approved === true,
               '已启用人工确认节点（' + cp + '），请先用 wait 征求用户确认，获批后附 checkpoint_approved: true 再交接')
           }
-          const round = nextRoundFor(task, item.role, plan, change)
+          const round = nextRoundFor(task, item.role, plan, change, item)
           const id = 't' + (s.rev + 1) + '-' + (i + 1)
           plan.steps[id] = text(item.request, 'request')
           next.push({ id, role: item.role, state: 'ready', round, sender: actor,

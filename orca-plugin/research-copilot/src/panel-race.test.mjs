@@ -176,13 +176,13 @@ test('the panel settings present current role profiles by module', () => {
   const app = mount()
   const bundle = JSON.parse(fs.readFileSync(new URL('../role-prompts.json', import.meta.url), 'utf8'))
   const roles = Object.keys(bundle).filter(name => name.startsWith('roles/'))
-  assert.equal(roles.length, 12)
+  assert.equal(roles.length, 13)
   const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
   app.state.profiles = roles.map(prompt => roleProfile(bundle[prompt], prompt.split('/')[1].slice(0, -3), graph).profile)
   app.state.profileId = 'release_auditor'
   const view = app.renderRoleGuide()
-  assert.equal((view.match(/<option /g) || []).length, 12)
-  assert.equal((view.match(/<optgroup /g) || []).length, 6)
+  assert.equal((view.match(/<option /g) || []).length, 13)
+  assert.equal((view.match(/<optgroup /g) || []).length, 7)
   assert.match(view, /Release Auditor/)
   assert.match(view, /查看 result\.json 格式/)
   assert.match(view, /<pre>[\s\S]*release_auditor[\s\S]*blocking_issues[\s\S]*<\/pre>/)
@@ -202,7 +202,7 @@ test('workflow map uses the run graph, marks all branches and follows the active
     { role:'experiment_coder', state:'active' }, { role:'idea_proposer', state:'waiting' }
   ]}}
   const map = panel.flowDiagram(d, { novelty_critic: 'active' })
-  assert.equal((map.match(/data-map-node=/g) || []).length, 14)
+  assert.equal((map.match(/data-map-node=/g) || []).length, 15)
   assert.equal((map.match(/class="wf-edge/g) || []).length, edgeCount)
   assert.match(map, /experiment_coder" class="wf-node[^"]*current active/)
   assert.match(map, /idea_proposer" class="wf-node[^"]*current waiting/)
@@ -216,14 +216,14 @@ test('workflow map uses the run graph, marks all branches and follows the active
   d.run.status = 'running'
   assert.match(panel.renderFlowCard(d), /全图/)
   const view = {clientWidth:350,clientHeight:360}
-  const columns = ['human','idea_proposer','experiment_coder','analysis_coder','paper_writer','peer_reviewer','release_packager','outputs']
+  const columns = ['human','research_intake','idea_proposer','experiment_coder','analysis_coder','paper_writer','peer_reviewer','release_packager','outputs']
   const xs = columns.map(role => panel.mapNodes[role][0])
   assert.ok(xs.every((x,i) => !i || x > xs[i - 1]))
-  const start = panel.mapPose(view, {cx:256, cy:118})
-  const end = panel.mapPose(view, {cx:1186, cy:118})
+  const start = panel.mapPose(view, {cx:228, cy:118})
+  const end = panel.mapPose(view, {cx:1308, cy:118})
   assert.ok(end.x < start.x)
   assert.equal(start.y, end.y)
-  assert.ok(panel.mapPose(view, {mode:'fit',cx:256,cy:118}).scale < start.scale)
+  assert.ok(panel.mapPose(view, {mode:'fit',cx:228,cy:118}).scale < start.scale)
   d.run.status = 'completed'
   d.workflow.tasks = []
   assert.match(panel.flowDiagram(d), /outputs" class="wf-node[^"]*current complete/)
@@ -238,7 +238,7 @@ test('the running study exposes all current roles on draggable agent cards', () 
   const run = {run_id:'old',agents:Object.fromEntries(ids.map(id => [id, {agent:id === 'experiment_coder' ? 'codex' : ''}]))}
   Object.assign(panel.state, {detail:{run,workflow:{}},installedAgentsLoaded:true,installedAgents:[{id:'codex'}]})
   const view = panel.renderReassignCard(run)
-  assert.equal((view.match(/data-role-drag=/g) || []).length, 12)
+  assert.equal((view.match(/data-role-drag=/g) || []).length, 13)
   assert.match(view, /data-drop-agent="__auto__"/)
   assert.match(view, /data-action="card-settings"/)
   assert.doesNotMatch(view, /meta_idea_refiner|limitation_verifier|validation_filter/)

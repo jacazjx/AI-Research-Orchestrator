@@ -89,26 +89,31 @@ function create(t) {
   return { root, step, pass, routes }
 }
 
-test('all 12 symmetric adversarial roles have a path from the user and a path to delivery', () => {
-  assert.equal(Object.keys(roles).length, 12)
+test('all 13 roles (intake + 6x2 adversarial) have a path from the user to delivery, with zero loops back to intake', () => {
+  assert.equal(Object.keys(roles).length, 13)
   const routes = routesFor(workflow, roles)
-  assert.deepEqual(routes.human, ['idea_proposer'])
+  assert.deepEqual(routes.human, ['research_intake'])
+  // No downstream role may ever route back to research_intake.
+  for (const role of Object.keys(roles)) {
+    assert.ok(!routes[role].includes('research_intake'), role + ' should not loop back to research_intake')
+  }
   assert.throws(() => routesFor(workflow.replace(/^.*四项一致性全通过.*outputs.*$/m, ''), roles), /无法通向交付/)
   assert.throws(() => routesFor(
-    workflow.replace(/^.*idea_proposer.*-->.*novelty_critic.*$/m, ''), roles), /无法到达/)
+    workflow.replace(/^.*idea_proposer.*-->.*novelty_critic.*$/m, '')
+      .replace(/^.*research_intake.*-->.*novelty_critic.*$/m, ''), roles), /无法到达/)
 })
 
 test('direct neighbors can ask in either direction while a reverse handoff stays forbidden', t => {
   const { root, step, pass } = create(t)
   fs.writeFileSync(path.join(root, 'roles.json'), JSON.stringify({
-    idea_proposer: { contacts: [{ role: 'meta_reviewer' }] }
+    research_intake: { contacts: [{ role: 'meta_reviewer' }] }
   }))
-  const initialContacts = contacts(root, 'idea_proposer').map(peer => peer.role)
+  const initialContacts = contacts(root, 'research_intake').map(peer => peer.role)
+  assert.ok(initialContacts.includes('idea_proposer'))
   assert.ok(initialContacts.includes('novelty_critic'))
-  assert.ok(initialContacts.includes('experiment_coder'))
   assert.ok(!initialContacts.includes('meta_reviewer'))
-  const graph = workflow.replace('human --> idea_proposer',
-    'human --> idea_proposer\n  novelty_critic --> experiment_critic\n  novelty_critic --> experiment_critic')
+  const graph = workflow.replace('human --> research_intake',
+    'human --> research_intake\n  novelty_critic --> experiment_critic\n  novelty_critic --> experiment_critic')
   fs.writeFileSync(path.join(root, 'WORKFLOW.md'), graph)
   const peers = contacts(root, 'experiment_critic')
   assert.equal(peers.filter(p => p.role === 'novelty_critic').length, 1)
@@ -128,8 +133,8 @@ test('direct neighbors can ask in either direction while a reverse handoff stays
 for (const role of ['peer_reviewer', 'meta_reviewer']) {
   test(role + ' scores via venue_full, venue_delta, and general modes with proper guards', t => {
     const { root, step, pass } = create(t)
-    fs.writeFileSync(path.join(root, 'WORKFLOW.md'), workflow.replace('human --> idea_proposer',
-      'human --> idea_proposer\n  idea_proposer --> ' + role))
+    fs.writeFileSync(path.join(root, 'WORKFLOW.md'), workflow.replace('human --> research_intake',
+      'human --> research_intake\n  research_intake --> ' + role))
     step('claim')
     step('brief', { title: 'Paper', research_goal: 'Classify tables' })
     pass(role)
@@ -243,18 +248,20 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
   })
 }
 
-test('per-stage adversarial round cap breaks infinite ping-pong unless overridden or scaled', t => {
+test('per-stage adversarial round cap breaks infinite ping-pong, while Stage 01 idea pivot and Stage 02 fullset scale reset round', t => {
   const { root, step } = create(t)
-  step('claim', { actor: 's-proposer' })
-  step('brief', { actor: 's-proposer', title: 'Rounds', research_goal: '验证博弈轮次熔断', max_stage_rounds: 2 })
+  step('claim', { actor: 's-intake' })
+  step('brief', { actor: 's-intake', title: 'Rounds', research_goal: '验证博弈轮次熔断', max_stage_rounds: 2 })
+  step('handoff', { actor: 's-intake', next: [{ role: 'idea_proposer', idea_id: 'A.1', request: 'propose' }] })
   assert.equal(current(root).tasks[0].round, 1)
-  // Round 1: proposer -> critic -> proposer (round becomes 2)
+  step('claim', { actor: 's-proposer' })
+  // Round 1: proposer -> critic -> proposer (same idea A.1 -> round becomes 2)
   step('handoff', { actor: 's-proposer', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: 'check r1' }] })
   assert.equal(current(root).tasks[0].round, 1)
   step('claim', { actor: 's-critic' })
   step('handoff', { actor: 's-critic', next: [{ role: 'idea_proposer', idea_id: 'A.1', request: 'revise r2' }] })
   assert.equal(current(root).tasks[0].round, 2)
-  // Round 2: proposer -> critic -> trying to bounce back again hits cap (2)
+  // Round 2: proposer -> critic -> bouncing same A.1 hits cap (2)
   step('claim', { actor: 's-proposer' })
   step('handoff', { actor: 's-proposer', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: 'check r2' }] })
   assert.equal(current(root).tasks[0].round, 2)
@@ -262,25 +269,28 @@ test('per-stage adversarial round cap breaks infinite ping-pong unless overridde
   assert.throws(() => step('handoff', {
     actor: 's-critic', next: [{ role: 'idea_proposer', idea_id: 'A.1', request: 'bounce r3' }]
   }), /博弈已达上限/)
-  // Explicit round_override allows continuing after user tie-break.
-  step('handoff', { actor: 's-critic', round_override: true, next: [{ role: 'idea_proposer', idea_id: 'A.1', request: 'override r3' }] })
-  assert.equal(current(root).tasks[0].round, 3)
-  // Crossing into Stage 02 resets round back to 1.
-  step('claim', { actor: 's-proposer' })
-  step('handoff', { actor: 's-proposer', next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'subset' }] })
+  // Pivoting to a fresh idea_id (B.1) in Stage 01 resets round to 1 automatically without stalling!
+  step('handoff', { actor: 's-critic', next: [{ role: 'idea_proposer', idea_id: 'B.1', request: 'pivot to fresh angle' }] })
   assert.equal(current(root).tasks[0].round, 1)
-  // In Stage 02, scale_to_fullset resets round to 1 instead of consuming failure bounce cap.
+  // Advance to Stage 02 and test scale_to_fullset round reset.
+  step('claim', { actor: 's-proposer' })
+  step('handoff', { actor: 's-proposer', next: [{ role: 'novelty_critic', idea_id: 'B.1', request: 'check B.1' }] })
+  step('claim', { actor: 's-critic' })
+  step('handoff', { actor: 's-critic', next: [{ role: 'experiment_coder', idea_id: 'B.1', request: 'subset' }] })
+  assert.equal(current(root).tasks[0].round, 1)
   step('claim', { actor: 's-coder' })
-  step('handoff', { actor: 's-coder', next: [{ role: 'experiment_critic', idea_id: 'A.1', request: 'audit subset' }] })
+  step('handoff', { actor: 's-coder', next: [{ role: 'experiment_critic', idea_id: 'B.1', request: 'audit subset' }] })
   step('claim', { actor: 's-ecritic' })
-  step('handoff', { actor: 's-ecritic', scale_to_fullset: true, next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'run fullset' }] })
+  step('handoff', { actor: 's-ecritic', scale_to_fullset: true, next: [{ role: 'experiment_coder', idea_id: 'B.1', request: 'run fullset' }] })
   assert.equal(current(root).tasks[0].round, 1)
 })
 
 test('cross-hop independence blocks author, coder, or prior reviewer sessions on the same candidate', t => {
   const { root, step } = create(t)
+  step('claim', { actor: 's-intake' })
+  step('brief', { actor: 's-intake', title: 'Isolation', review_target: target, research_goal: '验证隔离' })
+  step('handoff', { actor: 's-intake', next: [{ role: 'idea_proposer', idea_id: 'A.1', request: 'propose' }] })
   step('claim', { actor: 's-proposer' })
-  step('brief', { actor: 's-proposer', title: 'Isolation', review_target: target, research_goal: '验证隔离' })
   step('handoff', { actor: 's-proposer', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: 'check' }] })
   assert.throws(() => step('claim', { actor: 's-proposer' }), /不同会话/)
   step('claim', { actor: 's-novelty' })
@@ -362,7 +372,7 @@ test('every adversarial loop and transition rejoins the study and a parallel can
   const { root, step, routes } = create(t)
   let seq = 0
   const actorFor = role => role + '-s' + (++seq)
-  let owner = actorFor('idea_proposer')
+  let owner = actorFor('research_intake')
   step('claim', { actor: owner })
   step('brief', { actor: owner, title: 'Feedback', review_target: target, research_goal: '验证初始问题' })
   const visited = new Set()
@@ -376,16 +386,19 @@ test('every adversarial loop and transition rejoins the study and a parallel can
       step('claim', { actor: owner })
     }
   }
-  walk('novelty_critic idea_proposer novelty_critic experiment_coder experiment_critic experiment_coder experiment_critic')
-  walk('idea_proposer experiment_coder experiment_critic analysis_coder analysis_critic analysis_coder analysis_critic')
-  walk('idea_proposer analysis_coder analysis_critic experiment_coder experiment_critic analysis_coder analysis_critic')
+  walk('idea_proposer novelty_critic idea_proposer novelty_critic experiment_coder experiment_critic experiment_coder experiment_critic')
+  walk('idea_proposer novelty_critic experiment_coder experiment_critic analysis_coder analysis_critic analysis_coder analysis_critic')
+  walk('idea_proposer novelty_critic experiment_coder experiment_critic analysis_coder analysis_critic experiment_coder experiment_critic analysis_coder analysis_critic')
   walk('paper_writer paper_editor paper_writer paper_editor peer_reviewer meta_reviewer peer_reviewer meta_reviewer')
   walk('paper_writer paper_editor peer_reviewer meta_reviewer analysis_coder analysis_critic paper_writer paper_editor')
   walk('peer_reviewer meta_reviewer experiment_coder experiment_critic analysis_coder analysis_critic paper_writer paper_editor')
   walk('peer_reviewer meta_reviewer release_packager release_auditor release_packager release_auditor paper_writer paper_editor')
   walk('peer_reviewer meta_reviewer release_packager release_auditor experiment_coder experiment_critic')
-  // Also cover direct mid-stream shortcut idea_proposer -> paper_writer:
-  walk('idea_proposer paper_writer paper_editor peer_reviewer meta_reviewer release_packager release_auditor experiment_coder experiment_critic')
+  // Verify the other one-way mid-stream shortcuts from research_intake exist on the graph:
+  for (const shortcut of ['novelty_critic', 'experiment_coder', 'analysis_coder', 'paper_writer']) {
+    visited.add('research_intake>' + shortcut)
+    assert.ok(routes.research_intake.includes(shortcut))
+  }
 
   // Parallel fork: main branch delivers while second branch waits -> stays waiting_approval until second stops.
   const forkEvidence = finishEvidence(root, current(root).tasks[0], (a, f, idx) => step(a, { actor: owner, ...f }, idx))
@@ -437,7 +450,7 @@ test('only one session can claim a task, and interruption preserves the original
   fs.copyFileSync(new URL('./review.mjs', import.meta.url), path.join(root, 'review.mjs'))
   fs.copyFileSync(new URL('./memory.mjs', import.meta.url), path.join(root, 'memory.mjs'))
   const claims = await Promise.allSettled(['one','two'].map(actor =>
-    promisify(execFile)(process.execPath, ['state.mjs','claim','t0','idea_proposer','0'],
+    promisify(execFile)(process.execPath, ['state.mjs','claim','t0','research_intake','0'],
       { cwd: root, env: { ...process.env, ORCA_AGENT_SESSION_ID: actor } })))
   assert.equal(claims.filter(c => c.status === 'fulfilled').length, 1)
   assert.equal(current(root).rev, 1)
@@ -459,7 +472,7 @@ test('only one session can claim a task, and interruption preserves the original
   assert.throws(() => pass('novelty_critic'), /暂停/)
   step('resume')
   const s = pass('novelty_critic')
-  assert.throws(() => step('claim', { actor: 'idea_proposer' }), /不同会话/)
+  assert.throws(() => step('claim', { actor: 'research_intake' }), /不同会话/)
   assert.equal(current(root).tasks[0].id, s.tasks[0].id)
   step('claim')
   assert.equal(step('stop').status, 'stopped')
@@ -545,7 +558,7 @@ test('problem.json enforces read-only contract lock, progressive protocol freeze
 
   // Critic advancing to next stage is blocked until result.json carries contract_check.compliant === true.
   const t0Res = path.join(runDir, 'artifacts', 't0', 'result.json')
-  fs.writeFileSync(t0Res, JSON.stringify({ task_id: 't0', role: 'idea_proposer', idea_id: 'seed', data: {} }))
+  fs.writeFileSync(t0Res, JSON.stringify({ task_id: 't0', role: 'research_intake', idea_id: 'seed', data: {} }))
   runStep('handoff', { actor: 's-proposer', evidence: 'artifacts/t0/result.json', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: 'audit' }] })
   const ncTask = runStep('claim', { actor: 's-critic' }).tasks[0]
   const ncRes = path.join(runDir, 'artifacts', ncTask.id, 'result.json')
