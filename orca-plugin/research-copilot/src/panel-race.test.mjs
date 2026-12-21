@@ -165,35 +165,36 @@ test('the panel settings present current role profiles by module', () => {
   const app = mount()
   const bundle = JSON.parse(fs.readFileSync(new URL('../role-prompts.json', import.meta.url), 'utf8'))
   const roles = Object.keys(bundle).filter(name => name.startsWith('roles/'))
-  assert.equal(roles.length, 16)
+  assert.equal(roles.length, 12)
   const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
   app.state.profiles = roles.map(prompt => roleProfile(bundle[prompt], prompt.split('/')[1].slice(0, -3), graph).profile)
-  app.state.profileId = 'meta_idea_refiner'
+  app.state.profileId = 'release_auditor'
   const view = app.renderRoleGuide()
-  assert.equal((view.match(/<option /g) || []).length, 16)
+  assert.equal((view.match(/<option /g) || []).length, 12)
   assert.equal((view.match(/<optgroup /g) || []).length, 6)
-  assert.match(view, /Meta-Review Idea Refiner/)
+  assert.match(view, /Release Auditor/)
   assert.match(view, /查看 result\.json 格式/)
-  assert.match(view, /<pre>[\s\S]*meta_idea_refiner[\s\S]*blocking_ids[\s\S]*<\/pre>/)
+  assert.match(view, /<pre>[\s\S]*release_auditor[\s\S]*blocking_issues[\s\S]*<\/pre>/)
   assert.match(view, /可沟通角色/)
-  assert.match(view, /元评审<\/code> 上游，仅可回问/)
-  assert.match(view, /补做指定消融，可交给 <code>消融编码<\/code>/)
+  assert.match(view, /交付整理员<\/code> 双向交接/)
+  assert.match(view, /数字引文或方法描述错配，回修稿，可交给 <code>论文作者<\/code>/)
   assert.doesNotMatch(view, /\{\{workflow\./)
-  assert.doesNotMatch(view, /baseline_coding|idea_generator|validation_filter/)
+  assert.doesNotMatch(view, /meta_idea_refiner|idea_generator|validation_filter/)
 })
 
 test('workflow map uses the run graph, marks all branches and follows the active area', () => {
   const panel = mount()
   const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
+  const edgeCount = Object.values(graph.routes).reduce((sum, list) => sum + list.length, 0)
   const roleLabels = Object.fromEntries(Object.keys(graph.routes).map(id => [id,id]))
   const d = {run:{status:'running'}, workflow:{graph, roleLabels, tasks:[
-    { role:'subset_coding', state:'active' }, { role:'idea_evolver', state:'waiting' }
+    { role:'experiment_coder', state:'active' }, { role:'idea_proposer', state:'waiting' }
   ]}}
-  const map = panel.flowDiagram(d, { novelty_checker: 'active' })
-  assert.equal((map.match(/data-map-node=/g) || []).length, 18)
-  assert.equal((map.match(/class="wf-edge/g) || []).length, 25)
-  assert.match(map, /subset_coding" class="wf-node[^"]*current active/)
-  assert.match(map, /idea_evolver" class="wf-node[^"]*current waiting/)
+  const map = panel.flowDiagram(d, { novelty_critic: 'active' })
+  assert.equal((map.match(/data-map-node=/g) || []).length, 14)
+  assert.equal((map.match(/class="wf-edge/g) || []).length, edgeCount)
+  assert.match(map, /experiment_coder" class="wf-node[^"]*current active/)
+  assert.match(map, /idea_proposer" class="wf-node[^"]*current waiting/)
   assert.match(map, /wf-edge moving/)
   assert.equal((map.match(/class="wf-stream"/g) || []).length, 1)
   assert.match(map, /class="wf-comet"/)
@@ -204,32 +205,32 @@ test('workflow map uses the run graph, marks all branches and follows the active
   d.run.status = 'running'
   assert.match(panel.renderFlowCard(d), /全图/)
   const view = {clientWidth:350,clientHeight:360}
-  const columns = ['human','limitation_extractor','subset_coding','ablation_planner','initial_drafter','peer_reviewer','meta_reviewer','outputs']
+  const columns = ['human','idea_proposer','experiment_coder','analysis_coder','paper_writer','peer_reviewer','release_packager','outputs']
   const xs = columns.map(role => panel.mapNodes[role][0])
   assert.ok(xs.every((x,i) => !i || x > xs[i - 1]))
-  const start = panel.mapPose(view, {cx:256, cy:152})
-  const end = panel.mapPose(view, {cx:1186, cy:152})
+  const start = panel.mapPose(view, {cx:256, cy:118})
+  const end = panel.mapPose(view, {cx:1186, cy:118})
   assert.ok(end.x < start.x)
   assert.equal(start.y, end.y)
-  assert.ok(panel.mapPose(view, {mode:'fit',cx:256,cy:152}).scale < start.scale)
+  assert.ok(panel.mapPose(view, {mode:'fit',cx:256,cy:118}).scale < start.scale)
   d.run.status = 'completed'
   d.workflow.tasks = []
   assert.match(panel.flowDiagram(d), /outputs" class="wf-node[^"]*current complete/)
-  graph.routes.initial_drafter.push('novelty_checker')
-  assert.equal((panel.flowDiagram(d).match(/class="wf-edge/g) || []).length, 26)
+  graph.routes.paper_writer.push('novelty_critic')
+  assert.equal((panel.flowDiagram(d).match(/class="wf-edge/g) || []).length, edgeCount + 1)
 })
 
 test('the running study exposes all current roles on draggable agent cards', () => {
   const panel = mount()
   const ids = Object.keys(graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8')).routes)
     .filter(id => !['human','outputs'].includes(id))
-  const run = {run_id:'old',agents:Object.fromEntries(ids.map(id => [id, {agent:id === 'subset_coding' ? 'codex' : ''}]))}
+  const run = {run_id:'old',agents:Object.fromEntries(ids.map(id => [id, {agent:id === 'experiment_coder' ? 'codex' : ''}]))}
   Object.assign(panel.state, {detail:{run,workflow:{}},installedAgentsLoaded:true,installedAgents:[{id:'codex'}]})
   const view = panel.renderReassignCard(run)
-  assert.equal((view.match(/data-role-drag=/g) || []).length, 16)
+  assert.equal((view.match(/data-role-drag=/g) || []).length, 12)
   assert.match(view, /data-drop-agent="__auto__"/)
   assert.match(view, /data-action="card-settings"/)
-  assert.doesNotMatch(view, /baseline_coding|limitation_verifier|validation_filter/)
+  assert.doesNotMatch(view, /meta_idea_refiner|limitation_verifier|validation_filter/)
 })
 
 test('the lamp itself changes radius and brightness, then stops on disconnection', () => {

@@ -62,6 +62,14 @@ const DEFAULT_PERSONALIZATION: Personalization = { background: '', accent: '', c
 const workflowRoleIds = Object.keys(WORKFLOW_ROLES)
 const defaultAgent = 'antigravity'
 const roleAgents: Record<string, string> = {
+  novelty_critic: 'codex',
+  experiment_coder: 'claude', experiment_critic: 'codex',
+  analysis_coder: 'claude', analysis_critic: 'codex',
+  paper_writer: 'claude',
+  peer_reviewer: 'codex',
+  release_packager: 'claude', release_auditor: 'codex'
+}
+const legacyRoleAgents: Record<string, string> = {
   subset_coding: 'claude', fullset_coding: 'claude', ablation_coding: 'claude',
   paper_enhancer: 'claude', peer_reviewer: 'codex', meta_reviewer: 'codex'
 }
@@ -297,7 +305,7 @@ function effectiveRunAgents(configAgents: unknown, configOverrides: unknown): Re
   const globalOverrides = readGlobalAgentOverrides()
   const projectOverrides = normalizeOverrideMap(configOverrides)
   const fallback = baseAgentMap()
-  const roles = workflowRoleIds.filter(role => role !== 'meta_idea_refiner')
+  const roles = workflowRoleIds
   const out: Record<string, Record<string, any>> = {}
   for (const role of roles) {
     const entry = mergeAgentEntry(base[role] || fallback[role], globalOverrides[role], projectOverrides[role])
@@ -1605,14 +1613,14 @@ async function beginStudy(orca: OrcaWorkerApi, input: any) {
   const agent = String(input.agent || '').trim()
   const model = String(input.model || '').trim()
   const effort = String(input.effort || '').trim()
-  if (!agent || (effort && !model)) return { started: false, message: '请先选择局限提取角色使用的 Agent 和模型' }
-  if (launchingStudies.has(project)) return { started: false, message: '正在打开局限提取对话。' }
+  if (!agent || (effort && !model)) return { started: false, message: '请先选择方案构思角色使用的 Agent 和模型' }
+  if (launchingStudies.has(project)) return { started: false, message: '正在打开方案构思对话。' }
   launchingStudies.add(project)
   try {
     const pool = process.env.RESEARCH_COPILOT_SKILL_POOL || pluginSkillPool()
     const library = process.env.RESEARCH_COPILOT_SKILL_LIBRARY || path.join(os.homedir(), '.researchcopilot', 'skills-library.json')
     const { defaults: roles } = await projectDefaults(orca, project)
-    roles.limitation_extractor = { agent, ...(model && { model }), ...(effort && { effort }) }
+    roles.idea_proposer = { agent, ...(model && { model }), ...(effort && { effort }) }
     const study = prepareStudy(project, roles, pool, library)
     const launched = await launchProblemAgentViaCli(agent, project, study.prompt, model, effort)
     if (!launched.ok && !launched.unsupported) return { started: false, runId: study.id, message: launched.message }
@@ -1627,7 +1635,7 @@ async function beginStudy(orca: OrcaWorkerApi, input: any) {
     }
     orca.panels.post('runs.changed', { runId: study.id, reason: 'research.begin' })
     orca.panels.post('projects.changed', { projectPath: project, reason: 'research.begin' })
-    return { started: true, runId: study.id, message: '已打开局限提取对话。请在对话中说明研究目标。' }
+    return { started: true, runId: study.id, message: '已打开方案构思对话。请在对话中说明研究目标。' }
   } catch (error) {
     return { started: false, message: errorText(error) }
   } finally {
@@ -1878,7 +1886,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         deliverables: [],
         acceptance: {},
         default_agent: defaultAgent,
-        role_agents: roleAgents,
+        role_agents: legacyRoleAgents,
         notes: '空问题包模板：请与 Agent 对话，由 Agent 根据用户想法补全此问题包。'
       }
       fs.mkdirSync(problemDir, { recursive: true })

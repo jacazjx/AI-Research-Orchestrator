@@ -1117,8 +1117,9 @@
             if (state.runs.length) state.justStarted = false;
             state.agentCards = Array.isArray(res.agentCards) ? res.agentCards : [];
             state.hideDefaultCards = !!res.hideDefaultCards;
-            var entry = res.assignments && res.assignments.limitation_extractor;
-            if (entry && (projectChanged || JSON.stringify(entry) !== JSON.stringify(state.assignments.limitation_extractor))) {
+            var entry = res.assignments && (res.assignments.idea_proposer || res.assignments.limitation_extractor);
+            var prevEntry = state.assignments && (state.assignments.idea_proposer || state.assignments.limitation_extractor);
+            if (entry && (projectChanged || JSON.stringify(entry) !== JSON.stringify(prevEntry))) {
               state.problemAgent = entry.agent;
               state.problemModel = entry.model || '';
               state.problemEffort = entry.effort || '';
@@ -1731,17 +1732,14 @@
         // Layout only. The run's copy of WORKFLOW.md supplies every actual edge.
         var mapW = 1442, mapH = 348;
         var mapNodes = {
-          human: [86, 152, 'person'],
-          limitation_extractor: [256, 152, 'search'], novelty_checker: [256, 84, 'check'],
-          idea_evolver: [256, 288, 'idea'],
-          subset_coding: [442, 84, 'code'], subset_critic: [442, 152, 'check'],
-          fullset_coding: [442, 220, 'code'], fullset_critic: [442, 288, 'check'],
-          ablation_planner: [628, 84, 'list'], ablation_coding: [628, 152, 'code'],
-          ablation_critic: [628, 220, 'check'],
-          initial_drafter: [814, 220, 'doc'], paper_enhancer: [814, 152, 'edit'],
-          peer_reviewer: [1000, 152, 'check'], rebuttal_planner: [1000, 220, 'list'],
-          meta_reviewer: [1186, 220, 'check'], meta_idea_refiner: [1186, 152, 'idea'],
-          outputs: [1356, 152, 'flag']
+          human: [86, 118, 'person'],
+          idea_proposer: [256, 118, 'idea'], novelty_critic: [256, 224, 'check'],
+          experiment_coder: [442, 118, 'code'], experiment_critic: [442, 224, 'check'],
+          analysis_coder: [628, 118, 'list'], analysis_critic: [628, 224, 'check'],
+          paper_writer: [814, 118, 'edit'], paper_editor: [814, 224, 'doc'],
+          peer_reviewer: [1000, 118, 'search'], meta_reviewer: [1000, 224, 'check'],
+          release_packager: [1186, 118, 'list'], release_auditor: [1186, 224, 'check'],
+          outputs: [1356, 224, 'flag']
         };
         var mapSymbols = {
           person: 'M12 4a3 3 0 1 0 .01 0M5 20v-2a7 5 0 0 1 14 0v2',
@@ -1755,19 +1753,27 @@
           flag: 'M5 22V3q4-2 8 0t7 0v10q-3 2-7 0t-8 0'
         };
         var mapBands = [
-          [256, '01   构思'], [442, '02   评估'], [628, '03   分析'],
-          [814, '04   写作'], [1000, '05   同行评审'], [1186, '06   元评审']
+          [256, '01   构思'], [442, '02   实验'], [628, '03   分析'],
+          [814, '04   写作'], [1000, '05   评审'], [1186, '06   交付']
         ];
 
-        // Route feedback links around the columns, leaving the node labels upright.
+        // Route stage transitions, mid-stream shortcuts (top rail), and upstream retreats (bottom rail).
         var mapDetours = {
-          'idea_evolver>subset_coding': 'M320 279 H329 Q339 279 339 269 V106 Q339 94 351 94 H376',
-          'subset_critic>idea_evolver': 'M378 152 H366 Q356 152 356 162 V208 Q356 220 344 220 H268 Q256 220 256 232 V267',
-          'fullset_critic>idea_evolver': 'M378 297 H322',
-          'fullset_critic>ablation_planner': 'M506 288 H523 Q535 288 535 276 V96 Q535 84 547 84 H562',
-          'ablation_critic>fullset_coding': 'M564 220 H542 Q535 208 528 220 H508',
-          'rebuttal_planner>paper_enhancer': 'M960 201 V196 Q960 186 950 186 H866 Q856 186 856 176 V173',
-          'meta_idea_refiner>ablation_coding': 'M1186 133 V69 Q1186 56 1173 56 H733 Q721 56 721 68 V140 Q721 152 709 152 H694'
+          'novelty_critic>experiment_coder': 'M320 224 H339 Q349 224 349 214 V128 Q349 118 359 118 H376',
+          'experiment_critic>analysis_coder': 'M506 224 H525 Q535 224 535 214 V128 Q535 118 545 118 H562',
+          'analysis_critic>paper_writer': 'M692 224 H711 Q721 224 721 214 V128 Q721 118 731 118 H748',
+          'paper_editor>peer_reviewer': 'M878 224 H897 Q907 224 907 214 V128 Q907 118 917 118 H934',
+          'meta_reviewer>release_packager': 'M1064 224 H1083 Q1093 224 1093 214 V128 Q1093 118 1103 118 H1120',
+          'idea_proposer>analysis_coder': 'M256 99 V68 Q256 58 266 58 H618 Q628 58 628 68 V97',
+          'idea_proposer>paper_writer': 'M256 99 V56 Q256 46 266 46 H804 Q814 46 814 56 V97',
+          'experiment_critic>idea_proposer': 'M442 243 V278 Q442 288 432 288 H180 Q170 288 170 278 V128 Q170 118 180 118 H190',
+          'analysis_critic>idea_proposer': 'M628 243 V294 Q628 304 618 304 H172 Q162 304 162 294 V128 Q162 118 172 118 H190',
+          'analysis_critic>experiment_coder': 'M564 224 H549 Q539 224 539 214 V134 Q539 124 529 124 H508',
+          'meta_reviewer>paper_writer': 'M936 224 H921 Q911 224 911 214 V134 Q911 124 901 124 H880',
+          'meta_reviewer>analysis_coder': 'M1000 243 V282 Q1000 292 990 292 H735 Q725 292 725 282 V134 Q725 124 715 124 H694',
+          'meta_reviewer>experiment_coder': 'M1000 243 V298 Q1000 308 990 308 H549 Q539 308 539 298 V134 Q539 124 529 124 H508',
+          'release_auditor>paper_writer': 'M1186 243 V312 Q1186 322 1176 322 H921 Q911 322 911 312 V134 Q911 124 901 124 H880',
+          'release_auditor>experiment_coder': 'M1186 243 V324 Q1186 334 1176 334 H535 Q525 334 525 324 V134 Q525 124 515 124 H508'
         };
 
         function workflowPath(a, b, routes) {
@@ -1813,15 +1819,14 @@
           });
           svg += '</defs>';
           mapBands.forEach(function (band) {
-            svg += '<rect class="wf-band" x="' + (band[0]-79) + '" y="17" width="158" height="313" rx="15"/>' +
+            svg += '<rect class="wf-band" x="' + (band[0]-79) + '" y="17" width="158" height="254" rx="15"/>' +
               '<text class="wf-caption" text-anchor="middle" x="' + band[0] + '" y="42">' + band[1] + '</text>';
           });
           Object.keys(graph.routes).forEach(function (a) {
             graph.routes[a].forEach(function (b) {
               var edge = a + '>' + b;
               var live = previous && previous[a] && !active[a] && active[b] && !previous[b] && active[b] !== 'paused';
-              var back = mapNodes[b][0] < mapNodes[a][0] || (mapNodes[b][0] === mapNodes[a][0] &&
-                (graph.routes[b] || []).includes(a) && (a === 'novelty_checker' || /_critic$/.test(a)));
+              var back = mapNodes[b][0] < mapNodes[a][0] || (mapNodes[b][0] === mapNodes[a][0] && mapNodes[b][1] < mapNodes[a][1]);
               var title = labels[a] + ' → ' + labels[b] + (graph.conditions[edge] ? ' · ' + graph.conditions[edge] : '');
               var line = workflowPath(a, b, graph.routes);
               svg += '<path class="wf-edge' + (back ? ' return' : '') + (live ? ' moving' : '') + '" data-to="' + b + '" d="' +
@@ -2137,6 +2142,8 @@
             esc(plan.research_goal || (run.status === 'cancelled' ? '研究已取消' : '待与用户确认')) + '</div></div>' +
             (plan.review_target ? '<div class="event-main"><div class="event-name">投稿目标与对照方向</div><div class="small">' +
               esc([plan.review_target.venue, plan.review_target.edition, plan.review_target.direction].join(' · ')) + '</div></div>' : '') +
+            (plan.checkpoints && plan.checkpoints.length ? '<div class="event-main"><div class="event-name">人工确认节点</div><div class="small">' +
+              esc(plan.checkpoints.join(' · ')) + '</div></div>' : '') +
             '<div class="event-name">当前任务</div>' +
             (steps || '<div class="small muted">没有待执行的计划。</div>') + '</div>';
 
@@ -2148,7 +2155,7 @@
           flow.tasks.forEach(function (task) {
             live += callout(task.state === 'waiting' ? 'warning' : 'accent',
               label(task.role) + ' · ' + names[task.state],
-              '<div class="event-msg">' + esc(task.id + ' · ' + task.idea_id) + '</div>' +
+              '<div class="event-msg">' + esc(task.id + ' · ' + task.idea_id + (task.round > 1 ? ' · 第 ' + task.round + ' 轮' : '')) + '</div>' +
               (task.question ? '<div class="small">' + esc(task.question) + '</div>' : '') +
               (task.evidence ? '<div class="event-msg">输入依据 · ' + esc(task.evidence) + '</div>' : '') +
               (task.owner ? '<code class="path">' + esc(task.owner) + '</code>' :

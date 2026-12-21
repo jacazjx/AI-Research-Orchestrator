@@ -9,20 +9,20 @@
 ## 0.3.1 在 Orca 中开展研究
 
 1. 点击「编辑工作流」查看或修改项目中的 `.research_copilot/WORKFLOW.md`。[默认工作流](orca-plugin/research-copilot/WORKFLOW.md)定义交接路径，[共享记忆规范](orca-plugin/research-copilot/STATE.md)定义如何认领任务、记录证据和处理分支。项目已有自定义工作流时保留原文件。协作图须按默认模板一行写一条箭头。
-2. 选择负责局限提取的 Agent，点击「开始研究」。插件只打开第一个角色。它和你确认目标、预算与交付物，记录到共享记忆后交接给新颖性检查。
-3. 16 个角色在同一工作区按需接力。当前角色根据证据选择下一步，先提交交接，再通过 Orca 原生会话通知接手者。接手者自己认领、执行和更新状态。局限提取会话可以退出。
-4. 面板列出各分支的任务、认领会话、待答问题和交付物。待认领任务可以按原编号补发。页面刷新只读取状态，暂停或取消时还需由执行者停止在途计算。
+2. 选择负责方案构思的 Agent，点击「开始研究」。插件只打开第一个角色。它和你确认目标、预算与交付物，记录到共享记忆后按已有材料路由或提交查新裁判。
+3. 6 个阶段各配置 2 个异构 Agent（共 12 个角色），共享项目根目录下的公共工作区（`./src/`、`./manuscript/`、`./literature/`、`./logs/`），在 `.research/runs/<id>/` 中通过“正方建构 ⚔️ 反方质疑与放行”的博弈闭环推进（内置轮次熔断与跨跳隔离）。
+4. 面板列出各分支的任务、阶段内博弈轮次、认领会话、待答问题、人工确认节点和交付物。待认领任务可以按原编号补发。页面刷新只读取状态，暂停或取消时还需由执行者停止在途计算。
 
-| 模块 | 角色 | 数量 |
-| --- | --- | --- |
-| 构思 | [提取局限](prompts/roles/limitation_extractor.md)、[新颖性检查](prompts/roles/novelty_checker.md)、[想法演化](prompts/roles/idea_evolver.md) | 3 |
-| 评估 | [子集编码](prompts/roles/subset_coding.md)、[子集评议](prompts/roles/subset_critic.md)、[全集编码](prompts/roles/fullset_coding.md)、[全集评议](prompts/roles/fullset_critic.md) | 4 |
-| 分析 | [消融规划](prompts/roles/ablation_planner.md)、[消融编码](prompts/roles/ablation_coding.md)、[消融评议与改进](prompts/roles/ablation_critic.md) | 3 |
-| 写作 | [论文初稿](prompts/roles/initial_drafter.md)、[修订论文](prompts/roles/paper_enhancer.md) | 2 |
-| 同行评审 | [同行评审](prompts/roles/peer_reviewer.md)、[逐条回应](prompts/roles/rebuttal_planner.md) | 2 |
-| 元评审 | [元评审](prompts/roles/meta_reviewer.md)、[元评审后改进](prompts/roles/meta_idea_refiner.md) | 2 |
+| 阶段 | 正方（建构 / 执行） | 反方（博弈 / 裁决） | 数量 |
+| --- | --- | --- | --- |
+| 01 构思 | [方案构思者](prompts/roles/idea_proposer.md)（Antigravity） | [查新与立项裁判](prompts/roles/novelty_critic.md)（Codex） | 2 |
+| 02 实验 | [实验工程师](prompts/roles/experiment_coder.md)（Claude） | [实验审计官](prompts/roles/experiment_critic.md)（Codex） | 2 |
+| 03 分析 | [分析工程师](prompts/roles/analysis_coder.md)（Claude） | [机制质疑官](prompts/roles/analysis_critic.md)（Codex） | 2 |
+| 04 写作 | [论文作者](prompts/roles/paper_writer.md)（Claude） | [独立读者编辑](prompts/roles/paper_editor.md)（Antigravity） | 2 |
+| 05 评审 | [独立审稿人](prompts/roles/peer_reviewer.md)（Codex） | [元评审主席](prompts/roles/meta_reviewer.md)（Antigravity） | 2 |
+| 06 交付 | [交付整理员](prompts/roles/release_packager.md)（Claude） | [一致性审计官](prompts/roles/release_auditor.md)（Codex） | 2 |
 
-在 Dashboard 的「全局设置」中单击角色，可查看职责、输入、执行、交付、结果格式、可沟通角色、判断与交接、边界、经验教训和可选技能。项目侧栏的「设置」也提供同一份角色说明。选择「开始研究」时，插件将[共用规则](prompts/common.md)和 16 份角色文件保存到本次研究的 `prompts/`。接手者读取自己的角色文件和共享记忆，已有研究沿用创建时的版本。
+在 Dashboard 的「全局设置」中单击角色，可查看职责、输入、执行、交付、结果格式、可沟通角色、判断与交接、边界、经验教训和可选技能。项目侧栏的「设置」也提供同一份角色说明。选择「开始研究」时，插件确保项目根目录存在 `src/`、`manuscript/`、`literature/`、`logs/` 公共工作区目录，并将[共用规则](prompts/common.md)和 12 份角色文件保存到本次研究的 `prompts/`。接手者读取自己的角色文件和共享记忆，已有研究沿用创建时的版本。
 
 修改 `prompts/roles/` 中的 Markdown 后，运行 `python scripts/gen_prompts.py` 更新独立安装包。开发目录直接读取 Markdown。
 
@@ -50,7 +50,7 @@
 
 论文阶段可按需使用 [共享技能目录](orca-plugin/research-copilot/README.md#共享技能池) 中的 `paper-writing`、`paper-review`、`paper-policy`、`writing-quality-check`、`latex-citation-curator` 和 `paper-figures-tables`，分别处理整稿组织、内部评审、规则适用性、阅读障碍、引文和图表。
 
-同行评审和元评审按 `review_target` 核实目标场所的量表。每次打分前，各自对照目标会议或期刊至少 10 篇正式论文，覆盖至少两个发表年份。同方向优先，不足时从该场所其他方向补足，比较论证、证据、可读性和复现条件。技术创新性另与最接近的相关工作比较。先写 `comparison.json` 并提交 `compare`，再写带六项诊断分、总评及置信度的 `result.json`。没有公开总分量表时标明内部模拟分。样本不足时不打分。详见 [论文评分规范](orca-plugin/research-copilot/SCORING.md)。
+同行评审和元评审遵循 [论文评分规范](orca-plugin/research-copilot/SCORING.md) 的分层机制：已确认 `review_target` 的首次正式评审使用 `venue_full`（目标会议或期刊至少 10 篇跨年正式论文，同方向优先，不足时同场所其他方向补足）；同目标场所修稿复审或元评审仲裁可使用 `venue_delta` 复核并校准已有基线样本池；未定投稿场所或内部报告可使用 `general` 通用 1–5 模拟量表。先写 `comparison.json` 并提交 `compare`，再写带六项诊断分、总评及置信度的 `result.json`。
 
 同行评审在 `review.md` 与 `result.json` 中单独报告可读性。评审者检查叙事、语言、符号与图表，在 `issues.csv` 标出阅读障碍的原文位置、影响、修改建议和复读标准。逐条回应和修订沿用同一编号，独立评审者重读修订稿后再判断问题是否解决。
 

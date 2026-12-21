@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
 import type { RunDetail } from './protocol'
-import { current, readPlan, readLessons, initialize, graphFor, roleProfile, taskPrompt, WORKFLOW_ROLES } from './memory.mjs'
+import { current, readPlan, readLessons, initialize, graphFor, roleProfile, taskPrompt, WORKFLOW_ROLES, WORKSPACE_DIRS } from './memory.mjs'
 
 const template = fileURLToPath(new URL('../WORKFLOW.md', import.meta.url))
 
@@ -24,7 +24,8 @@ function promptFiles() {
 
 export function roleProfiles(project?: string) {
   const local = project && path.join(project, '.research_copilot', 'WORKFLOW.md')
-  const source = local && fs.existsSync(local) ? local : template
+  const useLocal = local && fs.existsSync(local) && !/^\s*human\s*-->\s*limitation_extractor\b/m.test(fs.readFileSync(local, 'utf8'))
+  const source = useLocal ? local : template
   const files = promptFiles()
   const graph = graphFor(fs.readFileSync(source, 'utf8'))
   return Object.keys(WORKFLOW_ROLES).map(id => roleProfile(files['roles/' + id + '.md'], id, graph).profile)
@@ -52,7 +53,13 @@ export function projectWorkflow(project: string): string {
     throw new Error('研究工作流目录不可用')
   }
   const file = path.join(home, 'WORKFLOW.md')
-  if (!fs.existsSync(file)) fs.copyFileSync(template, file, fs.constants.COPYFILE_EXCL)
+  if (!fs.existsSync(file)) {
+    fs.copyFileSync(template, file, fs.constants.COPYFILE_EXCL)
+  } else if (/^\s*human\s*-->\s*limitation_extractor\b/m.test(fs.readFileSync(file, 'utf8'))) {
+    const backup = path.join(home, 'WORKFLOW.legacy.md')
+    if (!fs.existsSync(backup)) fs.copyFileSync(file, backup)
+    fs.copyFileSync(template, file)
+  }
   return file
 }
 
@@ -118,6 +125,7 @@ export function prepareStudy(project: string, roles: object, pool: string, libra
   const id = 'agent-' + randomUUID()
   const root = path.join(project, '.research', 'runs', id)
   fs.mkdirSync(root, { recursive: true })
+  for (const dir of WORKSPACE_DIRS) fs.mkdirSync(path.join(project, dir), { recursive: true })
   const intake = snapshotSkills(root, pool, library)
   fs.writeFileSync(path.join(root, 'WORKFLOW.md'), content)
   for (const file of ['STATE.md', 'SCORING.md']) {
@@ -160,11 +168,12 @@ export function reassignStudy(dir: string, roles: string[], agent: string, model
 }
 
 function studyPhase(role: string) {
-  if (role?.startsWith('subset_') || role?.startsWith('fullset_')) return 'experimentation'
-  if (role?.startsWith('ablation_')) return 'ablation'
-  if (role?.startsWith('meta_')) return 'meta_review'
-  if (['initial_drafter', 'paper_enhancer'].includes(role)) return 'drafting'
-  if (['peer_reviewer', 'rebuttal_planner'].includes(role)) return 'review'
+  if (role?.startsWith('experiment_')) return 'experimentation'
+  if (role?.startsWith('analysis_')) return 'ablation'
+  if (role?.startsWith('paper_')) return 'drafting'
+  if (role === 'peer_reviewer') return 'review'
+  if (role === 'meta_reviewer') return 'meta_review'
+  if (role?.startsWith('release_')) return 'integrity'
   return 'ideas'
 }
 

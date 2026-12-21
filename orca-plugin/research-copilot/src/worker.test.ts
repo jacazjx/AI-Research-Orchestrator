@@ -286,8 +286,8 @@ test('lists all projects, persists tags and opens a project workspace', async ()
   assert.equal(b.workspaceId, 'w2')
   assert.equal(b.runs.length, 0)
   assert.ok(listed.defaultParentDir)
-  assert.ok(listed.globalAgents.subset_coding)
-  assert.ok(listed.globalAgents.meta_idea_refiner)
+  assert.ok(listed.globalAgents.experiment_coder)
+  assert.ok(listed.globalAgents.release_auditor)
 
   const tagged: any = await worker.request('projects.tag', { projectKey: a.key, tag: 'research' })
   assert.equal(tagged.ok, true, tagged.message)
@@ -448,6 +448,7 @@ test('creates an empty problem pack, launches an agent to fill it and initialize
   assert.equal(template.research_question, '')
   assert.equal(template.role_agents.subset_coding, 'claude')
   assert.equal(template.role_agents.baseline_coding, undefined)
+  assert.equal(template.role_agents.validation_filter, undefined)
 
   let listed: any = await worker.request('runs.list', {})
   assert.equal(listed.problems.length, 1)
@@ -695,7 +696,10 @@ test('global agent settings apply to projects but project reassignment wins', as
 
   const initial: any = await worker.request('global.agents.get', {})
   assert.equal(initial.agents.peer_reviewer.agent, 'codex')
-  assert.equal(initial.agents.limitation_extractor.agent, 'antigravity')
+  assert.equal(initial.agents.meta_reviewer.agent, 'antigravity')
+  assert.equal(initial.agents.idea_proposer.agent, 'antigravity')
+  assert.equal(initial.agents.novelty_critic.agent, 'codex')
+  assert.equal(initial.agents.release_auditor.agent, 'codex')
 
   // Global Agent cards allow duplicate Agents with independent model settings.
   const cardsSet: any = await worker.request('global.agentCards.set', {
@@ -703,78 +707,78 @@ test('global agent settings apply to projects but project reassignment wins', as
       { id: 'c1', agent: 'claude', model: 'claude-opus-5' },
       { id: 'c2', agent: 'claude', model: '' }
     ],
-    roleUpdates: [{ role: 'limitation_extractor', agent: 'claude', model: 'claude-opus-5' }]
+    roleUpdates: [{ role: 'meta_reviewer', agent: 'claude', model: 'claude-opus-5' }]
   })
   assert.equal(cardsSet.ok, true, cardsSet.message)
   assert.equal(cardsSet.cards.length, 2)
   assert.equal(cardsSet.cards[1].agent, 'claude')
-  assert.equal(cardsSet.agents.limitation_extractor.model, 'claude-opus-5')
+  assert.equal(cardsSet.agents.meta_reviewer.model, 'claude-opus-5')
   const withCards: any = await worker.request('global.agents.get', {})
   assert.equal(withCards.agentCards.length, 2)
   assert.equal(withCards.agentCards[0].agent, 'claude')
   const auto = await worker.request('global.agentCards.set', {
-    cards: cardsSet.cards, roleUpdates: [{ role: 'limitation_extractor', clear: true }]
+    cards: cardsSet.cards, roleUpdates: [{ role: 'meta_reviewer', clear: true }]
   })
-  assert.equal(auto.overrides.limitation_extractor, undefined)
+  assert.equal(auto.overrides.meta_reviewer, undefined)
   assert.equal(auto.cards.length, 2)
 
   const changed: any = await worker.request('global.agents.set', {
-    role: 'limitation_extractor',
+    role: 'meta_reviewer',
     agent: 'claude',
     model: 'claude-opus-5'
   })
   assert.equal(changed.ok, true, changed.message)
-  assert.equal(changed.agents.limitation_extractor.agent, 'claude')
-  assert.equal(changed.agents.limitation_extractor.model, 'claude-opus-5')
+  assert.equal(changed.agents.meta_reviewer.agent, 'claude')
+  assert.equal(changed.agents.meta_reviewer.model, 'claude-opus-5')
 
   let detail: any = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
-  assert.equal(detail.run.agents.limitation_extractor.agent, 'claude')
-  assert.equal(detail.run.agents.limitation_extractor.model, 'claude-opus-5')
+  assert.equal(detail.run.agents.meta_reviewer.agent, 'claude')
+  assert.equal(detail.run.agents.meta_reviewer.model, 'claude-opus-5')
 
   // Project-level model reassignment overrides the global setting.
   const reassigned: any = await worker.request('run.control', {
     runId: 'r1', projectPath: project, workspaceId: 'w1',
     action: 'reassign',
-    role: 'limitation_extractor',
+    role: 'meta_reviewer',
     agent: 'codex',
     model: 'gpt-6.3-astra'
   })
   assert.equal(reassigned.ok, true, reassigned.message)
-  await worker.request('global.agents.set', { role: 'limitation_extractor', agent: 'claude', model: 'claude-haiku-5-5' })
+  await worker.request('global.agents.set', { role: 'meta_reviewer', agent: 'claude', model: 'claude-haiku-5-5' })
   detail = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
-  assert.equal(detail.run.agents.limitation_extractor.agent, 'codex')
-  assert.equal(detail.run.agents.limitation_extractor.model, 'gpt-6.3-astra')
+  assert.equal(detail.run.agents.meta_reviewer.agent, 'codex')
+  assert.equal(detail.run.agents.meta_reviewer.model, 'gpt-6.3-astra')
 
   // Clearing a role override falls back to the problem-pack default.
-  const cleared: any = await worker.request('global.agents.set', { role: 'limitation_extractor', clear: true })
+  const cleared: any = await worker.request('global.agents.set', { role: 'meta_reviewer', clear: true })
   assert.equal(cleared.ok, true, cleared.message)
-  assert.equal(cleared.agents.limitation_extractor.agent, 'antigravity')
-  assert.equal(cleared.overrides.limitation_extractor, undefined)
+  assert.equal(cleared.agents.meta_reviewer.agent, 'antigravity')
+  assert.equal(cleared.overrides.meta_reviewer, undefined)
 
-  await worker.request('global.agents.set', { role: 'limitation_extractor', agent: 'claude' })
+  await worker.request('global.agents.set', { role: 'meta_reviewer', agent: 'claude' })
   await worker.request('global.agentCards.set', { cards: [], hideDefaultCards: true })
   assert.equal((await worker.request('projects.list', {})).hideDefaultCards, true)
   const reset: any = await worker.request('global.agents.reset', {})
   assert.equal((await worker.request('projects.list', {})).hideDefaultCards, false)
   assert.equal(reset.ok, true, reset.message)
-  assert.equal(reset.agents.limitation_extractor.agent, 'antigravity')
+  assert.equal(reset.agents.meta_reviewer.agent, 'antigravity')
   assert.equal(reset.agentCards.length, 0)
   detail = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
-  assert.equal(detail.run.agents.limitation_extractor.agent, 'codex')
-  assert.equal(detail.run.agents.limitation_extractor.model, 'gpt-6.3-astra')
+  assert.equal(detail.run.agents.meta_reviewer.agent, 'codex')
+  assert.equal(detail.run.agents.meta_reviewer.model, 'gpt-6.3-astra')
 
   // Dragging the role to an Agent card clears the project model override.
   const clearedModel: any = await worker.request('run.control', {
     runId: 'r1', projectPath: project, workspaceId: 'w1',
     action: 'reassign',
-    role: 'limitation_extractor',
+    role: 'meta_reviewer',
     agent: 'codex',
     clearModel: true
   })
   assert.equal(clearedModel.ok, true, clearedModel.message)
   detail = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
-  assert.equal(detail.run.agents.limitation_extractor.agent, 'codex')
-  assert.equal(detail.run.agents.limitation_extractor.model, undefined)
+  assert.equal(detail.run.agents.meta_reviewer.agent, 'codex')
+  assert.equal(detail.run.agents.meta_reviewer.model, undefined)
 
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
@@ -864,16 +868,16 @@ test('CLI calls prefer the bundled package over a stale project copy', async () 
   const updated: any = await worker.request('run.control', {
     runId: 'r1', projectPath: project, workspaceId: 'w1',
     action: 'reassign',
-    role: 'subset_coding',
+    role: 'peer_reviewer',
     agent: 'claude',
     model: 'claude-opus-5',
     effort: 'high'
   })
   assert.equal(updated.ok, true, updated.message)
   const detail: any = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
-  assert.equal(detail.run.agents.subset_coding.agent, 'claude')
-  assert.equal(detail.run.agents.subset_coding.model, 'claude-opus-5')
-  assert.equal(detail.run.agents.subset_coding.effort, 'high')
+  assert.equal(detail.run.agents.peer_reviewer.agent, 'claude')
+  assert.equal(detail.run.agents.peer_reviewer.model, 'claude-opus-5')
+  assert.equal(detail.run.agents.peer_reviewer.effort, 'high')
   const focused: any = await worker.request('runs.list', {})
   assert.equal(focused.agentCards.length, 1)
   assert.equal(focused.agentCards[0].id, 'card:claude')
@@ -916,7 +920,7 @@ test('intake uses the same readable study files for each provider and honors dis
   const project = fs.mkdtempSync(path.join(os.tmpdir(), '研究 目录-'))
   const pool = fileURLToPath(new URL('../skills/', import.meta.url))
   const library = path.join(project, 'overrides.json')
-  const create = agent => prepareStudy(project, { limitation_extractor: { agent } }, pool, library)
+  const create = agent => prepareStudy(project, { idea_proposer: { agent } }, pool, library)
   try {
     for (const agent of ['codex', 'claude', 'antigravity']) {
       const { root, prompt } = create(agent)
@@ -992,7 +996,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     const targets = role => links.filter(link => link[1] === role).map(link => link[2]).sort()
     const diagramRoles = [...new Set(links.flatMap(link => [link[1], link[2]]))]
       .filter(role => role !== 'human' && role !== 'outputs').sort()
-    assert.equal(diagramRoles.length, 16)
+    assert.equal(diagramRoles.length, 12)
     const profiles = await worker.request('roles.list', {})
     assert.deepEqual(await worker.request('roles.list', null), profiles)
     assert.deepEqual(profiles.map(p => p.id).sort(), diagramRoles)
@@ -1028,25 +1032,29 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       const routing = profile.sections.find(s => s.title === '判断与交接').body
       for (const dest of targets(profile.id)) assert.ok(routing.includes(dest === 'outputs' ? 'deliver' : dest), profile.id + ' → ' + dest)
     }
-    assert.deepEqual(targets('novelty_checker'), ['limitation_extractor', 'subset_coding'])
-    assert.deepEqual(targets('subset_critic'), ['fullset_coding', 'idea_evolver', 'subset_coding'])
-    assert.deepEqual(targets('fullset_critic'), ['ablation_planner', 'fullset_coding', 'idea_evolver'])
-    assert.deepEqual(targets('idea_evolver'), ['subset_coding'])
-    assert.deepEqual(targets('ablation_critic'), ['fullset_coding', 'initial_drafter'])
-    assert.deepEqual(targets('rebuttal_planner'), ['meta_reviewer', 'paper_enhancer'])
-    assert.deepEqual(targets('meta_idea_refiner'), ['ablation_coding', 'outputs'])
+    assert.deepEqual(targets('idea_proposer'), ['analysis_coder', 'experiment_coder', 'novelty_critic', 'paper_writer'])
+    assert.deepEqual(targets('novelty_critic'), ['experiment_coder', 'idea_proposer'])
+    assert.deepEqual(targets('experiment_coder'), ['experiment_critic'])
+    assert.deepEqual(targets('experiment_critic'), ['analysis_coder', 'experiment_coder', 'idea_proposer'])
+    assert.deepEqual(targets('analysis_coder'), ['analysis_critic'])
+    assert.deepEqual(targets('analysis_critic'), ['analysis_coder', 'experiment_coder', 'idea_proposer', 'paper_writer'])
+    assert.deepEqual(targets('paper_writer'), ['paper_editor'])
+    assert.deepEqual(targets('paper_editor'), ['paper_writer', 'peer_reviewer'])
+    assert.deepEqual(targets('peer_reviewer'), ['meta_reviewer'])
+    assert.deepEqual(targets('meta_reviewer'), ['analysis_coder', 'experiment_coder', 'paper_writer', 'peer_reviewer', 'release_packager'])
+    assert.deepEqual(targets('release_packager'), ['release_auditor'])
+    assert.deepEqual(targets('release_auditor'), ['experiment_coder', 'outputs', 'paper_writer', 'release_packager'])
     assert.equal(host.calls.find(c => c.method === 'editor.open').params.path, '.research_copilot/WORKFLOW.md')
-    assert.equal(profiles.flatMap(p => p.contacts).length, 40)
-    const customized = workflow.replace('subset_critic -->|可信负结果，改造候选| idea_evolver',
-      'subset_critic -->|证据需补查| novelty_checker')
+    const customized = workflow.replace('experiment_critic -->|可信负结果，回构思演化| idea_proposer',
+      'experiment_critic -->|证据需补查| novelty_critic')
     fs.writeFileSync(file, customized + '\n自定义：使用已有基线。')
     const projectProfiles = await worker.request('roles.list', scope)
-    const critic = projectProfiles.find(p => p.id === 'subset_critic')
-    assert.ok(critic.contacts.some(c => c.role === 'novelty_checker' && c.downstream))
-    assert.ok(!critic.contacts.some(c => c.role === 'idea_evolver'))
+    const critic = projectProfiles.find(p => p.id === 'experiment_critic')
+    assert.ok(critic.contacts.some(c => c.role === 'novelty_critic' && c.downstream))
+    assert.ok(!critic.contacts.some(c => c.role === 'idea_proposer'))
     assert.ok(critic.sections.find(s => s.title === '判断与交接').body.includes('证据需补查'))
-    assert.ok(projectProfiles.find(p => p.id === 'novelty_checker').contacts.some(c =>
-      c.role === 'subset_critic' && c.upstream && !c.downstream))
+    assert.ok(projectProfiles.find(p => p.id === 'novelty_critic').contacts.some(c =>
+      c.role === 'experiment_critic' && c.upstream && !c.downstream))
     assert.deepEqual(await worker.request('roles.list', {}), profiles)
     const library = process.env.RESEARCH_COPILOT_SKILL_LIBRARY
     fs.writeFileSync(library, JSON.stringify({ schema_version: 1, overrides: {
@@ -1054,29 +1062,32 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       'fixture-review': { definition: { id: 'fixture-review', title: 'Review', body: '# Edited' } }
     } }))
     fs.writeFileSync(TEST_GLOBAL_FILE, JSON.stringify({ agents: {
-      peer_reviewer: { agent: 'codex', model: 'gpt-test' }, baseline_coding: { agent: 'claude' }
+      peer_reviewer: { agent: 'codex', model: 'gpt-test' }, validation_filter: { agent: 'claude' }
     } }))
     const global = await worker.request('global.agents.get', {})
     assert.deepEqual(Object.keys(global.agents).sort(), diagramRoles)
-    assert.equal(global.overrides.baseline_coding, undefined)
+    assert.equal(global.overrides.validation_filter, undefined)
     const defaults = await worker.request('projects.agentCards.set', {
       projectKey: 'local::p1', projectPath: project, cards: [],
-      assignment: { workspaceId: 'w1', roles: ['fullset_coding'], agent: 'claude', model: 'override' }
+      assignment: { workspaceId: 'w1', roles: ['experiment_coder'], agent: 'claude', model: 'override' }
     })
     assert.equal(defaults.ok, true, defaults.message)
-    assert.equal((await worker.request('runs.list', {})).assignments.fullset_coding.model, 'override')
+    assert.equal((await worker.request('runs.list', {})).assignments.experiment_coder.model, 'override')
     const input = { ...scope, agent: 'codex', model: 'gpt-test', effort: 'high' }
     const results = await Promise.all([worker.request('research.begin', input), worker.request('research.begin', input)])
     const start = results.find(r => r.started)
     assert.ok(start, JSON.stringify(results))
     const dir = path.join(project, '.research', 'runs', start.runId)
+    for (const sharedDir of ['src', 'manuscript', 'literature', 'logs']) {
+      assert.ok(fs.existsSync(path.join(project, sharedDir)), 'shared workspace dir ' + sharedDir)
+    }
     assert.match(fs.readFileSync(path.join(dir, 'SCORING.md'), 'utf8'), /至少 10 篇/)
     assert.ok(fs.existsSync(path.join(dir, 'review.mjs')))
     const roster = JSON.parse(fs.readFileSync(path.join(dir, 'roles.json'), 'utf8'))
     assert.deepEqual(Object.keys(roster).sort(), diagramRoles)
     assert.equal(roster.peer_reviewer.agent, 'codex')
     assert.equal(roster.peer_reviewer.model, 'gpt-test')
-    assert.equal(fs.readdirSync(path.join(dir, 'prompts', 'roles')).length, 16)
+    assert.equal(fs.readdirSync(path.join(dir, 'prompts', 'roles')).length, 12)
     for (const p of projectProfiles) {
       assert.equal(roster[p.id].label, p.label)
       assert.equal(roster[p.id].prompt, p.prompt)
@@ -1085,14 +1096,14 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       for (const section of p.sections) assert.ok(saved.replace(/\r\n/g, '\n').includes(section.body))
       assert.doesNotMatch(saved, /\{\{workflow\./)
     }
-    assert.equal(roster.subset_coding.agent, undefined)
+    assert.equal(roster.analysis_coder.agent, undefined)
     assert.equal(fs.readFileSync(path.join(dir, 'skills', 'fixture-review', 'SKILL.md'), 'utf8'), '# Edited')
     assert.ok(!fs.existsSync(path.join(dir, 'skills', 'evidence-audit')))
     assert.ok(fs.existsSync(path.join(dir, 'skills', 'literature-comparison', 'SKILL.md')))
     const args = JSON.parse(fs.readFileSync(argsLog, 'utf8'))
     assert.deepEqual(args.slice(0, 8), ['agent','launch','--agent','codex','--model','gpt-test','--effort','high'])
     const prompt = args[args.indexOf('--prompt') + 1]
-    for (const token of [dir, 'WORKFLOW.md', 'STATE.md', 'roles.json', 'state.mjs', 'limitation_extractor']) {
+    for (const token of [dir, project, 'src/', 'manuscript/', 'literature/', 'logs/', 'WORKFLOW.md', 'STATE.md', 'roles.json', 'state.mjs', 'idea_proposer']) {
       assert.ok(prompt.includes(token), token)
     }
     assert.ok(prompt.includes(path.join(dir, 'skills', 'index.json')))
@@ -1104,9 +1115,9 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.match(prompt, /fixture-review/)
     assert.doesNotMatch(prompt, /evidence-audit|# Edited/)
     assert.match(prompt, /prompts\/common\.md/)
-    assert.match(prompt, /prompts\/roles\/limitation_extractor\.md/)
-    assert.match(prompt, /# 提取局限 · Limitation Extractor/)
-    assert.doesNotMatch(prompt, /worker-start|主 Agent|# 新颖性检查/)
+    assert.match(prompt, /prompts\/roles\/idea_proposer\.md/)
+    assert.match(prompt, /# 方案构思者 · Idea Proposer/)
+    assert.doesNotMatch(prompt, /worker-start|主 Agent|# 查新与立项裁判/)
     assert.ok(!fs.existsSync(path.join(dir, 'coordinator.json')))
     assert.equal(fs.readFileSync(path.join(dir, 'WORKFLOW.md'), 'utf8'), fs.readFileSync(file, 'utf8'))
     fs.writeFileSync(file, '下一项研究')
@@ -1117,33 +1128,33 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.ok(!fs.existsSync(path.join(dir, 'run.json')))
     const target = { ...scope, runId: start.runId }
     const first = await worker.request('run.detail', target)
-    const wrongWindow = await worker.request('study.openSession', { ...target, role: 'limitation_extractor',
+    const wrongWindow = await worker.request('study.openSession', { ...target, role: 'idea_proposer',
       ideaId: 'seed', sessionId: 'not-registered', terminalHandle: '' })
     assert.equal(wrongWindow.ok, false)
     const staleWindow = await worker.request('study.openSession', { ...target, workspaceId: 'elsewhere',
-      role: 'limitation_extractor', ideaId: 'seed', sessionId: 'fixture-chat', terminalHandle: '' })
+      role: 'idea_proposer', ideaId: 'seed', sessionId: 'fixture-chat', terminalHandle: '' })
     assert.equal(staleWindow.ok, false)
     assert.deepEqual(first, JSON.parse(JSON.stringify(first)))
-    assert.equal(first.workflow.tasks[0].role, 'limitation_extractor')
+    assert.equal(first.workflow.tasks[0].role, 'idea_proposer')
     assert.equal(first.run.status, 'initialized')
-    assert.equal(first.run.agents.fullset_coding.model, 'override')
-    assert.deepEqual(first.workflow.graph.routes.subset_critic.sort(), ['fullset_coding', 'novelty_checker', 'subset_coding'])
-    assert.equal(first.workflow.graph.conditions['subset_critic>novelty_checker'], '证据需补查')
+    assert.equal(first.run.agents.experiment_coder.model, 'override')
+    assert.deepEqual(first.workflow.graph.routes.experiment_critic.sort(), ['analysis_coder', 'experiment_coder', 'novelty_critic'])
+    assert.equal(first.workflow.graph.conditions['experiment_critic>novelty_critic'], '证据需补查')
     assert.deepEqual(Object.keys(first.run.agents).sort(), diagramRoles)
-    const control = { ...target, action: 'reassign', roles: ['subset_coding', 'meta_idea_refiner'], agent: 'codex', model: 'm', effort: 'high' }
+    const control = { ...target, action: 'reassign', roles: ['experiment_coder', 'release_auditor'], agent: 'codex', model: 'm', effort: 'high' }
     const changed = await worker.request('run.control', control)
     assert.ok(changed.ok, changed.message)
-    assert.equal(changed.detail.run.agents.meta_idea_refiner.effort, 'high')
+    assert.equal(changed.detail.run.agents.release_auditor.effort, 'high')
     const saved = JSON.parse(fs.readFileSync(path.join(dir, 'roles.json'), 'utf8'))
-    assert.equal(saved.subset_coding.model, 'm')
-    assert.deepEqual(saved.subset_coding.contacts, roster.subset_coding.contacts)
-    assert.equal((await worker.request('run.control', { ...control, roles: ['baseline_coding'] })).ok, false)
+    assert.equal(saved.experiment_coder.model, 'm')
+    assert.deepEqual(saved.experiment_coder.contacts, roster.experiment_coder.contacts)
+    assert.equal((await worker.request('run.control', { ...control, roles: ['validation_filter'] })).ok, false)
     const reset = await worker.request('run.control', { ...control, agent: '__auto__' })
-    assert.equal(reset.detail.run.agents.subset_coding.agent, '')
-    assert.equal(reset.detail.run.agents.subset_coding.model, null)
+    assert.equal(reset.detail.run.agents.experiment_coder.agent, '')
+    assert.equal(reset.detail.run.agents.experiment_coder.model, null)
     assert.deepEqual(reset.detail.workflow.tasks, first.workflow.tasks)
-    assert.equal(Object.keys(first.workflow.roleSessions).length, 16)
-    assert.deepEqual(first.workflow.roleSessions.limitation_extractor, [
+    assert.equal(Object.keys(first.workflow.roleSessions).length, 12)
+    assert.deepEqual(first.workflow.roleSessions.idea_proposer, [
       { task_id: 't0', idea_id: 'seed', session_id: 'fixture-chat' }
     ])
     const cli = (actor, args, input?) => execFileSync(process.execPath, ['state.mjs', ...args], {
@@ -1159,11 +1170,12 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.ok(catalog.some(s => s.id === 'fixture-review'))
     assert.ok(!catalog.some(s => s.id === 'evidence-audit'))
     for (const skill of catalog) assert.ok(fs.existsSync(path.join(dir, skill.path)))
-    cli('session1', ['claim', 't0', 'limitation_extractor', '1'])
+    cli('session1', ['claim', 't0', 'idea_proposer', '1'])
     assert.ok(fs.existsSync(path.join(dir, 'artifacts', 't0')))
     cli('session1', ['apply', '-'], { action: 'brief', task: 't0', rev: 2, title: '新方向', research_goal: '检验推理耗时', request: '先比较相关工作' })
+    fs.writeFileSync(path.join(dir, 'artifacts', 't0', 'result.json'), JSON.stringify({ task_id: 't0', role: 'idea_proposer', idea_id: 'seed', data: {} }))
     cli('session1', ['apply', '-'], { action: 'handoff', task: 't0', rev: 3,
-      evidence: 'artifacts/t0/result.json', next: [{ role: 'novelty_checker', idea_id: 'A.1', request: '核对差异' }] })
+      evidence: 'artifacts/t0/result.json', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: '核对差异' }] })
     const secondPrompt = cli('session1', ['prompt', 't4-1'])
     assert.match(secondPrompt, /研究目标：检验推理耗时/)
     assert.match(secondPrompt, /当前任务：核对差异/)
@@ -1172,13 +1184,13 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.ok(secondPrompt.includes('research-novelty-positioning'))
     for (const id of paperSkills) assert.ok(secondPrompt.includes(id))
     assert.doesNotMatch(secondPrompt, /evidence-audit|# Edited|先比较相关工作/)
-    assert.match(secondPrompt, /# 新颖性检查 · Novelty Checker/)
+    assert.match(secondPrompt, /# 查新与立项裁判 · Novelty & Framing Critic/)
     assert.match(secondPrompt, /artifacts\/t4-1\/result\.json/)
-    assert.doesNotMatch(secondPrompt, /# 提取局限/)
-    cli('session2', ['claim', 't4-1', 'novelty_checker', '4'])
-    const peers = JSON.parse(cli('session2', ['contacts', 'novelty_checker']))
-    assert.ok(peers.some(peer => peer.role === 'subset_critic' && peer.upstream && !peer.downstream))
-    const prior = peers.find(peer => peer.role === 'limitation_extractor')
+    assert.doesNotMatch(secondPrompt, /# 方案构思者/)
+    cli('session2', ['claim', 't4-1', 'novelty_critic', '4'])
+    const peers = JSON.parse(cli('session2', ['contacts', 'novelty_critic']))
+    assert.ok(peers.some(peer => peer.role === 'experiment_critic' && peer.upstream && !peer.downstream))
+    const prior = peers.find(peer => peer.role === 'idea_proposer')
     assert.equal(prior.windows.length, 1)
     assert.equal(prior.windows[0].address, 'orca_session_id:session1')
     assert.equal(prior.windows[0].task_id, undefined)
@@ -1186,7 +1198,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     const detail = await worker.request('run.detail', target)
     assert.equal(detail.workflow.rev, 6)
     assert.equal(detail.workflow.tasks[0].owner, 'session2')
-    assert.equal(detail.workflow.tasks[0].role, 'novelty_checker')
+    assert.equal(detail.workflow.tasks[0].role, 'novelty_critic')
     assert.deepEqual(detail.workflow.plan.steps, { 't4-1': '核对差异' })
     assert.deepEqual(detail.workflow.lessons, [])
     assert.deepEqual(JSON.parse(cli('session2', ['plan'])), detail.workflow.plan)
@@ -1198,10 +1210,11 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     const dashboard = await worker.request('projects.list', {})
     assert.equal(dashboard.projects[0].runs[0].title, '新方向')
     cli('session2', ['apply', '-'], { action: 'answer', task: 't4-1', rev: 6 })
+    fs.writeFileSync(path.join(dir, 'artifacts', 't4-1', 'result.json'), JSON.stringify({ task_id: 't4-1', role: 'novelty_critic', idea_id: 'A.1', data: {} }))
     cli('session2', ['apply', '-'], { action: 'handoff', task: 't4-1', rev: 7,
-      evidence: 'artifacts/t4-1/result.json', next: [{ role:'limitation_extractor', idea_id:'A.1', request:'核对局限' }] })
+      evidence: 'artifacts/t4-1/result.json', next: [{ role:'idea_proposer', idea_id:'A.1', request:'重构方案' }] })
     const returned = cli('session1', ['prompt', 't8-1'])
-    assert.match(returned, /# 提取局限/)
+    assert.match(returned, /# 方案构思者/)
     assert.doesNotMatch(returned, /grill-me|# 研究需求访谈/)
     assert.ok(!JSON.parse(cli('session2', ['skills'])).some(s => s.id === 'grill-me'))
     assert.deepEqual(Object.keys(dashboard.globalAgents).sort(), diagramRoles)

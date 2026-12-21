@@ -8,20 +8,20 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 ## 0.3.1 在 Orca 中开展研究
 
 1. 点击「编辑工作流」查看或修改项目中的 `.research_copilot/WORKFLOW.md`。[默认工作流](WORKFLOW.md)定义交接路径，[共享记忆规范](STATE.md)定义如何认领任务、记录证据和处理分支。项目已有自定义工作流时保留原文件。协作图须按默认模板一行写一条箭头。
-2. 选择负责局限提取的 Agent，点击「开始研究」。插件只打开第一个角色。它和你确认目标、预算与交付物，记录到共享记忆后交接给新颖性检查。
-3. 16 个角色在同一工作区按需接力。当前角色根据证据选择下一步，先提交交接，再通过 Orca 原生会话通知接手者。接手者自己认领、执行和更新状态。局限提取会话可以退出。
-4. 面板列出各分支的任务、认领会话、待答问题和交付物。待认领任务可以按原编号补发。页面刷新只读取状态，暂停或取消时还需由执行者停止在途计算。
+2. 选择负责方案构思的 Agent，点击「开始研究」。插件只打开第一个角色。它和你确认目标、预算与交付物，记录到共享记忆后按已有材料路由或提交查新裁判。
+3. 6 个阶段各配置 2 个异构 Agent（共 12 个角色），共享项目根目录下的公共工作区（`./src/`、`./manuscript/`、`./literature/`、`./logs/`），在 `.research/runs/<id>/` 中通过“正方建构 ⚔️ 反方质疑与放行”的博弈闭环推进（内置轮次熔断与跨跳隔离）。
+4. 面板列出各分支的任务、阶段内博弈轮次、认领会话、待答问题、人工确认节点和交付物。待认领任务可以按原编号补发。页面刷新只读取状态，暂停或取消时还需由执行者停止在途计算。
 
-| 模块 | 角色 | 数量 |
-| --- | --- | --- |
-| 构思 | [提取局限](../../prompts/roles/limitation_extractor.md)、[新颖性检查](../../prompts/roles/novelty_checker.md)、[想法演化](../../prompts/roles/idea_evolver.md) | 3 |
-| 评估 | [子集编码](../../prompts/roles/subset_coding.md)、[子集评议](../../prompts/roles/subset_critic.md)、[全集编码](../../prompts/roles/fullset_coding.md)、[全集评议](../../prompts/roles/fullset_critic.md) | 4 |
-| 分析 | [消融规划](../../prompts/roles/ablation_planner.md)、[消融编码](../../prompts/roles/ablation_coding.md)、[消融评议与改进](../../prompts/roles/ablation_critic.md) | 3 |
-| 写作 | [论文初稿](../../prompts/roles/initial_drafter.md)、[修订论文](../../prompts/roles/paper_enhancer.md) | 2 |
-| 同行评审 | [同行评审](../../prompts/roles/peer_reviewer.md)、[逐条回应](../../prompts/roles/rebuttal_planner.md) | 2 |
-| 元评审 | [元评审](../../prompts/roles/meta_reviewer.md)、[元评审后改进](../../prompts/roles/meta_idea_refiner.md) | 2 |
+| 阶段 | 正方（建构 / 执行） | 反方（博弈 / 裁决） | 数量 |
+| --- | --- | --- | --- |
+| 01 构思 | [方案构思者](../../prompts/roles/idea_proposer.md)（Antigravity） | [查新与立项裁判](../../prompts/roles/novelty_critic.md)（Codex） | 2 |
+| 02 实验 | [实验工程师](../../prompts/roles/experiment_coder.md)（Claude） | [实验审计官](../../prompts/roles/experiment_critic.md)（Codex） | 2 |
+| 03 分析 | [分析工程师](../../prompts/roles/analysis_coder.md)（Claude） | [机制质疑官](../../prompts/roles/analysis_critic.md)（Codex） | 2 |
+| 04 写作 | [论文作者](../../prompts/roles/paper_writer.md)（Claude） | [独立读者编辑](../../prompts/roles/paper_editor.md)（Antigravity） | 2 |
+| 05 评审 | [独立审稿人](../../prompts/roles/peer_reviewer.md)（Codex） | [元评审主席](../../prompts/roles/meta_reviewer.md)（Antigravity） | 2 |
+| 06 交付 | [交付整理员](../../prompts/roles/release_packager.md)（Claude） | [一致性审计官](../../prompts/roles/release_auditor.md)（Codex） | 2 |
 
-全局设置中的角色分工支持单击查看角色说明，拖动仍可改派。项目设置可按模块查阅同一套 16 个角色。旧版角色不再列入改派名单。
+全局设置中的角色分工支持单击查看角色说明，拖动仍可改派。项目设置可按模块查阅同一套 12 个角色。旧版角色不再列入改派名单。
 
 开发版读取仓库 `prompts/common.md` 与 `prompts/roles/*.md`。每次修改后在仓库根目录运行 `python scripts/gen_prompts.py` 更新独立安装使用的 `role-prompts.json`。新研究保存提示词副本，角色交接按本次研究的版本执行。
 
@@ -45,7 +45,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 
 所有角色可在研究目录运行 `node state.mjs skills` 查看已启用的技能和文件位置。Codex、Claude 和 Antigravity（agy）都可以直接按 UTF-8 读取研究目录下的 `skills/<id>/SKILL.md`。技能随研究保存，后续修改技能库只影响新研究。
 
-同行评审和元评审按 `review_target` 核实目标场所的量表。每次打分前，各自对照目标会议或期刊至少 10 篇正式论文，覆盖至少两个发表年份。同方向优先，不足时从该场所其他方向补足，比较论证、证据、可读性和复现条件。技术创新性另与最接近的相关工作比较。先写 `comparison.json` 并提交 `compare`，再写带六项诊断分、总评及置信度的 `result.json`。没有公开总分量表时标明内部模拟分。样本不足时不打分。详见 [论文评分规范](SCORING.md)。
+同行评审和元评审遵循 [论文评分规范](SCORING.md) 的分层机制：已确认 `review_target` 的首次正式评审使用 `venue_full`（目标会议或期刊至少 10 篇跨年正式论文，同方向优先，不足时同场所其他方向补足）；同目标场所修稿复审或元评审仲裁可使用 `venue_delta` 复核并校准已有 `venue_full` 样本池；未定投稿场所或内部报告可使用 `general` 通用 1–5 模拟量表。先写 `comparison.json` 并提交 `compare`，再写带六项诊断分、总评及置信度的 `result.json`。
 
 同行评审在 `review.md` 与 `result.json` 中单独报告可读性。评审者检查叙事、语言、符号与图表，在 `issues.csv` 标出阅读障碍的原文位置、影响、修改建议和复读标准。逐条回应和修订沿用同一编号，独立评审者重读修订稿后再判断问题是否解决。
 
@@ -59,7 +59,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 
 - 启动后，研究选择框旁的「＋ 新研究」可以重新打开启动卡片。项目面板和 Dashboard 只列出 0.3 的共享记忆研究。旧版 Python 运行和结果留在原目录，不参与统计或改派。
 - 「研究流程」按本次研究的 WORKFLOW.md 从左向右展示。实线表示推进，虚线表示反馈。活动节点的指示灯明暗交替，蓝色光点标记可选路径。检测到相邻步骤交接时，亮点沿连线移动，视图平滑跟随。等待回复和暂停时停止流动。
-- 点「全图」查看研究目标、16 个角色、交付成果和全部连线。可以拖动画布、缩放或点击节点定位。点「跟随」恢复跟踪。并行时高亮所有当前任务，点击对应角色按钮进行定位。系统启用减少动态效果时保留静态高亮。
+- 点「全图」查看研究目标、12 个博弈角色、交付成果和全部连线。可以拖动画布、缩放或点击节点定位。点「跟随」恢复跟踪。并行时高亮所有当前任务，点击对应角色按钮进行定位。系统启用减少动态效果时保留静态高亮。
 - 设置页使用 Agent 卡片。支持单选、多选、框选、拖动改派和齿轮设置模型与思考深度。研究开始前保存项目默认分工，开始后更新当前研究的 roles.json，下次交接生效。拖回「按需选择」可清除指定分工。只有未分配角色的 Agent 卡片右上角显示删除按钮。删除卡片不卸载 Agent，也不打断会话。
 - **投稿进度跟踪（项目内设置）**：跟踪本项目的**投稿全生命周期**（与研究运行进度无关）：准备中 → 初稿完成 → 已投稿 → 审稿中 → 修回 → 已录用 → 已发表，可标记“被拒”并重新开始或清除记录；点击阶段节点即保存，另可填写投稿目标（期刊/会议）、稿件标题与备注。记录（含阶段历史）保存在插件存储中，Dashboard 只读取并展示汇总统计。是否在侧边栏主页面显示该卡片由设置页的“面板显示”开关决定（默认显示，设置保存在 `localStorage`）。
 

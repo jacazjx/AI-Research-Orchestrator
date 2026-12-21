@@ -12,6 +12,7 @@ const workflow = fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'ut
 
 const target = { venue: 'Venue A', edition: '2026 main', direction: 'few-shot classification' }
 const comparison = () => ({
+  mode: 'venue_full',
   manuscript_version: 'paper-v2', target,
   rubric: { mode: 'official', source_url: 'https://example.org/guide', locator: 'Section 3',
     criteria: 'Empirical and technical contribution', scale: { 2:'weak', 4:'fair', 7:'strong' } },
@@ -22,23 +23,40 @@ const comparison = () => ({
   })),
   synthesis: 'Recent work includes more matched baselines.'
 })
+const generalComparison = () => ({
+  mode: 'general',
+  manuscript_version: 'report-v1',
+  rubric: {
+    mode: 'simulation',
+    reason: 'Internal technical report without a target conference.',
+    criteria: 'Soundness, controlled experiments, readability, reproducibility.',
+    scale: { 1: 'flawed', 2: 'weak', 3: 'solid', 4: 'strong', 5: 'outstanding' }
+  },
+  reference_works: [{ title: 'Closest Work', comparison: 'Matches setup with lower latency' }],
+  synthesis: 'Strong empirical evidence with minor clarity gaps.'
+})
 function writeReview(root, task, file, data) {
   fs.writeFileSync(path.join(root, 'artifacts', task.id, file), JSON.stringify(data))
 }
-function score(task) {
+function score(task, overrides = {}) {
   const dimensions = Object.fromEntries(
     ['novelty','soundness','experiments','significance','readability','reproducibility']
       .map(id => [id, { score: 3, basis: 'Table 4 compared to Reference 2' }]))
-  return { task_id: task.id, role: task.role, idea_id: task.idea_id, data: {
+  const base = {
     manuscript_version: 'paper-v2', confidence: 'Partial coverage', blocking_ids: [],
-    recommendation: task.role === 'peer_reviewer' ? 'revise' : 'supplement',
+    recommendation: task.role === 'peer_reviewer' ? 'revise' : 'release',
     scoring: { comparison: 'comparison.json', mode: 'official', overall: '4',
       rationale: 'Missing matched controls', dimensions, confidence_level: 'medium',
-      response_assessment: 'The revision clarifies the scope but the control is missing.' }
-  } }
+      response_assessment: 'The revision clarifies the scope and resolves R1.' }
+  }
+  return { task_id: task.id, role: task.role, idea_id: task.idea_id, data: { ...base, ...overrides } }
 }
-function finishComparison(root, task, step, index = 0) {
-  if (!['peer_reviewer', 'meta_reviewer'].includes(task.role)) return 'results.md'
+function finishEvidence(root, task, step, index = 0) {
+  if (!['peer_reviewer', 'meta_reviewer'].includes(task.role)) {
+    const rel = 'artifacts/' + task.id + '/result.json'
+    writeReview(root, task, 'result.json', { task_id: task.id, role: task.role, idea_id: task.idea_id, summary: 'ok', data: {} })
+    return rel
+  }
   writeReview(root, task, 'comparison.json', comparison())
   step('compare', {}, index)
   writeReview(root, task, 'result.json', score(task))
@@ -53,8 +71,17 @@ function create(t) {
   initialize(root, routes)
   const step = (action, fields = {}, index = 0) => {
     const s = current(root), task = s.tasks[index]
+    let evidence = fields.evidence
+    if (evidence === undefined && ['handoff', 'deliver'].includes(action) && task) {
+      evidence = 'artifacts/' + task.id + '/result.json'
+      const full = path.join(root, evidence)
+      if (!fs.existsSync(full)) {
+        fs.mkdirSync(path.dirname(full), { recursive: true })
+        fs.writeFileSync(full, JSON.stringify({ task_id: task.id, role: task.role, idea_id: task.idea_id, data: {} }))
+      }
+    }
     return apply(root, { action, rev: s.rev, task: task?.id, actor: task?.role || 'session',
-      role: task?.role, message: 'reason', evidence: 'results.md', ...fields })
+      role: task?.role, message: 'reason', evidence: evidence ?? 'results.md', ...fields })
   }
   const pass = (...next) => step('handoff', { next: next.map((role, i) => ({
     role, request: 'evaluate', idea_id: 'candidate-' + i
@@ -62,61 +89,71 @@ function create(t) {
   return { root, step, pass, routes }
 }
 
-test('all 16 roles have a path from the user and a path to delivery', () => {
-  assert.equal(Object.keys(roles).length, 16)
+test('all 12 symmetric adversarial roles have a path from the user and a path to delivery', () => {
+  assert.equal(Object.keys(roles).length, 12)
   const routes = routesFor(workflow, roles)
-  assert.deepEqual(routes.human, ['limitation_extractor'])
-  assert.throws(() => routesFor(workflow.replace(/^.*结论成立.*outputs.*$/m, ''), roles), /无法通向交付/)
-  assert.throws(() => routesFor(workflow.replace(/^.*改造候选.*$/m, '').replace(/^.*成功与失败的经验.*$/m, ''), roles), /无法到达/)
+  assert.deepEqual(routes.human, ['idea_proposer'])
+  assert.throws(() => routesFor(workflow.replace(/^.*四项一致性全通过.*outputs.*$/m, ''), roles), /无法通向交付/)
+  assert.throws(() => routesFor(
+    workflow.replace(/^.*idea_proposer.*-->.*novelty_critic.*$/m, ''), roles), /无法到达/)
 })
 
 test('direct neighbors can ask in either direction while a reverse handoff stays forbidden', t => {
   const { root, step, pass } = create(t)
   fs.writeFileSync(path.join(root, 'roles.json'), JSON.stringify({
-    limitation_extractor: { contacts: [{ role: 'meta_reviewer' }] }
+    idea_proposer: { contacts: [{ role: 'meta_reviewer' }] }
   }))
-  assert.deepEqual(contacts(root, 'limitation_extractor').map(peer => peer.role), ['novelty_checker'])
-  const graph = workflow.replace('human --> limitation_extractor',
-    'human --> limitation_extractor\n  novelty_checker --> subset_critic\n  novelty_checker --> subset_critic')
+  const initialContacts = contacts(root, 'idea_proposer').map(peer => peer.role)
+  assert.ok(initialContacts.includes('novelty_critic'))
+  assert.ok(initialContacts.includes('experiment_coder'))
+  assert.ok(!initialContacts.includes('meta_reviewer'))
+  const graph = workflow.replace('human --> idea_proposer',
+    'human --> idea_proposer\n  novelty_critic --> experiment_critic\n  novelty_critic --> experiment_critic')
   fs.writeFileSync(path.join(root, 'WORKFLOW.md'), graph)
-  const peers = contacts(root, 'subset_critic')
-  assert.equal(peers.filter(p => p.role === 'novelty_checker').length, 1)
-  const upstream = peers.find(p => p.role === 'novelty_checker')
+  const peers = contacts(root, 'experiment_critic')
+  assert.equal(peers.filter(p => p.role === 'novelty_critic').length, 1)
+  const upstream = peers.find(p => p.role === 'novelty_critic')
   assert.ok(upstream.upstream && !upstream.downstream)
   step('claim')
   step('brief', { title: 'Reverse question', research_goal: '验证初始问题' })
-  pass('novelty_checker')
+  pass('novelty_critic')
   step('claim')
-  pass('subset_critic')
+  pass('experiment_critic')
   step('claim')
-  assert.throws(() => pass('novelty_checker'), /没有这条交接路径/)
+  assert.throws(() => pass('novelty_critic'), /没有这条交接路径/)
   fs.writeFileSync(path.join(root, 'WORKFLOW.md'), workflow)
-  assert.ok(!contacts(root, 'subset_critic').some(p => p.role === 'novelty_checker'))
+  assert.ok(!contacts(root, 'experiment_critic').some(p => p.role === 'novelty_critic'))
 })
 
 for (const role of ['peer_reviewer', 'meta_reviewer']) {
-  test(role + ' scores only after a venue-specific, multi-year comparison', t => {
+  test(role + ' scores via venue_full, venue_delta, and general modes with proper guards', t => {
     const { root, step, pass } = create(t)
-    fs.writeFileSync(path.join(root, 'WORKFLOW.md'), workflow.replace('human --> limitation_extractor',
-      'human --> limitation_extractor\n  limitation_extractor --> ' + role))
+    fs.writeFileSync(path.join(root, 'WORKFLOW.md'), workflow.replace('human --> idea_proposer',
+      'human --> idea_proposer\n  idea_proposer --> ' + role))
     step('claim')
     step('brief', { title: 'Paper', research_goal: 'Classify tables' })
     pass(role)
     const task = step('claim').tasks[0]
-    const handoff = () => step('handoff', { evidence: 'artifacts/' + task.id + '/result.json',
-      next: [{ role: role === 'peer_reviewer' ? 'rebuttal_planner' : 'meta_idea_refiner', idea_id:'A', request:'Check' }] })
+    const nextTarget = role === 'peer_reviewer' ? 'meta_reviewer' : 'release_packager'
+    const handoff = (to = nextTarget) => step('handoff', { evidence: 'artifacts/' + task.id + '/result.json',
+      next: [{ role: to, idea_id: 'A', request: 'Check' }] })
     const compare = data => {
       writeReview(root, task, 'comparison.json', data)
       return step('compare')
     }
-    assert.throws(handoff, /先用 compare/)
+    assert.throws(() => handoff(), /不存在|先用 compare/)
+
+    // Without review_target, venue_full fails while general mode succeeds.
     assert.throws(() => compare(comparison()), /确认投稿目标/)
+    compare(generalComparison())
     step('wait', { message: 'Target?' })
-    step('answer', { user_confirmed:true, review_target:target })
+    step('answer', { user_confirmed: true, review_target: target })
+    assert.throws(() => compare(generalComparison()), /venue_full 或 venue_delta/)
+
     for (const [change, reason] of [
       [c => c.papers.pop(), /10 篇/],
       [c => c.papers[0].title = 'Reference 1', /重复/],
-      [c => c.papers[0].doi = 'https:\/\/doi.org\/10.9999\/1', /重复/],
+      [c => c.papers[0].doi = 'https://doi.org/10.9999/1', /重复/],
       [c => c.papers[0].url = c.papers[1].url + '#intro', /重复/],
       [c => c.papers[0].direction = ' ', /实际研究方向/],
       [c => c.papers[0].match = '', /可比理由/],
@@ -131,8 +168,8 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
       change(data)
       assert.throws(() => compare(data), reason)
     }
+
     const data = comparison()
-    // Sparse topics may have only a few, or even no, papers at this venue.
     const sameTopic = role === 'peer_reviewer' ? 6 : 0
     for (const paper of data.papers.slice(sameTopic)) {
       paper.direction = 'machine translation'
@@ -141,43 +178,64 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
     }
     data.synthesis = sameTopic + ' in topic, ' + (10 - sameTopic) + ' other papers on evidence quality'
     if (role === 'meta_reviewer') Object.assign(data.rubric, {
-      mode:'simulation', reason:'Qualitative only', scale:{1:'poor',2:'weak',3:'average',4:'strong',5:'excellent'}
+      mode: 'simulation', reason: 'Qualitative only', scale: { 1:'poor', 2:'weak', 3:'average', 4:'strong', 5:'excellent' }
     })
     const result = score(task)
     writeReview(root, task, 'result.json', result)
     assert.throws(() => compare(data), /写评分结果前/)
     fs.unlinkSync(path.join(root, 'artifacts', task.id, 'result.json'))
     compare(data)
-    assert.deepEqual(readPlan(root).review_target, target)
-    step('plan', { user_confirmed:true, review_target:{ ...target, edition:'2026 other track' }, request:'Compare again' })
-    assert.throws(handoff, /先用 compare/)
-    assert.throws(() => compare(data), /投稿目标不一致/)
-    step('plan', { user_confirmed:true, review_target:target, request:'Compare original track' })
-    compare(data)
+
+    // Test venue_delta referencing a saved verified venue_full comparison.
+    const baseDir = path.join(root, 'artifacts', 't-prev')
+    fs.mkdirSync(baseDir, { recursive: true })
+    fs.writeFileSync(path.join(baseDir, 'comparison.json'), JSON.stringify(data))
+    const delta = {
+      mode: 'venue_delta',
+      manuscript_version: 'paper-v2',
+      target,
+      base_comparison: 'artifacts/t-prev/comparison.json',
+      audited_base: true,
+      delta_summary: 'Verified base pool and audited v2 revisions against anchors.'
+    }
+    compare(delta)
+    assert.throws(() => compare({ ...delta, audited_base: false }), /audited_base/)
+
+    // Changing review_target invalidates compared_version and rejects mismatched base.
+    step('plan', { user_confirmed: true, review_target: { ...target, edition: '2026 other track' }, request: 'Compare again' })
+    assert.throws(() => compare(delta), /投稿目标不一致/)
+    step('plan', { user_confirmed: true, review_target: target, request: 'Compare original track' })
+    compare(delta)
+
     result.data.scoring.mode = data.rubric.mode
     const save = () => writeReview(root, task, 'result.json', result)
     result.data.scoring.overall = '6'
     save()
-    assert.throws(handoff, /评分量表/)
+    assert.throws(() => handoff(), /评分量表/)
     result.data.scoring.overall = '4'
     result.data.scoring.dimensions.readability.score = 0
     save()
-    assert.throws(handoff, /readability/)
+    assert.throws(() => handoff(), /readability/)
     result.data.scoring.dimensions.readability.score = 3
     result.data.manuscript_version = 'v1'
     save()
-    assert.throws(handoff, /版本/)
+    assert.throws(() => handoff(), /版本/)
     result.data.manuscript_version = data.manuscript_version
     if (role === 'meta_reviewer') {
       result.data.scoring.response_assessment = ''
       save()
-      assert.throws(handoff, /回应/)
+      assert.throws(() => handoff(), /回应/)
       result.data.scoring.response_assessment = 'The clarified method resolves R2.'
+      result.data.blocking_ids = ['R1']
+      result.data.recommendation = 'release'
+      save()
+      assert.throws(() => handoff(), /阻断/)
+      result.data.blocking_ids = []
     } else {
       result.data.recommendation = 'accept'
-      result.data.issues = [{ severity:'major', category:'readability' }]
+      result.data.issues = [{ severity: 'major', category: 'readability' }]
       save()
-      assert.throws(handoff, /可读性/)
+      assert.throws(() => handoff(), /可读性/)
       result.data.recommendation = 'revise'
     }
     save()
@@ -185,45 +243,183 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
   })
 }
 
-test('each feedback loop rejoins the study and a parallel candidate cannot finish it early', t => {
-  const { root, pass, step, routes } = create(t)
-  step('claim')
-  step('brief', { title: 'Feedback', review_target: target, research_goal: '验证初始问题' })
+test('per-stage adversarial round cap breaks infinite ping-pong unless overridden or scaled', t => {
+  const { root, step } = create(t)
+  step('claim', { actor: 's-proposer' })
+  step('brief', { actor: 's-proposer', title: 'Rounds', research_goal: '验证博弈轮次熔断', max_stage_rounds: 2 })
+  assert.equal(current(root).tasks[0].round, 1)
+  // Round 1: proposer -> critic -> proposer (round becomes 2)
+  step('handoff', { actor: 's-proposer', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: 'check r1' }] })
+  assert.equal(current(root).tasks[0].round, 1)
+  step('claim', { actor: 's-critic' })
+  step('handoff', { actor: 's-critic', next: [{ role: 'idea_proposer', idea_id: 'A.1', request: 'revise r2' }] })
+  assert.equal(current(root).tasks[0].round, 2)
+  // Round 2: proposer -> critic -> trying to bounce back again hits cap (2)
+  step('claim', { actor: 's-proposer' })
+  step('handoff', { actor: 's-proposer', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: 'check r2' }] })
+  assert.equal(current(root).tasks[0].round, 2)
+  step('claim', { actor: 's-critic' })
+  assert.throws(() => step('handoff', {
+    actor: 's-critic', next: [{ role: 'idea_proposer', idea_id: 'A.1', request: 'bounce r3' }]
+  }), /博弈已达上限/)
+  // Explicit round_override allows continuing after user tie-break.
+  step('handoff', { actor: 's-critic', round_override: true, next: [{ role: 'idea_proposer', idea_id: 'A.1', request: 'override r3' }] })
+  assert.equal(current(root).tasks[0].round, 3)
+  // Crossing into Stage 02 resets round back to 1.
+  step('claim', { actor: 's-proposer' })
+  step('handoff', { actor: 's-proposer', next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'subset' }] })
+  assert.equal(current(root).tasks[0].round, 1)
+  // In Stage 02, scale_to_fullset resets round to 1 instead of consuming failure bounce cap.
+  step('claim', { actor: 's-coder' })
+  step('handoff', { actor: 's-coder', next: [{ role: 'experiment_critic', idea_id: 'A.1', request: 'audit subset' }] })
+  step('claim', { actor: 's-ecritic' })
+  step('handoff', { actor: 's-ecritic', scale_to_fullset: true, next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'run fullset' }] })
+  assert.equal(current(root).tasks[0].round, 1)
+})
+
+test('cross-hop independence blocks author, coder, or prior reviewer sessions on the same candidate', t => {
+  const { root, step } = create(t)
+  step('claim', { actor: 's-proposer' })
+  step('brief', { actor: 's-proposer', title: 'Isolation', review_target: target, research_goal: '验证隔离' })
+  step('handoff', { actor: 's-proposer', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: 'check' }] })
+  assert.throws(() => step('claim', { actor: 's-proposer' }), /不同会话/)
+  step('claim', { actor: 's-novelty' })
+  step('handoff', { actor: 's-novelty', next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'exp' }] })
+  step('claim', { actor: 's-exp-coder' })
+  step('handoff', { actor: 's-exp-coder', next: [{ role: 'experiment_critic', idea_id: 'A.1', request: 'audit' }] })
+  step('claim', { actor: 's-exp-critic' })
+  step('handoff', { actor: 's-exp-critic', next: [{ role: 'analysis_coder', idea_id: 'A.1', request: 'ablate' }] })
+  step('claim', { actor: 's-ana-coder' })
+  step('handoff', { actor: 's-ana-coder', next: [{ role: 'analysis_critic', idea_id: 'A.1', request: 'critique' }] })
+  step('claim', { actor: 's-ana-critic' })
+  step('handoff', { actor: 's-ana-critic', next: [{ role: 'paper_writer', idea_id: 'A.1', request: 'draft' }] })
+  step('claim', { actor: 's-writer' })
+  step('handoff', { actor: 's-writer', next: [{ role: 'paper_editor', idea_id: 'A.1', request: 'edit' }] })
+  step('claim', { actor: 's-editor' })
+  step('handoff', { actor: 's-editor', next: [{ role: 'peer_reviewer', idea_id: 'A.1', request: 'review' }] })
+  // Cross-hop: writer cannot claim peer_reviewer even though editor was sender.
+  assert.throws(() => step('claim', { actor: 's-writer' }), /paper_writer/)
+  const pr = step('claim', { actor: 's-peer' }).tasks[0]
+  const prEv = finishEvidence(root, pr, (a, f) => step(a, { actor: 's-peer', ...f }))
+  step('handoff', { actor: 's-peer', evidence: prEv, next: [{ role: 'meta_reviewer', idea_id: 'A.1', request: 'meta' }] })
+  // Cross-hop: writer and editor cannot claim meta_reviewer.
+  assert.throws(() => step('claim', { actor: 's-writer' }), /paper_writer/)
+  assert.throws(() => step('claim', { actor: 's-editor' }), /paper_editor/)
+  const mr = step('claim', { actor: 's-meta' }).tasks[0]
+  const mrEv = finishEvidence(root, mr, (a, f) => step(a, { actor: 's-meta', ...f }))
+  step('handoff', { actor: 's-meta', evidence: mrEv, next: [{ role: 'release_packager', idea_id: 'A.1', request: 'pack' }] })
+  step('claim', { actor: 's-packager' })
+  step('handoff', { actor: 's-packager', next: [{ role: 'release_auditor', idea_id: 'A.1', request: 'audit' }] })
+  // Cross-hop: experiment_coder, analysis_coder, paper_writer cannot claim release_auditor.
+  assert.throws(() => step('claim', { actor: 's-exp-coder' }), /experiment_coder/)
+  assert.throws(() => step('claim', { actor: 's-ana-coder' }), /analysis_coder/)
+  assert.throws(() => step('claim', { actor: 's-writer' }), /paper_writer/)
+  step('claim', { actor: 's-auditor' })
+  assert.equal(step('deliver', { actor: 's-auditor' }).status, 'completed')
+})
+
+test('optional checkpoints gate high-cost transitions until approved', t => {
+  const { root, step } = create(t)
+  step('claim', { actor: 's1' })
+  step('brief', {
+    actor: 's1', title: 'Gated', research_goal: '控制全集预算',
+    checkpoints: ['before_fullset', 'before_writing', 'before_supplement']
+  })
+  assert.deepEqual(readPlan(root).checkpoints, ['before_fullset', 'before_writing', 'before_supplement'])
+  step('handoff', { actor: 's1', next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'subset' }] })
+  step('claim', { actor: 's2' })
+  step('handoff', { actor: 's2', next: [{ role: 'experiment_critic', idea_id: 'A.1', request: 'check' }] })
+  step('claim', { actor: 's3' })
+  assert.throws(() => step('handoff', {
+    actor: 's3', scale_to_fullset: true,
+    next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'scale' }]
+  }), /before_fullset/)
+  step('wait', { actor: 's3', message: '批准进入全集实验？' })
+  step('answer', { actor: 's3', message: '批准' })
+  const passed = step('handoff', {
+    actor: 's3', scale_to_fullset: true, checkpoint_approved: true,
+    next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'scale' }]
+  })
+  assert.equal(passed.tasks[0].role, 'experiment_coder')
+})
+
+test('handoff and deliver verify that the referenced evidence file actually exists and parses', t => {
+  const { root, step } = create(t)
+  step('claim', { actor: 's1' })
+  step('brief', { actor: 's1', title: 'Evidence check', research_goal: '校验产物落盘' })
+  assert.throws(() => step('handoff', {
+    actor: 's1', evidence: 'artifacts/t0/missing.json',
+    next: [{ role: 'novelty_critic', idea_id: 'A.1', request: 'go' }]
+  }), /证据文件不存在/)
+  fs.writeFileSync(path.join(root, 'artifacts', 't0', 'bad.json'), '{not-json')
+  assert.throws(() => step('handoff', {
+    actor: 's1', evidence: 'artifacts/t0/bad.json',
+    next: [{ role: 'novelty_critic', idea_id: 'A.1', request: 'go' }]
+  }), /无法解析/)
+})
+
+test('every adversarial loop and transition rejoins the study and a parallel candidate cannot finish it early', t => {
+  const { root, step, routes } = create(t)
+  let seq = 0
+  const actorFor = role => role + '-s' + (++seq)
+  let owner = actorFor('idea_proposer')
+  step('claim', { actor: owner })
+  step('brief', { actor: owner, title: 'Feedback', review_target: target, research_goal: '验证初始问题' })
   const visited = new Set()
   const walk = sequence => {
     for (const to of sequence.split(' ')) {
       const task = current(root).tasks[0]
       visited.add(task.role + '>' + to)
-      const evidence = finishComparison(root, task, step)
-      step('handoff', { evidence, next: [{role: to, request: 'evaluate', idea_id: 'candidate-0'}] })
-      step('claim')
+      const evidence = finishEvidence(root, task, (a, f, idx) => step(a, { actor: owner, ...f }, idx), 0)
+      step('handoff', { actor: owner, evidence, next: [{ role: to, request: 'evaluate', idea_id: 'cand-0' }] })
+      owner = actorFor(to)
+      step('claim', { actor: owner })
     }
   }
-  walk('novelty_checker limitation_extractor novelty_checker subset_coding subset_critic subset_coding subset_critic')
-  walk('idea_evolver subset_coding subset_critic fullset_coding fullset_critic fullset_coding fullset_critic')
-  walk('idea_evolver subset_coding subset_critic fullset_coding fullset_critic')
-  walk('ablation_planner ablation_coding ablation_critic fullset_coding fullset_critic')
-  walk('ablation_planner ablation_coding ablation_critic initial_drafter paper_enhancer peer_reviewer rebuttal_planner')
-  walk('paper_enhancer peer_reviewer rebuttal_planner meta_reviewer meta_idea_refiner ablation_coding ablation_critic')
-  walk('fullset_coding fullset_critic')
-  const fork = pass('ablation_planner', 'idea_evolver')
+  walk('novelty_critic idea_proposer novelty_critic experiment_coder experiment_critic experiment_coder experiment_critic')
+  walk('idea_proposer experiment_coder experiment_critic analysis_coder analysis_critic analysis_coder analysis_critic')
+  walk('idea_proposer analysis_coder analysis_critic experiment_coder experiment_critic analysis_coder analysis_critic')
+  walk('paper_writer paper_editor paper_writer paper_editor peer_reviewer meta_reviewer peer_reviewer meta_reviewer')
+  walk('paper_writer paper_editor peer_reviewer meta_reviewer analysis_coder analysis_critic paper_writer paper_editor')
+  walk('peer_reviewer meta_reviewer experiment_coder experiment_critic analysis_coder analysis_critic paper_writer paper_editor')
+  walk('peer_reviewer meta_reviewer release_packager release_auditor release_packager release_auditor paper_writer paper_editor')
+  walk('peer_reviewer meta_reviewer release_packager release_auditor experiment_coder experiment_critic')
+  // Also cover direct mid-stream shortcut idea_proposer -> paper_writer:
+  walk('idea_proposer paper_writer paper_editor peer_reviewer meta_reviewer release_packager release_auditor experiment_coder experiment_critic')
+
+  // Parallel fork: main branch delivers while second branch waits -> stays waiting_approval until second stops.
+  const forkEvidence = finishEvidence(root, current(root).tasks[0], (a, f, idx) => step(a, { actor: owner, ...f }, idx))
+  const fork = step('handoff', {
+    actor: owner, evidence: forkEvidence,
+    next: [
+      { role: 'analysis_coder', request: 'analyze', idea_id: 'A' },
+      { role: 'idea_proposer', request: 'evolve', idea_id: 'B' }
+    ]
+  })
   assert.equal(fork.tasks.length, 2)
-  step('claim', {}, 1)
-  step('wait', {}, 1)
-  step('claim')
-  step('handoff', { next: [{ role: 'ablation_coding', request: 'check', idea_id: 'A' }] })
-  const main = 'ablation_coding ablation_critic initial_drafter paper_enhancer peer_reviewer rebuttal_planner meta_reviewer meta_idea_refiner'.split(' ')
+  const bOwner = actorFor('idea_proposer')
+  step('claim', { actor: bOwner }, 1)
+  step('wait', { actor: bOwner }, 1)
+  let aOwner = actorFor('analysis_coder')
+  step('claim', { actor: aOwner }, 0)
+  const aEv = finishEvidence(root, current(root).tasks[0], (a, f, idx) => step(a, { actor: aOwner, ...f }, idx), 0)
+  step('handoff', { actor: aOwner, evidence: aEv, next: [{ role: 'analysis_critic', request: 'check', idea_id: 'A' }] }, 0)
+  const main = 'analysis_critic paper_writer paper_editor peer_reviewer meta_reviewer release_packager release_auditor'.split(' ')
   for (const [i, role] of main.entries()) {
-    const s = step('claim', {}, 1)
+    aOwner = actorFor(role)
+    const s = step('claim', { actor: aOwner }, 1)
     assert.equal(s.tasks[1].role, role)
     assert.equal(s.status, 'waiting_approval')
-    if (i + 1 < main.length) step('handoff', { evidence: finishComparison(root, s.tasks[1], step, 1), next: [{ role: main[i + 1], request: 'check', idea_id: 'A' }] }, 1)
+    if (i + 1 < main.length) {
+      const ev = finishEvidence(root, s.tasks[1], (a, f, idx) => step(a, { actor: aOwner, ...f }, idx), 1)
+      step('handoff', { actor: aOwner, evidence: ev, next: [{ role: main[i + 1], request: 'check', idea_id: 'A' }] }, 1)
+    }
   }
-  assert.equal(step('deliver', {}, 1).status, 'waiting_approval')
-  assert.equal(step('answer').status, 'running')
-  const end = step('stop')
+  assert.equal(step('deliver', { actor: aOwner }, 1).status, 'waiting_approval')
+  assert.equal(step('answer', { actor: bOwner }, 0).status, 'running')
+  const end = step('stop', { actor: bOwner }, 0)
   assert.equal(end.status, 'completed')
-  assert.deepEqual(end.outputs, { A: 'results.md' })
+  assert.match(end.outputs.A, /^artifacts\/.*\/result\.json$/)
   assert.deepEqual(readPlan(root).steps, {})
   assert.equal(readPlan(root).research_goal, '验证初始问题')
   assert.deepEqual(readLessons(root), [])
@@ -241,7 +437,7 @@ test('only one session can claim a task, and interruption preserves the original
   fs.copyFileSync(new URL('./review.mjs', import.meta.url), path.join(root, 'review.mjs'))
   fs.copyFileSync(new URL('./memory.mjs', import.meta.url), path.join(root, 'memory.mjs'))
   const claims = await Promise.allSettled(['one','two'].map(actor =>
-    promisify(execFile)(process.execPath, ['state.mjs','claim','t0','limitation_extractor','0'],
+    promisify(execFile)(process.execPath, ['state.mjs','claim','t0','idea_proposer','0'],
       { cwd: root, env: { ...process.env, ORCA_AGENT_SESSION_ID: actor } })))
   assert.equal(claims.filter(c => c.status === 'fulfilled').length, 1)
   assert.equal(current(root).rev, 1)
@@ -255,15 +451,15 @@ test('only one session can claim a task, and interruption preserves the original
   assert.equal(transferred.tasks[0].question, '范围？')
   assert.throws(() => step('answer', { actor: original }), /认领者/)
   step('answer', { message: '只做文献分析' })
-  assert.throws(() => pass('novelty_checker'), /目标/)
+  assert.throws(() => pass('novelty_critic'), /目标/)
   step('brief', { title: 'T', research_goal: '验证初始问题' })
-  assert.throws(() => pass('fullset_coding'), /路径/)
+  assert.throws(() => pass('meta_reviewer'), /路径/)
   assert.throws(() => step('deliver'), /出口/)
   step('pause')
-  assert.throws(() => pass('novelty_checker'), /暂停/)
+  assert.throws(() => pass('novelty_critic'), /暂停/)
   step('resume')
-  const s = pass('novelty_checker')
-  assert.throws(() => step('claim', { actor: 'limitation_extractor' }), /不同会话/)
+  const s = pass('novelty_critic')
+  assert.throws(() => step('claim', { actor: 'idea_proposer' }), /不同会话/)
   assert.equal(current(root).tasks[0].id, s.tasks[0].id)
   step('claim')
   assert.equal(step('stop').status, 'stopped')
@@ -275,9 +471,9 @@ test('the shared research goal survives parallel task changes and only changes u
   assert.throws(() => step('brief', { title: '标题' }), /research_goal/)
   step('brief', { title: '标题', research_goal: '同等准确率下降低推理时间' })
   assert.throws(() => step('brief', { title: '新标题', research_goal: '改题' }), /首次/)
-  pass('novelty_checker')
+  pass('novelty_critic')
   step('claim')
-  pass('subset_coding', 'subset_coding')
+  pass('experiment_coder', 'experiment_coder')
   step('claim')
   step('plan', { request: '记录耗时' })
   assert.throws(() => step('plan', { request: '改方向', research_goal: '只看准确率' }), /用户确认/)
@@ -318,7 +514,7 @@ test('a plan replaces obsolete instructions, status forgets resolved questions, 
   step('pause', { message: '暂停理由' })
   step('resume')
   assert.throws(() => step('learn', { kind: 'lesson' }), /observation/)
-  const handoff = pass('novelty_checker')
+  const handoff = pass('novelty_critic')
   const plan = readPlan(root)
   assert.deepEqual(plan.steps, { [handoff.next[0].id]: 'evaluate' })
   assert.deepEqual(fs.readdirSync(dir).sort(), ['lessons.jsonl','plan.json','state.json'])
@@ -334,11 +530,11 @@ test('retiring one branch removes only its plan, cancellation leaves no active i
   const { root, step, pass } = create(t)
   step('claim')
   step('brief', { title: 'Scope', research_goal: '验证初始问题' })
-  pass('novelty_checker')
+  pass('novelty_critic')
   step('claim')
   const {next} = step('handoff', { next: [
-    {role: 'subset_coding', idea_id: 'A', request: 'test A'},
-    {role: 'subset_coding', idea_id: 'B', request: 'test B'}
+    {role: 'experiment_coder', idea_id: 'A', request: 'test A'},
+    {role: 'experiment_coder', idea_id: 'B', request: 'test B'}
   ] })
   step('claim')
   step('plan', {request: 'test A2'})
@@ -363,13 +559,13 @@ test('standalone role prompts match the editable Markdown and the workflow roste
 
 test('parallel role windows are addressable by candidate and recovery retires only the replaced contact', t => {
   const {root, step, pass} = create(t)
-  const windows = () => contacts(root, 'subset_critic').find(c => c.role === 'subset_coding').windows
+  const windows = () => contacts(root, 'experiment_critic').find(c => c.role === 'experiment_coder').windows
   assert.deepEqual(windows(), [])
   step('claim')
   step('brief', {title: 'Two candidates', research_goal: '验证初始问题' })
-  pass('novelty_checker')
+  pass('novelty_critic')
   step('claim')
-  pass('subset_coding', 'subset_coding')
+  pass('experiment_coder', 'experiment_coder')
   step('claim', {actor: 'orca_session_id:one'})
   step('claim', {actor: 'two', terminal_handle: 'term_2'}, 1)
   assert.deepEqual(windows().map(w => [w.idea_id, w.address]), [
@@ -379,9 +575,9 @@ test('parallel role windows are addressable by candidate and recovery retires on
   step('recover')
   assert.deepEqual(windows().map(w => w.session_id), ['two'])
   step('claim', {actor: 'new'})
-  step('handoff', {actor: 'new', next: [{role:'subset_critic', idea_id:'candidate-0', request:'review'}]})
+  step('handoff', {actor: 'new', next: [{role:'experiment_critic', idea_id:'candidate-0', request:'review'}]})
   assert.equal(windows().find(w => w.session_id === 'new').task_id, undefined)
-  step('forget', {role:'subset_coding', idea_id:'candidate-0', session_id:'new'})
+  step('forget', {role:'experiment_coder', idea_id:'candidate-0', session_id:'new'})
   assert.deepEqual(windows().map(w => w.address), ['term_2'])
   step('cancel')
   assert.deepEqual(windows(), [])
