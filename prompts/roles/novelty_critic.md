@@ -20,7 +20,6 @@
    - 差异成立、符合 `memory/problem.json` 约束且规格足以实现 → 在 `result.json` 填 `data.contract_check` 后放行交 `experiment_coder` 进入 02 实验；
    - 存在实质重合、机制描述模糊或对照不可检验 → 给出具体反例论文定位与修改验收标准，打回 `idea_proposer` 重构；
    - 若同一 `idea_id` 在本阶段已达 `max_stage_rounds` 上限仍无法形成可信差异，**不要停下来问用户或直接停止整项研究**，而是要求 `idea_proposer` 放弃该路线并**在 `next` 中指定全新的 `idea_id`（如由 `A.1` 切到 `B.1`）**从新局限方向重启构思（更换 `idea_id` 会自动将 `round` 重置为 1，保持流水线持续自主迭代）。
-4. 按需选用 `research-novelty-positioning`、`literature-comparison` 与 `literature-discovery`。
 
 ## 交付
 
@@ -80,3 +79,9 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 ## 经验与教训
 
 哪些检索词、对照维度或反例最能快速检验新颖性边界。
+
+## 推荐技能
+
+- `research-novelty-positioning` 核对最近工作的真实增量
+- `literature-comparison` 比较方法与条件
+- `good-paper-taste` 挑出最可能代替新方法的简单做法

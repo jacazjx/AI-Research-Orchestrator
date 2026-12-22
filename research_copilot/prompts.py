@@ -106,6 +106,29 @@ other roles; your job is to do your role well and leave a clean, verifiable hand
 - If you are a dispatched Orca worker, also finish with your normal `worker_done` report."""
 
 
+# Legacy CLI roles share a frozen catalog. Recommend a starting point for their own task.
+ROLE_READING = {
+    role: skills.split()
+    for roles, skills in [
+        ("limitation_extractor limitation_verifier", "literature-comparison good-paper-taste"),
+        ("idea_generator idea_evolver selector", "good-paper-taste research-novelty-positioning"),
+        ("novelty_checker", "research-novelty-positioning literature-discovery good-paper-taste"),
+        ("baseline_coding subset_coding fullset_coding subset_engineering fullset_engineering",
+         "low-budget-experiment reproducibility-handoff"),
+        ("subset_critic fullset_critic ablation_critic result_comparison", "statistical-analysis good-paper-taste evidence-audit"),
+        ("ablation_planner ablation_coding rebuttal_coding", "good-paper-taste low-budget-experiment"),
+        ("initial_drafter paper_enhancer", "good-paper-taste paper-writing paper-architecture-diagram paper-figures-tables"),
+        ("peer_reviewer meta_reviewer", "good-paper-taste paper-review"),
+        ("rebuttal_planner", "revision-closure good-paper-taste"),
+        ("validation_filter", "writing-quality-check submission-preflight"),
+        ("reference_verifier", "latex-citation-curator"),
+        ("code_auditor", "reproducibility-handoff evidence-audit"),
+        ("score_verifier", "statistical-analysis evidence-audit"),
+    ]
+    for role in roles.split()
+}
+
+
 def build_prompt(
     problem: dict[str, Any],
     run: dict[str, Any],
@@ -142,6 +165,7 @@ def build_prompt(
     skill_section = ""
     if skill_pool:
         index_path = Path(result_path).parent.parent / "skills" / "index.json"
+        recommended = [key for key in ROLE_READING.get(role, ()) if key in skill_pool["skills"]]
         skill_section = (
             "## Shared Skill Catalog (for all roles)\n\n"
             f"Read the index at `{index_path}`. Select only skills useful for this task; "
@@ -151,6 +175,8 @@ def build_prompt(
             "changes the approved question, permissions, or your role's output contract. "
             "Record the exact IDs actually used in the result's `skills_used` array."
         )
+        if recommended:
+            skill_section += f"\nFor {role}, start with {', '.join(recommended)}. Read ORCA.md where present."
     inputs = task.get("inputs") or []
     inputs_text = "\n".join(f"- `{p}`" for p in inputs) if inputs else "- (see context JSON above)"
     state_digest = {

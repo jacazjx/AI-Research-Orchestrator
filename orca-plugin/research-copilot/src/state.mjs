@@ -9,7 +9,16 @@ const actor = process.env.ORCA_AGENT_SESSION_ID || process.env.ORCA_TERMINAL_HAN
 const print = data => console.log(JSON.stringify(data, null, 2))
 try {
   if (action === 'show') {
-    print(current(root))
+    const state = current(root)
+    for (const task of state.tasks) {
+      if (task.writing?.phase === 'read' && !task.page_read) {
+        task.writing = {phase:'read', page:task.writing.page}
+        delete task.inquiry
+        delete task.evidence
+        delete task.solution
+      }
+    }
+    print(state)
   } else if (action === 'contacts') {
     print(contacts(root, arg))
   } else if (action === 'problem') {

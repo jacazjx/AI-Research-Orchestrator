@@ -52,7 +52,7 @@ class SkillPoolTests(unittest.TestCase):
         eng._dispatch_one({"role": "novelty_checker", "context": {"ideas": []}})
         root = self.store.run_dir("run-test")
         for prompt in sorted((root / "prompts").glob("*.md")):
-            text = prompt.read_text()
+            text = prompt.read_text(encoding="utf-8")
             self.assertIn(str(root / "skills" / "index.json"), text)
             self.assertIn("select none", text)
             self.assertNotIn("TEST CONTENT", text)

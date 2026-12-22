@@ -30,9 +30,12 @@ export function snapshotWorkflow(root, roles, content, graph) {
   const dest = path.join(root, 'prompts')
   fs.mkdirSync(path.join(dest, 'roles'), { recursive: true })
   fs.writeFileSync(path.join(dest, 'common.md'), files['common.md'])
+  const catalog = path.join(root, 'skills/index.json')
+  const enabled = fs.existsSync(catalog)
+    ? new Set(JSON.parse(fs.readFileSync(catalog, 'utf8')).skills.map(skill => skill.id)) : undefined
   const roster = {}
   for (const id of Object.keys(WORKFLOW_ROLES)) {
-    const { profile, markdown } = roleProfile(files['roles/' + id + '.md'], id, graph)
+    const { profile, markdown } = roleProfile(files['roles/' + id + '.md'], id, graph, enabled)
     const { label, group, prompt, contacts } = profile
     fs.writeFileSync(path.join(root, prompt), markdown)
     roster[id] = { ...roles[id], label, group, prompt, contacts }

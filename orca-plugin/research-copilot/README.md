@@ -97,14 +97,19 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 启用、停用、移除，并从已移除列表恢复。此处写入本机技能库，不修改安装包里的内置文件。
 移除可逆；恢复时沿用原启用状态。新增 ID 已存在时不会覆盖原技能。
 
-插件在 `skills/index.json` 登记 20 项内置技能。其中 `grill-me` 仅首个 Agent 可用，其余 19 项启用后由各角色共享。关闭 `grill-me` 后，新研究仍可通过入口角色的基本问题确认目标。
+插件在 `skills/index.json` 登记 21 项内置技能。其中 `grill-me` 仅首个 Agent 可用，其余 20 项启用后由各角色共享。关闭 `grill-me` 后，新研究仍可通过入口角色的基本问题确认目标。
 
 | 任务 | 可选技能 | 预期产出 |
 | --- | --- | --- |
 | 明确研究者要做什么，哪些条件不能变 | `grill-me` | 研究者确认的目标与边界 |
+| 选择有意义的研究发现和论文主线 | [good-paper-taste](skills/good-paper-taste/SKILL.md) | 最强替代解释、值得继续的关键比较和读者能带走的发现 |
 | 把宽泛方向变成可执行研究 | `clarify-research-idea` | 任务、假设、验证方法和框架草案 |
 | 判断候选的贡献能否成立 | `research-novelty-positioning` | 最强反例、差异定位与保留或修改建议 |
 | 精修已有文字中的重复辩解 | `anti-defensive-writing` | 保留证据边界的精简稿或修订建议 |
+
+13 个角色的「推荐技能」分别说明什么情况下值得使用。角色说明和新建研究会过滤掉停用项。内置的 GoodPaperTaste 是 ResearchCopilot 独立编写的科研判断与写作指南，配套 ORCA.md 说明各角色如何应用。
+
+写作从两个或三个有不同发现的故事开始。编辑选定后，作者只交试读首页和机制图。编辑提交独立阅读感受后，可交回修改、扩写或退回分析。完整流程和结果字段见 [STATE.md](STATE.md#写作与首页试读)。正式图由可编辑源导出，生图只探索构图，不能替代实验数据。
 
 论文任务按产出选择技能。
 
@@ -114,6 +119,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 | 模拟评审、自查整篇论证 | `paper-review` | 按严重性排序的问题和解决条件。逐条回应与承诺核对使用 `revision-closure` |
 | 定位具体阅读障碍 | `writing-quality-check` | 位置、可能误读、修改建议与复读问题 |
 | 缺引与 BibTeX | `latex-citation-curator` | 分别记录书目字段和原文支持程度。通用数值与事实核对使用 `evidence-audit` |
+| 概念图与机制示意 | [paper-architecture-diagram](skills/paper-architecture-diagram/ORCA.md) | 生图构思、可编辑 PPTX、论文用 PDF/SVG，保持原构图简洁 |
 | 数据图表和图注 | `paper-figures-tables` | 可编辑来源、数值口径、成稿尺寸和版面检查 |
 | 判断规则的适用条件 | `paper-policy` | 来源、版本、稿件阶段、现有证据和人工待确认项 |
 

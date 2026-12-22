@@ -47,7 +47,7 @@
       "id": "paper-figures-tables",
       "title": "Paper data figures and tables",
       "description": "Create quantitative plots and tables, write standalone captions and inspect the final paper layout at publication size.",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "path": "paper-figures-tables/SKILL.md",
       "source": "Adapted from Zhuang Liu, Zhuang Liu Lab, Princeton, main (2026-12-20). https://github.com/zlab-princeton-internal/figure-guide",
       "license": "CC-BY-4.0",
@@ -226,8 +226,8 @@
     {
       "id": "paper-architecture-diagram",
       "title": "Paper architecture diagram",
-      "description": "Create editable paper architecture diagrams, method overviews, and mechanism schematics from supplied technical sources.",
-      "version": "1.1.0",
+      "description": "Draft a mechanism visually, then reconstruct editable PowerPoint shapes, labels and connectors for the paper.",
+      "version": "1.2.0",
       "path": "paper-architecture-diagram/SKILL.md",
       "source": "plbbl, academic-diagram-skill (2026-09-04). https://github.com/plbbl/academic-diagram-skill",
       "license": "MIT (original documentation only)",
@@ -499,6 +499,18 @@
         "scripts/test_structure_preferences.py",
         "scripts/test_validate_registry.py",
         "scripts/validate_registry.py"
+      ]
+    },
+    {
+      "id": "good-paper-taste",
+      "title": "GoodPaperTaste",
+      "description": "选择能改变读者判断的科学发现，用强简化方案检验方法的必要性，组织开篇与机制图。",
+      "version": "1.1.0",
+      "path": "good-paper-taste/SKILL.md",
+      "source": "ResearchCopilot original skill",
+      "license": "MIT",
+      "resources": [
+        "ORCA.md"
       ]
     }
   ]

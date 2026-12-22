@@ -13,6 +13,8 @@
 
 ## 开始工作
 
+首页试读是下列通用步骤的例外。作者与编辑只执行当前 writing.phase。试读编辑先读独立开篇并提交 page_read，同行和元评审先提交 first_read，再查上游意见。交试读时优先使用独立新会话。每个角色优先查阅角色文件末尾与当前工作匹配的推荐技能，先读本次启用版本的 ORCA.md（如有）和 SKILL.md。只记录实际使用的技能，勿把技能清单搬入论文。
+
 用 `node state.mjs problem` 查看只读研究契约（硬约束 `constraints`、明确不做 `non_goals`、实验协议与只读路径 `immutable_paths`、验收标准与投稿目标）；用 `node state.mjs plan` 查看当前待办、确认节点与轮次上限；用 `node state.mjs show` 查看当前 `rev`、任务列表（含 `round`）、认领关系和输入证据。认领成功后再行动，按需读取 `node state.mjs lessons`。
 
 ## 阶段博弈四项护栏

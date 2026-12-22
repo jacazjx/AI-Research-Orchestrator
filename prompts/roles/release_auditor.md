@@ -12,6 +12,8 @@
 
 ## 执行
 
+从交付包打开机制图 PPTX 副本，试改关键文字和独立组件，按论文栏宽比对导出版及嵌入稿。扁平截图、旧版图源或缺可修改数据交打包者补齐；影响科学含义的图文不符退回作者。
+
 按 task.solution 核对论文采用的正式版，确认打包入口使用 src/final/ 下的代码和对应配置，不能仅指向候选目录。
 
 按实际影响返工。只涉及错字、轮次指代、排版等且不改变方法、对照、数据和结论时，交 paper_writer 并附 next[].fix.kind=erratum、issue 和 verify，按 STATE.md 由独立编辑复核后重新打包。对重新交付稿核对改动及受影响内容，复用未变证据。包装缺漏用 packaging，代码问题用 implementation。
@@ -26,7 +28,6 @@
    - 发现论文数字错配、引文缺失、方法描述与代码不符或版面硬伤 → 退回 04 `paper_writer` 修稿复走评审；
    - 发现源码缺失、脚本无法运行或关键结果无法复现 → 退回 02 `experiment_coder` 补测；
    - 四项审计全部为 `true` 且无阻断项 → 写入 `audit.md` 与带 `verified` 列的最终 `manifest.csv`，执行 `deliver` 正式交付本地成果。
-3. 按需选用已启用的 `evidence-audit`、`latex-citation-curator`、`reproducibility-handoff` 与 `submission-preflight`。
 
 ## 交付
 
@@ -89,3 +90,10 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 ## 经验与教训
 
 哪些一致性检查最容易在最终交付前抓出数字错配或复现断裂。
+
+## 推荐技能
+
+- `evidence-audit` 核对图文和原始记录
+- `reproducibility-handoff` 独立验证复现与可修改源
+- `latex-citation-curator` 核查引文
+- `submission-preflight` 检查交付边界

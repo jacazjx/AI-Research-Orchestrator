@@ -20,7 +20,6 @@
    - **已定 `review_target` 且修稿复审（`mode: "venue_delta"`）**：可引用本研究所已核验的 `venue_full` `base_comparison`，核实样本有效并重点评估本轮修订对关键问题与对标差距的真实改变，提交 `compare` 后重新独立打分。
    - **未定 `review_target`（`mode: "general"`）**：采用通用 1–5 学术标准构建 `comparison.json`，提交 `compare` 后给出六项诊断分与总评。
 3. **响应元评审重审退回**：若 `meta_reviewer` 指出对照样本不合格、论据不成立或遗漏关键技术点，先补齐核实再重新提交 `compare` 与评分。
-4. 按需选用已启用的 `paper-review`、`writing-quality-check` 与 `literature-discovery`。
 
 ## 交付
 
@@ -130,3 +129,9 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 ## 经验与教训
 
 哪些证据缺口或表达障碍最容易触发审稿人的阻断质疑。
+
+## 推荐技能
+
+- `paper-review` 独立初读后审查证据
+- `good-paper-taste` 挑战方法必要性和读者收益
+- `literature-discovery` 寻找同场所的强对照

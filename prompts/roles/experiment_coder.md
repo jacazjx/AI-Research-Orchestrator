@@ -23,7 +23,6 @@
    - `supplement`（评审或审计退回的新基线/新数据集/复现补测）：明确记录 `issue_ids` 并与主表对齐口径。
 2. **公共目录与并发隔离**：代码写 `./src/`，原始日志归档 `./logs/<run_id>/<task_id>/`。若与另一并行分支同时改动 `./src/` 公共模块，使用 `orca worktree create` 隔离并在 `config.json` 记录分支。
 3. **返工处理**：收到 `experiment_critic` 打回时，逐条复现对方指出的实现或测量问题，只修复缺陷并重跑受影响配对。
-4. 按需选用 `low-budget-experiment` 与 `reproducibility-handoff`。
 
 ## 交付
 
@@ -90,3 +89,9 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 ## 经验与教训
 
 哪些划分细节、环境依赖或实现坑最容易造成子集与全集偏差。
+
+## 推荐技能
+
+- `low-budget-experiment` 先跑能改变选择的对照
+- `good-paper-taste` 发现决策几乎不变时设计固定策略
+- `reproducibility-handoff` 归档可续接的实验入口

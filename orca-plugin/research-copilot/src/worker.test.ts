@@ -265,7 +265,7 @@ test('control actions update the run record through the Python CLI', async () =>
   const pool = path.join(project, '.research', 'runs', 'r2', 'skills')
   const skillIndex = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf-8'))
   assert.deepEqual(skillIndex.skills.map((skill: any) => skill.id),
-    ['literature-comparison', 'low-budget-experiment', 'evidence-audit', 'manuscript-writing', 'paper-figures-tables', 'revision-closure', 'literature-discovery', 'statistical-analysis', 'submission-preflight', 'reproducibility-handoff', 'paper-architecture-diagram', ...portableSkills])
+    ['literature-comparison', 'low-budget-experiment', 'evidence-audit', 'manuscript-writing', 'paper-figures-tables', 'revision-closure', 'literature-discovery', 'statistical-analysis', 'submission-preflight', 'reproducibility-handoff', 'paper-architecture-diagram', ...portableSkills, 'good-paper-taste'])
   assert.ok(fs.existsSync(path.join(pool, 'evidence-audit', 'SKILL.md')))
 
 
@@ -978,7 +978,7 @@ test('new snapshots include the correction route without rewriting the old proje
   const project = makeProject({withRun:false})
   try {
     const source = fs.readFileSync(fileURLToPath(new URL('../WORKFLOW.md', import.meta.url)), 'utf8')
-    const previous = source.replace(/^.*paper_editor -->.*release_packager.*$/m, '')
+    const previous = source.replace(/^.*paper_editor -->.*(release_packager|analysis_coder).*$/gm, '')
       .replace(/^3\. \*\*按原因返工.*$/m, '3. **轮次熔断自动转向（不靠停机解决僵局）**\n  - 02–06 阶段旧规则\n  - 01 构思阶段旧规则')
       .replace('可信负结果，回构思演化','保留项目条件')
     const file = path.join(project,'.research_copilot','WORKFLOW.md')
@@ -987,6 +987,7 @@ test('new snapshots include the correction route without rewriting the old proje
     const {root} = prepareStudy(project, {}, fileURLToPath(new URL('../skills/',import.meta.url)), path.join(project,'library.json'))
     const frozen = fs.readFileSync(path.join(root,'WORKFLOW.md'),'utf8')
     assert.match(frozen,/paper_editor -->.*release_packager/)
+    assert.match(frozen,/paper_editor -->.*analysis_coder/)
     assert.match(frozen,/保留项目条件/)
     assert.doesNotMatch(frozen,/旧规则/)
     assert.equal(fs.readFileSync(file,'utf8'),previous)
@@ -1037,6 +1038,12 @@ test('intake uses the same readable study files for each provider and honors dis
       'paper-review': { definition: { title: 'My review', body: 'My instructions' } } } }))
     const { root, prompt } = create('claude')
     assert.doesNotMatch(prompt, /grill-me|paper-policy/)
+    assert.doesNotMatch(fs.readFileSync(path.join(root,'prompts/roles/meta_reviewer.md'),'utf8'), /- `paper-policy`/)
+    assert.match(prompt, /本角色建议优先查阅：clarify-research-idea、good-paper-taste/)
+    const taste = JSON.parse(fs.readFileSync(path.join(root, 'skills/index.json'), 'utf8')).skills.find(s => s.id === 'good-paper-taste')
+    assert.deepEqual(taste.resources, ['ORCA.md'])
+    assert.equal(taste.source, 'ResearchCopilot original skill')
+    assert.match(fs.readFileSync(path.join(root, 'skills', taste.path), 'utf8'), /让简单办法有机会赢/)
     assert.ok(!fs.existsSync(path.join(root, 'skills/paper-policy')))
     assert.ok(!fs.existsSync(path.join(root, 'skills/grill-me')))
     assert.equal(fs.readFileSync(path.join(root, 'skills/paper-review/SKILL.md'), 'utf8'), 'My instructions')
@@ -1083,7 +1090,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.equal(new Set(profiles.map(p => p.group)).size, 7)
     for (const profile of profiles) {
       assert.ok(profile.label && profile.english && profile.group)
-      assert.deepEqual(profile.sections.map(s => s.title), ['职责','输入','执行','交付','结果格式','可沟通角色','判断与交接','边界','经验与教训','可选技能'])
+      assert.deepEqual(profile.sections.map(s => s.title), ['职责','输入','执行','交付','结果格式','可沟通角色','判断与交接','边界','经验与教训','推荐技能'])
       assert.match(profile.sections.at(-1).body, /skills\/index\.json/)
       assert.match(profile.sections[3].body, /artifacts\/<task_id>\/result\.json/)
       const example = JSON.parse(profile.sections[4].body.split('```json')[1].split('```')[0])
@@ -1120,7 +1127,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.deepEqual(targets('analysis_coder'), ['analysis_critic'])
     assert.deepEqual(targets('analysis_critic'), ['analysis_coder', 'experiment_coder', 'idea_proposer', 'paper_writer'])
     assert.deepEqual(targets('paper_writer'), ['paper_editor'])
-    assert.deepEqual(targets('paper_editor'), ['paper_writer', 'peer_reviewer', 'release_packager'])
+    assert.deepEqual(targets('paper_editor'), ['analysis_coder', 'paper_writer', 'peer_reviewer', 'release_packager'])
     assert.deepEqual(targets('peer_reviewer'), ['meta_reviewer'])
     assert.deepEqual(targets('meta_reviewer'), ['analysis_coder', 'experiment_coder', 'paper_writer', 'peer_reviewer', 'release_packager'])
     assert.deepEqual(targets('release_packager'), ['release_auditor'])
@@ -1169,7 +1176,9 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.equal(roster.peer_reviewer.agent, 'codex')
     assert.equal(roster.peer_reviewer.model, 'gpt-test')
     assert.equal(fs.readdirSync(path.join(dir, 'prompts', 'roles')).length, 13)
-    for (const p of projectProfiles) {
+    const activeProfiles = await worker.request('roles.list', scope)
+    assert.doesNotMatch(activeProfiles.find(p=>p.id==='experiment_critic').sections.at(-1).body,/evidence-audit/)
+    for (const p of activeProfiles) {
       assert.equal(roster[p.id].label, p.label)
       assert.equal(roster[p.id].prompt, p.prompt)
       assert.deepEqual(roster[p.id].contacts, p.contacts)

@@ -61,7 +61,72 @@ export function isLocalRepair(task, item) {
     (task.role === 'release_auditor' && item.fix?.kind === 'packaging')
 }
 
-export function nextContext(root, task, item, evidence, change, checkFile) {
+function checkClaims(ids, inquiry) {
+  const writable = inquiry.value.findings.filter(f => ['keep', 'narrow'].includes(f.status))
+  check(Array.isArray(ids) && ids.length && ids.every(id => writable.some(f => f.id === id)),
+    'claim_ids 只能引用已保留或收窄的主张')
+}
+
+function manuscriptFile(project, name, extensions) {
+  const dir = path.join(project, 'manuscript')
+  check(typeof name === 'string' && extensions.includes(path.extname(name).toLowerCase()) &&
+    path.resolve(project, name).startsWith(dir + path.sep), '请指定 manuscript/ 下的文件 ' + extensions.join(' / '))
+  const file = path.resolve(project, name)
+  const stat = fs.statSync(file, {throwIfNoEntry:false})
+  check(stat?.isFile() && stat.size, '缺少稿件或图源 ' + name)
+  if (path.extname(name).toLowerCase() === '.pptx') {
+    check(fs.readFileSync(file).includes('ppt/slides/slide'), '缺少 PowerPoint 幻灯片')
+  }
+}
+
+function checkFigure(project, figure) {
+  if (figure?.derivation) {
+    fields(figure, ['derivation'])
+    return
+  }
+  manuscriptFile(project, figure?.source, ['.pptx'])
+  manuscriptFile(project, figure.preview, ['.pdf','.svg'])
+  if (figure.draft) manuscriptFile(project, figure.draft, ['.png','.jpg','.webp','.jpeg'])
+  else fields(figure, ['fallback'])
+}
+
+// An editor chooses the angle before the author composes a first page.
+// Selection and permission to expand are milestones, not failed writing rounds.
+function writingStep(task, to, data, project) {
+  const w = task.writing
+  if (w.phase === 'pitch') {
+    check(to === 'paper_editor', '先交编辑选故事')
+    const options = data.options
+    check(Array.isArray(options) && [2,3].includes(options.length), '请试讲两到三个不同的故事')
+    for (const option of options) {
+      fields(option, ['angle','hook','comparison','takeaway'])
+      checkClaims(option.claim_ids, task.inquiry)
+    }
+    check(new Set(options.map(o => o.angle.trim())).size === options.length, '故事切入点重复')
+    return {phase:'select', options}
+  }
+  if (w.phase === 'opening') {
+    check(to === 'paper_editor', '先交编辑试读首页')
+    manuscriptFile(project, data.page, ['.pdf','.md'])
+    checkFigure(project, data.figure)
+    return {phase:'read', pick:w.pick, page:data.page, figure:data.figure}
+  }
+  check(to === 'paper_writer', '故事或首页尚未通过，不能送审')
+  fields(data, ['reason'])
+  if (w.phase === 'select') {
+    if (data.verdict === 'revise') return {phase:'pitch', feedback:data.reason}
+    const pick = w.options.find(o => o.angle === data.choice)
+    check(pick, '请选择已有的故事切入点')
+    return {phase:'opening', pick, feedback:data.reason}
+  }
+  check(task.page_read, '先提交 page_read 记录独立阅读感受')
+  check(['revise','expand'].includes(data.verdict), '请选择修改首页或扩写全文')
+  if (!w.figure.derivation) fields(data, ['edit_check'])
+  return {phase:data.verdict === 'expand' ? 'full' : 'opening', pick:w.pick,
+    feedback:data.reason, reader:task.page_read, page:w.page, figure:w.figure}
+}
+
+export function nextContext(root, task, item, evidence, change, checkFile, project) {
   const from = task.role, to = item.role
   const next = {}
   const file = 'artifacts/' + task.id + '/result.json'
@@ -113,6 +178,18 @@ export function nextContext(root, task, item, evidence, change, checkFile) {
   if (task.solution && !['analysis_coder','experiment_coder'].includes(to)) next.solution = task.solution
 
   if (task.manuscript_version) next.manuscript_version = task.manuscript_version
+  if (task.figure && !['analysis_coder','experiment_coder'].includes(to)) next.figure = task.figure
+  if (to === 'paper_writer' && ['analysis_critic','research_intake'].includes(from)) next.writing = {phase:'pitch'}
+  if (from === 'paper_editor' && to === 'analysis_coder') {
+    if (task.writing?.phase === 'read') check(task.page_read, '先提交 page_read')
+    fields(result(), ['objection','missing_evidence'])
+    return next
+  }
+  if (task.writing && task.writing.phase !== 'full') {
+    check(task.idea_id === item.idea_id && change.next.length === 1, '选题与首页试读须沿同一候选逐步交接')
+    next.writing = writingStep(task, to, result(), project)
+    return next
+  }
   if (from === 'paper_writer') {
     const data = result()
     // A mid-study migration may first encounter the new rules at revision time.
@@ -123,10 +200,14 @@ export function nextContext(root, task, item, evidence, change, checkFile) {
     }
     fields(data, ['manuscript_version'])
     fields(data.story, ['title', 'question', 'mechanism', 'main_comparison', 'boundary', 'mechanism_figure'])
-    const allowed = inquiry?.value?.findings.filter(f => ['keep', 'narrow'].includes(f.status)) || []
-    const ids = data.story.claim_ids
-    check(Array.isArray(ids) && ids.length && ids.every(id => allowed.some(f => f.id === id)),
-      'story.claim_ids 只能引用已保留或收窄的主张')
+    checkClaims(data.story.claim_ids, inquiry)
+    if (task.writing?.pick) check(data.story.claim_ids.some(id => task.writing.pick.claim_ids.includes(id)),
+      '全文须承接选定故事的核心主张')
+    if (task.writing?.page) check(data.preview !== task.writing.page, '请提供扩写后的成稿，不能复用试读页')
+    manuscriptFile(project, data.preview, ['.pdf','.md'])
+    next.preview = data.preview
+    next.figure = data.figure || task.writing?.figure || task.figure
+    checkFigure(project, next.figure)
     next.manuscript_version = data.manuscript_version
     next.story = data.story
   }
@@ -151,6 +232,9 @@ export function nextContext(root, task, item, evidence, change, checkFile) {
   }
   if (from === 'paper_editor' && ['peer_reviewer', 'release_packager'].includes(to)) {
     const data = result()
+    manuscriptFile(project, task.preview, ['.pdf','.md'])
+    checkFigure(project, task.figure)
+    if (!task.figure.derivation) fields(data, ['edit_check'])
     check(data.manuscript_version === task.manuscript_version && data.major_count === 0 &&
       data.rebuttal_verified === true && data.verdict === 'approve_review', '稿件版本、重大问题或回应仍未核清')
     fields(data, ['reader_summary', 'figure_readback', 'claim_check'])

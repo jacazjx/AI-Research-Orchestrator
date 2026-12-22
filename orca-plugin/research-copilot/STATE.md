@@ -72,7 +72,35 @@
 3. `node state.mjs show` 读 `rev`、`status`、`tasks`（含 `round`）与 `role_sessions`；
 4. 按需 `node state.mjs lessons`、`node state.mjs skills`、`node state.mjs contacts <role>`；
 5. `node state.mjs claim <task_id> <role> <rev>` 认领成功后再执行；
-6. `node state.mjs apply -` 提交操作（`brief`、`problem`、`plan`、`wait`、`answer`、`learn`、`first_read`、`compare`、`handoff`、`recover`、`stop`、`deliver`、`pause`、`resume`、`cancel`）。
+6. `node state.mjs apply -` 提交操作（`brief`、`problem`、`plan`、`wait`、`answer`、`learn`、`page_read`、`first_read`、`compare`、`handoff`、`recover`、`stop`、`deliver`、`pause`、`resume`、`cancel`）。
+
+## 写作与首页试读
+
+新研究从分析或立项交作者时，从 pitch 起步。按当前任务 writing.phase 执行，每一步照常 claim、写 artifacts/<task_id>/result.json、handoff 给指定角色。下表为 data 内字段。只填写本步需要的字段，完整稿才用角色文件中的全文示例。选择和扩写不消耗返工轮次；实质退修计轮。普通编辑返修、审稿返修与局部勘误直接处理全文。补实验后重新确认故事。
+
+| 阶段 | 当前角色和本步工作 | 交接 |
+|---|---|---|
+| pitch | 作者用同一批证据试讲 2–3 个不同故事。每条写 angle（切入点）、hook（具体悬念）、comparison（最强对照及证据位置）、takeaway（读者学到什么）、claim_ids（已通过的主张编号），组成 options 数组。 | 仅交编辑，不写全文 |
+| select | 编辑比较读者收获和实证，写 choice（照抄选定 angle）及 reason，说明为什么舍弃其他故事。仅需重想可写 verdict=revise 和 reason。 | 回作者制首页或重新试讲 |
+| opening | 作者只写标题、摘要、引言开场和第一幅机制图，输出独立可读的 page，如 manuscript/opening.pdf 或 manuscript/opening.md。图须可从试读页直接看到。 | 仅交编辑，通知只写试读页位置与认领方式，优先新读者会话 |
+| read | 编辑先提交 page_read，再查看作者材料、实际试改图源，写 edit_check、reason 和 verdict（expand 通过，revise 改首页）。 | 回作者扩写或修改首页，不直接送审 |
+| full | 作者用选定故事与反馈扩写正文，保留核心编号，填写 story、manuscript_version、preview（实际成稿路径，通常是 manuscript/paper.pdf）。 | 交编辑复读全文，之后才可送同行 |
+
+首页试读由编辑在认领后、查看上游说明前通过 node state.mjs apply 提交，例如：
+
+```json
+{"action":"page_read","rev":12,"task":"t11-1","hook":"最想继续读的具体位置与理由","lost":"首次读不下去的地方，或未遇到","remembered":"合页后仍记得什么","objection":"最强反驳","cut":"最想删减的内容与理由"}
+```
+
+如果启用 before_supplement，编辑退回分析前须先获确认。编辑在任何写作环节都可以带 objection 和 missing_evidence 交 analysis_coder，说明哪项观察值得再解释、缺什么证据会改变决定。仅有失败且读者学不到东西，回到研究问题，不能把失败包装成贡献。判断需重构或换方向时由分析裁判交构思者。
+
+首页作者在 data.figure 写下图源。草图只用于探索构图；缺生图能力或不允许调用时，用 fallback 说明原因并直接制作原生 PPTX。全文默认沿用试读图，更新时或后续返修时提供当前 figure。纯理论等确实无需机制图的成果可仅写 figure.derivation，指明替代图示的可读推导或例子位置及理由，不能用于规避制作图源。
+
+```json
+{"page":"manuscript/opening.pdf","figure":{"draft":"manuscript/figures/concept.png","source":"manuscript/figures/mechanism.pptx","preview":"manuscript/figures/mechanism.pdf"}}
+```
+
+每幅概念图交付可编辑 PPTX 和论文所用 PDF/SVG，草图另存。对照在编辑器中实际打开的对象与论文导出稿，全文编辑放行时也在 data.edit_check 记录试改及核对结果。数据图保留原数据和绘图入口，不让生图模型生成证据。每次返修保持图源和导出版同步。
 
 ## 主张、对照和研究价值
 
@@ -142,5 +170,5 @@
 
 `memory/state.json` 的 `role_sessions` 为 13 个角色登记窗口。每次 `handoff` 提交成功后，发出者**必须立即**获取 `node state.mjs prompt <新任务编号>`，读取 `roles.json` 对应角色配置，并执行通知：
 
-- 若存在同角色且不违反独立隔离的活跃会话，先尝试 `orca agent send <会话ID> <完整提示> --json`；**如果返回失败或会话不可达，必须立即改用 `orca agent launch --worktree current --agent <agent> --prompt <完整提示> --json` 启动新会话**（按需加 `--model` 和 `--effort`）。
+- 首页试读优先为编辑开独立会话，仅发送试读提示。其他任务若存在同角色且不违反独立隔离的活跃会话，先尝试 `orca agent send <会话ID> <完整提示> --json`；**如果返回失败或会话不可达，必须立即改用 `orca agent launch --worktree current --agent <agent> --prompt <完整提示> --json` 启动新会话**（按需加 `--model` 和 `--effort`）。
 - 必须确认 CLI 返回成功后再结束本轮，严禁提交 `handoff` 后不拉起下游就直接回复结束。

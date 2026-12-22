@@ -26,11 +26,11 @@ class PackageTests(unittest.TestCase):
         self.assertEqual({panel["id"] for panel in manifest["contributes"]["panels"]},
                          {"research-copilot", "dashboard"})
         entries = load_pool(plugin / "skills")
-        self.assertEqual(len(entries), 20)
+        self.assertEqual(len(entries), 21)
         packages = {
             "manuscript-writing", "revision-closure", "literature-discovery", "statistical-analysis",
             "submission-preflight", "reproducibility-handoff", "paper-architecture-diagram",
-            "grill-me", "clarify-research-idea", "research-novelty-positioning", "anti-defensive-writing",
+            "good-paper-taste", "grill-me", "clarify-research-idea", "research-novelty-positioning", "anti-defensive-writing",
             "writing-quality-check", "latex-citation-curator", "paper-writing", "paper-review", "paper-policy", "paper-figures-tables",
         }
         bodies = {meta["id"]: body.decode("utf-8") for meta, body in entries}
@@ -45,6 +45,11 @@ class PackageTests(unittest.TestCase):
                 actual = {p.relative_to(package).as_posix() for p in package.rglob("*")
                           if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"}
                 self.assertEqual(actual, {"SKILL.md", *registered[name]})
+        from research_copilot.prompts import ROLE_READING
+        from research_copilot.roles import ROLE_SPECS
+        self.assertEqual(set(ROLE_READING), set(ROLE_SPECS))
+        for skills in ROLE_READING.values():
+            self.assertTrue(set(skills) <= set(bodies))
         writing = plugin / "skills" / "manuscript-writing"
         original = (writing / "README.md").read_text(encoding="utf-8")
         self.assertEqual(bodies["manuscript-writing"].split("---\n", 2)[2].lstrip("\n"), original)

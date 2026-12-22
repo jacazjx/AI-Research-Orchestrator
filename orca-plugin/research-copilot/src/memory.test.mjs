@@ -41,16 +41,23 @@ function writeReview(root, task, file, data) {
 const firstRead = { manuscript_version: 'paper-v2', takeaway: 'Latency', objection: 'Simpler controller?', locator: 'Table 3' }
 const questions = [{id:'C1',claim:'Lower latency',alternative:'Smaller batches',control:'Fixed batch',falsifier:'No gap'}]
 const fix = kind => ({kind, issue:'Wrong units', verify:'Compare raw seconds'})
+const pageRead = {hook:'An idle client', lost:'Notation in paragraph 2', remembered:'Spare time',
+  objection:'Could a fixed allocation suffice?', cut:'Solver defaults'}
+const storySteps = 'paper_editor paper_writer paper_editor paper_writer'
 function taskData(task, to) {
   const decision = { idea_proposer:'rethink', experiment_coder:'supplement', analysis_coder:'supplement' }[to] || 'retain'
   const finding = {id:'C1', status:'keep', tested:true, control_result:'Fixed batch slower',
     evidence:'artifacts/paired.csv', locator:'row 2', observation:'1 second', conclusion:'Faster on CPU'}
   return {
+    options:['Spare time','Throughput'].map(angle => ({angle, hook:'Idle time', comparison:'Same budget', takeaway:angle, claim_ids:['C1']})),
+    choice:'Spare time', reason:'Explains the gap', page:'manuscript/opening.md',
+    figure:{derivation:'An algebraic example in paragraph 1'}, preview:'manuscript/draft.md',
+    objection:'Weak contrast', missing_evidence:'Matched comparison',
     questions, control_check:'Fixed batch on identical inputs', value:{decision, headline:'Latency',
       strongest_objection:'GPU untested', findings:[finding]},
     manuscript_version:'paper-v2', story:{claim_ids:['C1'], title:'Batch selection', question:'Latency?',
       mechanism:'Batch size', main_comparison:'Fixed', boundary:'CPU', mechanism_figure:'Figure 1'},
-    verdict:'approve_review', reader_summary:'Lower latency', figure_readback:'Figure 1', claim_check:'Table 3',
+    verdict: task.writing?.phase === 'read' ? 'expand' : 'approve_review', reader_summary:'Lower latency', figure_readback:'Figure 1', claim_check:'Table 3',
     major_count:0, rebuttal_verified:true, story_verified:true
   }
 }
@@ -69,6 +76,7 @@ function score(task, overrides = {}) {
   return { task_id: task.id, role: task.role, idea_id: task.idea_id, data: { ...base, ...overrides } }
 }
 function finishEvidence(root, task, step, index = 0, to) {
+  if (task.writing?.phase === 'read') step('page_read', pageRead, index)
   if (!['peer_reviewer', 'meta_reviewer'].includes(task.role)) {
     const rel = 'artifacts/' + task.id + '/result.json'
     writeReview(root, task, 'result.json', { task_id: task.id, role: task.role, idea_id: task.idea_id, summary: 'ok', data: taskData(task, to) })
@@ -88,6 +96,8 @@ function create(t) {
   fs.writeFileSync(path.join(root, 'WORKFLOW.md'), workflow)
   initialize(root, routes)
   fs.mkdirSync(path.join(root,'artifacts'), {recursive:true})
+  fs.mkdirSync(path.join(root,'manuscript'))
+  for (const name of ['opening.md','draft.md']) fs.writeFileSync(path.join(root,'manuscript',name), '# Example')
   fs.writeFileSync(path.join(root,'artifacts/paired.csv'), 'claim,delta\nC1,-1')
   const step = (action, fields = {}, index = 0) => {
     const s = current(root), task = s.tasks[index]
@@ -327,6 +337,12 @@ test('cross-hop independence blocks author, coder, or prior reviewer sessions on
   step('claim', { actor: 's-ana-critic' })
   step('handoff', { actor: 's-ana-critic', next: [{ role: 'paper_writer', idea_id: 'A.1', request: 'draft' }] })
   step('claim', { actor: 's-writer' })
+  for (const role of storySteps.split(' ')) {
+    const t = current(root).tasks[0]
+    if (t.writing.phase === 'read') step('page_read', {actor:t.owner,...pageRead})
+    step('handoff',{actor:t.owner,next:[{role,idea_id:'A.1',request:'Prepare opening'}]})
+    step('claim',{actor:role==='paper_writer'?'s-writer':'s-editor'})
+  }
   step('handoff', { actor: 's-writer', next: [{ role: 'paper_editor', idea_id: 'A.1', request: 'edit' }] })
   step('claim', { actor: 's-editor' })
   step('handoff', { actor: 's-editor', next: [{ role: 'peer_reviewer', idea_id: 'A.1', request: 'review' }] })
@@ -413,9 +429,10 @@ test('every adversarial loop and transition rejoins the study and a parallel can
   walk('idea_proposer novelty_critic idea_proposer novelty_critic experiment_coder experiment_critic experiment_coder experiment_critic')
   walk('idea_proposer novelty_critic experiment_coder experiment_critic analysis_coder analysis_critic analysis_coder analysis_critic')
   walk('idea_proposer novelty_critic experiment_coder experiment_critic analysis_coder analysis_critic experiment_coder experiment_critic analysis_coder analysis_critic')
-  walk('paper_writer paper_editor paper_writer paper_editor peer_reviewer meta_reviewer peer_reviewer meta_reviewer')
-  walk('paper_writer paper_editor peer_reviewer meta_reviewer analysis_coder analysis_critic paper_writer paper_editor')
-  walk('peer_reviewer meta_reviewer experiment_coder experiment_critic analysis_coder analysis_critic paper_writer paper_editor')
+  walk('paper_writer paper_editor analysis_coder analysis_critic')
+  walk('paper_writer ' + storySteps + ' paper_editor paper_writer paper_editor peer_reviewer meta_reviewer peer_reviewer meta_reviewer')
+  walk('paper_writer paper_editor peer_reviewer meta_reviewer analysis_coder analysis_critic paper_writer ' + storySteps + ' paper_editor')
+  walk('peer_reviewer meta_reviewer experiment_coder experiment_critic analysis_coder analysis_critic paper_writer ' + storySteps + ' paper_editor')
   walk('peer_reviewer meta_reviewer release_packager release_auditor release_packager release_auditor paper_writer paper_editor')
   walk('peer_reviewer meta_reviewer release_packager release_auditor experiment_coder experiment_critic')
   // Verify the other one-way mid-stream shortcuts from research_intake exist on the graph:
@@ -441,7 +458,7 @@ test('every adversarial loop and transition rejoins the study and a parallel can
   step('claim', { actor: aOwner }, 0)
   const aEv = finishEvidence(root, current(root).tasks[0], (a, f, idx) => step(a, { actor: aOwner, ...f }, idx), 0)
   step('handoff', { actor: aOwner, evidence: aEv, next: [{ role: 'analysis_critic', request: 'check', idea_id: 'A' }] }, 0)
-  const main = 'analysis_critic paper_writer paper_editor peer_reviewer meta_reviewer release_packager release_auditor'.split(' ')
+  const main = ('analysis_critic paper_writer ' + storySteps + ' paper_editor peer_reviewer meta_reviewer release_packager release_auditor').split(' ')
   for (const [i, role] of main.entries()) {
     aOwner = actorFor(role)
     const s = step('claim', { actor: aOwner }, 1)
@@ -508,11 +525,47 @@ test('a missing simplification challenge, unsupported claim or stale evidence ca
   value.decision = 'reframe'
   const writer = submit()
   assert.equal(writer.inquiry.value.findings[0].status, 'narrow')
+  assert.equal(writer.writing.phase,'pitch')
+  assert.throws(() => move('paper_editor',{options:[]}), /两到三个/)
+  assert.throws(() => move('paper_editor',{options:taskData(writer).options.map(o=>({...o,claim_ids:['C2']}))}), /claim_ids/)
+  assert.equal(move('paper_editor').writing.phase,'select')
+  assert.throws(() => move('peer_reviewer'),/不能送审/)
+  assert.throws(() => move('paper_writer',{choice:'missing'}),/已有的故事/)
+  assert.equal(move('paper_writer').writing.phase,'opening')
+  assert.throws(() => move('paper_editor',{page:'manuscript/missing.pdf'}),/缺少稿件/)
+  assert.throws(() => move('paper_editor',{figure:{source:'manuscript/screenshot.png'}}),/pptx/)
+  assert.equal(move('paper_editor').writing.phase,'read')
+  assert.throws(() => move('paper_writer'),/page_read/)
+  fs.unlinkSync(path.join(root,'artifacts',current(root).tasks[0].id,'result.json'))
+  step('page_read',pageRead)
+  const full = move('paper_writer')
+  assert.equal(full.writing.phase,'full')
+  assert.equal(full.round,1)
+  assert.throws(() => move('paper_editor',{preview:'manuscript/opening.md'}),/不能复用/)
+  assert.deepEqual(full.writing.reader,pageRead)
+  assert.throws(() => move('paper_editor',{preview:'manuscript/missing.pdf'}), /缺少稿件/)
   assert.throws(() => move('paper_editor', {story:{...taskData(writer).story,claim_ids:['C2']}}), /claim_ids/)
   assert.throws(() => move('paper_editor', {story:{}}), /title/)
   move('paper_editor')
   assert.throws(() => move('peer_reviewer', {story_verified:false}), /主图/)
   assert.throws(() => move('release_packager', {local_only:true,verified_diff:'typo'}), /局部勘误/)
+})
+
+test('an editor can request another opening without losing the selected angle', t => {
+  const {root,step} = create(t)
+  step('claim')
+  step('brief',{title:'Example',research_goal:'Inspect a bottleneck'})
+  const move = (to, data) => moveStudy(root,step,to,{},data)
+  for (const to of ['paper_writer','paper_editor','paper_writer','paper_editor']) move(to)
+  step('page_read',pageRead)
+  const revision = move('paper_writer',{verdict:'revise',reason:'Start with the counterexample'})
+  assert.equal(revision.writing.phase,'opening')
+  assert.equal(revision.writing.pick.angle,'Spare time')
+  assert.equal(revision.round,2)
+  assert.equal(revision.writing.reader.lost,pageRead.lost)
+  move('paper_editor')
+  step('page_read',pageRead)
+  assert.equal(move('paper_writer').round,2)
 })
 
 test('writing receives independent copies of the selected source, entry, config and evidence', t => {
@@ -564,7 +617,10 @@ test('only a released manuscript with two confirmations can use the local correc
   const {root, step} = create(t)
   step('claim')
   step('brief', {title:'A',research_goal:'Time',review_target:target})
-  for (const role of ['paper_writer','paper_editor','peer_reviewer']) moveStudy(root,step,role)
+  for (const role of ['paper_writer',...storySteps.split(' '),'paper_editor','peer_reviewer']) {
+    if (current(root).tasks[0].writing?.phase === 'read') step('page_read',pageRead)
+    moveStudy(root,step,role)
+  }
   for (const role of ['meta_reviewer','release_packager']) {
     const task = current(root).tasks[0]
     const evidence = finishEvidence(root,task,step)
@@ -818,6 +874,19 @@ test('standalone role prompts match the editable Markdown and the workflow roste
   for (const name of files) {
     const source = fs.readFileSync(new URL('../../../prompts/' + name, import.meta.url), 'utf8')
     assert.equal(bundle[name], source.replace(/\r\n/g, '\n'), name)
+  }
+})
+
+test('each role recommends real catalog skills with concrete uses', () => {
+  const catalog = JSON.parse(fs.readFileSync(new URL('../skills/index.json', import.meta.url),'utf8'))
+  const bundle = JSON.parse(fs.readFileSync(new URL('../role-prompts.json', import.meta.url),'utf8'))
+  for (const role of Object.keys(roles)) {
+    const tips = bundle['roles/' + role + '.md'].split('## 推荐技能')[1].trim().split('\n')
+    assert.ok(tips.length,role)
+    for (const line of tips) {
+      const [,id] = line.match(/^- `([a-z0-9-]+)` .+/)
+      assert.ok(catalog.skills.some(s => s.id === id && s.id !== 'grill-me'),role + ': ' + id)
+    }
   }
 })
 

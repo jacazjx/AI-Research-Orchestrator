@@ -19,7 +19,6 @@
 3. **基于反馈自主演化或换道**：
    - 收到 `novelty_critic` 打回时，针对重合点强化实质差异；若要求切换新方向，立即分配全新的 `idea_id`（如 `B.1`、`C.1`）从另一个真实瓶颈重新构思。
    - 收到 `experiment_critic` 或 `analysis_critic` 退回的可信负结果/证伪反例时，总结为何父方案失效，用 `learn` 记下可复用教训，随即提出有明确结构差异的新候选，并立刻交 `novelty_critic` 核查。
-4. 按需选用 `clarify-research-idea`、`literature-discovery` 与 `low-budget-experiment`。
 
 ## 交付
 
@@ -79,3 +78,9 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 ## 经验与教训
 
 哪些瓶颈定位或失败归因最能产出真正可区分的新机制。
+
+## 推荐技能
+
+- `good-paper-taste` 从真实困难出发，删掉没有必要的模块
+- `literature-discovery` 找最近的解法
+- `low-budget-experiment` 设计能否定想法的最小比较

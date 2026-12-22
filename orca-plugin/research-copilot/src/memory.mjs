@@ -40,21 +40,9 @@ const CRITIC_ROLES = new Set([
 
 export const DEFAULT_MAX_STAGE_ROUNDS = 3
 
-// Recommended skills per role (shown in role profiles and handoff prompts).
-export const ROLE_SKILLS = {
-  research_intake: ['clarify-research-idea'],
-  idea_proposer: ['clarify-research-idea', 'literature-discovery', 'low-budget-experiment'],
-  novelty_critic: ['research-novelty-positioning', 'literature-comparison', 'literature-discovery'],
-  experiment_coder: ['low-budget-experiment', 'reproducibility-handoff'],
-  experiment_critic: ['statistical-analysis', 'evidence-audit'],
-  analysis_coder: ['low-budget-experiment', 'reproducibility-handoff'],
-  analysis_critic: ['statistical-analysis', 'evidence-audit'],
-  paper_writer: ['paper-writing', 'manuscript-writing', 'latex-citation-curator', 'paper-figures-tables', 'paper-architecture-diagram', 'revision-closure'],
-  paper_editor: ['writing-quality-check', 'anti-defensive-writing', 'evidence-audit', 'revision-closure'],
-  peer_reviewer: ['paper-review', 'writing-quality-check', 'literature-discovery'],
-  meta_reviewer: ['paper-policy', 'revision-closure', 'paper-review'],
-  release_packager: ['reproducibility-handoff', 'submission-preflight', 'paper-policy'],
-  release_auditor: ['evidence-audit', 'latex-citation-curator', 'reproducibility-handoff', 'submission-preflight']
+// Role Markdown is the single source of skill IDs and when to use them.
+function skillLines(markdown) {
+  return markdown.split('## 推荐技能')[1]?.match(/^- `[a-z0-9-]+` .+$/gm) || []
 }
 
 // Cross-hop independence rules: critic/reviewer/auditor roles cannot reuse
@@ -202,7 +190,7 @@ function checkpointFor(fromRole, toRole, change) {
   if (fromRole === 'experiment_critic' && toRole === 'experiment_coder' && change.scale_to_fullset === true) return 'before_fullset'
   if (fromRole === 'analysis_critic' && toRole === 'experiment_coder') return 'before_fullset'
   if (fromRole === 'analysis_critic' && toRole === 'paper_writer') return 'before_writing'
-  if (fromRole === 'meta_reviewer' && ['analysis_coder', 'experiment_coder'].includes(toRole)) return 'before_supplement'
+  if (['paper_editor', 'meta_reviewer'].includes(fromRole) && ['analysis_coder', 'experiment_coder'].includes(toRole)) return 'before_supplement'
   return null
 }
 
@@ -285,20 +273,18 @@ function studyGraph(root) {
   return graphFor(fs.readFileSync(path.join(root, 'WORKFLOW.md'), 'utf8'))
 }
 
-export function roleProfile(source, role, graph) {
+export function roleProfile(source, role, graph, enabled) {
   const contacts = neighborsFor(graph.routes, role)
   const entries = contacts.map(peer => '- `' + peer.role + '` ' + peer.purpose)
   const transfers = graph.routes[role].map(to => {
     const condition = graph.conditions[role + '>' + to] || '当前任务完成后'
     return '- ' + condition + (to === 'outputs' ? '，使用 deliver 交付。' : '，可交给 `' + to + '`。')
   })
-  const recommended = ROLE_SKILLS[role] || []
-  const skillTip = recommended.length
-    ? '本角色优先推荐：' + recommended.map(id => '`' + id + '`').join('、') + '（按本次研究实际启用情况选用）。\n\n'
-    : ''
-  const markdown = source.replace('{{workflow.contacts}}', () => entries.join('\n'))
+  const tips = skillLines(source).filter(line => !enabled || enabled.has(line.split('`')[1]))
+  const markdown = source.split('## 推荐技能')[0].replace('{{workflow.contacts}}', () => entries.join('\n'))
     .replace('{{workflow.handoffs}}', () => transfers.join('\n'))
-    .trimEnd() + '\n\n## 可选技能\n\n' + skillTip + '在本次研究目录运行 `node state.mjs skills`，或查阅 `skills/index.json`。选择需要的技能。先查同目录 ORCA.md，再读完整的 `skills/<id>/SKILL.md` 及所需参考资料。以研究目标和角色交付要求为准。\n'
+    .trimEnd() + '\n\n## 推荐技能\n\n' + tips.join('\n') +
+    '\n\n开始对应工作时，优先按上面的用途查阅已启用技能。用 node state.mjs skills 或 skills/index.json 定位，先读同目录 ORCA.md（如有）再读 SKILL.md，将有用的判断落实到交付物。无需为不相关的任务调用。\n'
   const [heading, ...parts] = markdown.trim().split(/^## /m)
   const [name, group] = heading.trim().split(/\r?\n\s*\r?\n/)
   const sections = parts.map(part => {
@@ -507,6 +493,14 @@ function projectProblemHint(projectRoot, task) {
   return ''
 }
 
+const writingInstructions = {
+  pitch: '只交 2–3 个有不同发现或解释的故事。不要起草全文。',
+  select: '比较故事，选一个有证据且值得读的切入点，或要求重想。不要送审。',
+  opening: '仅制作试读首页和可编辑机制图，交编辑试读。不要展开全文。',
+  read: '只看试读页和图，先提交 page_read，再读作者意图和依据。不要送审。',
+  full: '沿试读通过的故事展开全文，处理编辑反驳并删去无关细节。'
+}
+
 export function taskPrompt(root, task) {
   const file = 'prompts/roles/' + task.role + '.md'
   const profile = fs.readFileSync(path.join(root, file), 'utf8').trim()
@@ -515,7 +509,7 @@ export function taskPrompt(root, task) {
   const reviewTgt = problem.review_target || plan.review_target
   const skills = availableSkills(root)
   const enabledIds = new Set(skills.map(s => s.id))
-  const recommended = (ROLE_SKILLS[task.role] || []).filter(id => enabledIds.has(id))
+  const recommended = skillLines(profile).map(line => line.split('`')[1]).filter(id => enabledIds.has(id))
   const projectRoot = projectRootOf(root)
   const maxRounds = plan.max_stage_rounds ?? DEFAULT_MAX_STAGE_ROUNDS
   const round = task.round || 1
@@ -528,31 +522,36 @@ export function taskPrompt(root, task) {
       : '',
     '公共项目工作区（项目根目录）：' + projectRoot + '（共享目录：src/ 源码、manuscript/ 论文、literature/ 文献、logs/ 实验原始日志）',
     '本次研究记录目录：' + root + '（存放 memory/、state.mjs 与轻量任务交付 artifacts/' + task.id + '/）',
-    '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal 与 memory/problem.json 研究契约。'),
-    ...formatContractBlock(problem, task.role),
+    task.writing?.phase === 'read' ? '' : '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal 与 memory/problem.json 研究契约。'),
+    ...(task.writing?.phase === 'read' ? [] : formatContractBlock(problem, task.role)),
     projectProblemHint(projectRoot, task),
-    isReviewer(task.role)
+    task.figure && !isReviewer(task.role) ? '当前机制图与可编辑源：' + JSON.stringify(task.figure) : '',
+    task.writing ? '本次写作任务（优先于通用角色说明）：' + writingInstructions[task.writing.phase] : '',
+    task.writing?.phase === 'read'
+      ? '只读 ' + task.writing.page + '，认领后按 STATE.md 提交 page_read。'
+      : task.writing ? JSON.stringify(task.writing) : '',
+    task.writing?.phase === 'read' ? '' : isReviewer(task.role)
       ? '请先独立阅读稿件 ' + (task.manuscript_version || '当前版本') + '，用 first_read 提交自己的判断，再查看交接要求、同行意见和作者回应。'
       : '当前任务：' + plan.steps[task.id],
     task.inquiry && !isReviewer(task.role) && task.role !== 'paper_editor'
       ? '本分支的主张、最强简化对照与研究价值判断：' + JSON.stringify(task.inquiry) : '',
     task.fix && !isReviewer(task.role) ? '按根因修复：' + JSON.stringify(task.fix) : '',
     task.correction ? '仅复核交付勘误，若影响科学结论则恢复完整评审：' + JSON.stringify(task.correction) : '',
-    task.solution && !isReviewer(task.role) ? '论文采用的正式方案：src/final/' + task.solution.directory + '/SOLUTION.md。以该目录的实现和配置为准。' : '',
+    task.solution && task.role !== 'paper_editor' && !isReviewer(task.role) ? '论文采用的正式方案：src/final/' + task.solution.directory + '/SOLUTION.md。以该目录的实现和配置为准。' : '',
     reviewTgt ? '投稿目标与研究方向：' + JSON.stringify(reviewTgt) : '',
     plan.checkpoints?.length ? '已启用的人工确认节点：' + plan.checkpoints.join('、') : '',
     isReviewer(task.role) ? (reviewTgt
       ? '本任务明确要求模拟评分。先读 SCORING.md：首次正式评审使用 venue_full（目标会议或期刊跨年份至少 10 篇正式论文，同方向优先，不足时同场所其他方向补足）；修稿复审或元评审主席仲裁可使用 venue_delta 复核并校准已有基线样本池，提交 compare 成功后再打分。'
       : '本任务明确要求模拟评分。先读 SCORING.md：当前未指定 review_target，可使用 general 模式完成六维诊断分与 1–5 综合模拟评分，提交 compare 成功后再交接。') : '',
-    '接手和交接前都要运行 node state.mjs problem 与 node state.mjs plan 核对研究契约与目标。如果任务偏离契约，先澄清，不得自行放宽标准或改题。',
+    task.writing?.phase === 'read' ? '初读前不查看 plan、上游结果或作者说明。' : '接手和交接前都要运行 node state.mjs problem 与 node state.mjs plan 核对研究契约与目标。如果任务偏离契约，先澄清，不得自行放宽标准或改题。',
     '将源码、论文、文献、原始日志直接写入项目根目录对应公共目录，并在 ' + path.join(root, 'artifacts', task.id) + ' 写入 result.json 与任务附件；交接时 evidence 指向已落盘的 artifacts/' + task.id + '/result.json。',
     '认领会自动登记你的窗口，系统会自动拦截同候选跨跳自审。咨询前运行 node state.mjs contacts ' + task.role + '，仅联系名单中的直接相邻角色。上游可回问，只有下游可接手任务。其他信息从共享材料获取。',
     '请阅读 prompts/common.md 和本次角色文件 ' + file + '。只执行已分配的职责。',
-    '先读 STATE.md、WORKFLOW.md、roles.json。进入研究目录，用 node state.mjs problem 读研究契约，node state.mjs plan 读当前计划，node state.mjs show 读当前状态。按需用 node state.mjs lessons 查阅经验教训。',
+    task.writing?.phase === 'read' ? '先读 STATE.md 中的试读说明。认领前用 node state.mjs show 查版本号。' : '先读 STATE.md、WORKFLOW.md、roles.json。进入研究目录，用 node state.mjs problem 读研究契约，node state.mjs plan 读当前计划，node state.mjs show 读当前状态。按需用 node state.mjs lessons 查阅经验教训。',
     '按 STATE.md 认领任务，未成功认领不得开始。评审先提交 first_read，再查看上游证据。',
     '技能从共享研究目录的 skills/<id>/ 读取。若有 ORCA.md 先读跨平台说明，再读完整 SKILL.md 和所需参考资料。文件内相对路径从引用文件所在目录解析。未授权时不要安装依赖、执行脚本或保存凭据。',
     '可选技能目录：' + path.join(root, 'skills', 'index.json'),
-    recommended.length ? '本角色优先推荐技能：' + recommended.join('、') : '',
+    recommended.length ? '本角色建议优先查阅：' + recommended.join('、') : '',
     skills.length ? '全部已启用共享技能：' + skills.map(s => s.id).join('、') : '本次研究未启用共享技能。',
     '契约只由用户确认修改；计划只写仍有效的待办；状态只反映当前事实；可复用的观察与建议单独用 learn 追加到 lessons.jsonl。',
     '完成后根据协作图和证据选择下一步，提交交接，并立即通过 orca agent send 或 orca agent launch 通知本次返回的各个接手角色且确认命令成功（旧会话不可达时立即改用 launch 启动新会话）。不得启动 Python 调度器。',
@@ -611,6 +610,8 @@ function nextRoundFor(task, toRole, plan, change, item) {
   if (!sameStage) return 1
   const currentRound = task.round || 1
   if (!CRITIC_ROLES.has(task.role)) return currentRound
+  if (task.writing?.phase === 'select' && item.writing?.phase === 'opening') return currentRound
+  if (task.writing?.phase === 'read' && item.writing?.phase === 'full') return currentRound
   if (isLocalRepair(task, item)) return currentRound
   if (task.role === 'experiment_critic' && toRole === 'experiment_coder' && change.scale_to_fullset === true) {
     return 1
@@ -765,6 +766,11 @@ function updateMemory(root, change) {
           plan.title = text(change.title, 'title')
           patch.title = plan.title
         }
+      } else if (action === 'page_read') {
+        requireValue(task.writing?.phase === 'read' && !task.page_read, '仅首页试读任务可提交一次 page_read')
+        requireValue(!fs.existsSync(path.join(root, 'artifacts', task.id, 'result.json')), '请在写编辑裁决之前提交试读')
+        task.page_read = Object.fromEntries(['hook','lost','remembered','objection','cut'].map(k => [k, text(change[k], k)]))
+        fs.writeFileSync(path.join(root, 'artifacts', task.id, 'page-read.json'), JSON.stringify(task.page_read, null, 2))
       } else if (action === 'first_read') {
         requireValue(isReviewer(task.role) && !task.first_read, '每个评审任务只提交一次独立初读')
         const version = text(change.manuscript_version, 'manuscript_version')
@@ -810,8 +816,9 @@ function updateMemory(root, change) {
             requireValue(change.checkpoint_approved === true,
               '已启用人工确认节点（' + cp + '），请先用 wait 征求用户确认，获批后附 checkpoint_approved: true 再交接')
           }
-          const round = nextRoundFor(task, item.role, plan, change, item)
-          const context = nextContext(root, task, item, itemEvidence, change, rel => checkEvidenceFile(root, rel))
+          const context = nextContext(root, task, item, itemEvidence, change,
+            rel => checkEvidenceFile(root, rel), projectRootOf(root))
+          const round = nextRoundFor(task, item.role, plan, change, {...item, writing:context.writing})
           const id = 't' + (s.rev + 1) + '-' + (i + 1)
           plan.steps[id] = text(item.request, 'request')
           next.push({ id, role: item.role, state: 'ready', round, sender: actor, ...context,

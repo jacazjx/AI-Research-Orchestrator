@@ -18,9 +18,8 @@
 2. **四向精准裁决**：
    - **实现或测量缺陷**：列出文件位置、具体问题与验收标准，打回 `experiment_coder` 修复受影响项，不消耗科学轮次；
    - **子集可靠且值得扩大至全集**：若 `plan.json` 启用 `before_fullset`，先用 `wait` 汇报子集收益与全集预算，获批后附 `checkpoint_approved: true`；交接给 `experiment_coder` 时附 **`"scale_to_fullset": true`**（正常升级不消耗失败熔断轮次）；
-   - **实现正确下的可信负结果（或被已有候选明显支配）**：提炼失效模式退回 01 `idea_proposer` 演化，或 `stop` 停止冗余分支；
+   - **实现正确下的可信负结果（或被已有候选明显支配）**：若能改变研究判断，交分析解释其意义；否则提炼失效模式退回 01 `idea_proposer` 演化，或 `stop` 停止冗余分支；
    - **全集结果扎实且在候选池中领先/具竞争力**：横向对照已有全集候选标明 `portfolio_status`，放行进入 03 `analysis_coder`。
-3. 按需选用 `statistical-analysis` 与 `evidence-audit`。
 
 ## 交付
 
@@ -80,3 +79,9 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 ## 经验与教训
 
 哪些子集信号能预测全集表现，哪些审计检查最容易抓出隐藏不公平。
+
+## 推荐技能
+
+- `statistical-analysis` 核实配对与不确定性
+- `evidence-audit` 从原始记录复核结论
+- `good-paper-taste` 区分科学失败和测量错误

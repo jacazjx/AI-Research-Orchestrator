@@ -26,8 +26,8 @@ flowchart TB
     analysis_critic -->|对照不严，打回补测| analysis_coder
   end
   subgraph writing["写作 · Writing & Rebuttal"]
-    paper_writer["论文作者"] --> paper_editor["独立读者编辑"]
-    paper_editor -->|阅读障碍或回应未落正文，打回| paper_writer
+    paper_writer["论文作者"] -->|故事候选、试读页或全文| paper_editor["独立读者编辑"]
+    paper_editor -->|选定主线、通过试读或要求修订| paper_writer
   end
   subgraph review["评审 · Review & Arbitration"]
     peer_reviewer["独立审稿人"] --> meta_reviewer["元评审主席"]
@@ -49,6 +49,7 @@ flowchart TB
   analysis_critic -->|机制证伪，回构思重构| idea_proposer
   analysis_critic -->|发现改进点，回全集复验| experiment_coder
   analysis_critic -->|复核主张并确定论文中心，进写作| paper_writer
+  paper_editor -->|缺乏值得成文的发现或关键证据，回分析| analysis_coder
   paper_editor -->|清晰可读且证据对齐，送审| peer_reviewer
   paper_editor -->|仅限已放行稿的局部勘误复核，重新打包| release_packager
   meta_reviewer -->|需修稿与逐条回应| paper_writer
@@ -62,7 +63,7 @@ flowchart TB
 
 ## 怎样决定下一步
 
-从 01 开始按主张编号登记替代解释、最强简化对照和推翻条件。02 先确认比较公平，03 核对证据后选择保留、调整中心、补证或重构，允许负结果改变原故事。04 以最有辨别力的对照和机制图组织论文，05 两位评审各自先读成稿，再看上游结论。修改完成度、科学价值与交付准备度分别判断。执行格式见 STATE.md 与 SCORING.md。
+从 01 开始按主张编号登记替代解释、最强简化对照和推翻条件。02 先确认比较公平，03 核对证据后选择保留、调整中心、补证或重构，允许负结果改变原故事。04 先让编辑从两三个故事中选出读者能学到的发现，再独立试读含机制图的首页，值得继续才扩写全文，05 两位评审各自先读成稿，再看上游结论。修改完成度、科学价值与交付准备度分别判断。执行格式见 STATE.md 与 SCORING.md。
 
 ## 公共项目工作区与任务记录分工
 

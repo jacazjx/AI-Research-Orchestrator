@@ -26,7 +26,6 @@
    - 已有基线或待验证方案 → `experiment_coder`（02 实验）；
    - 已有全集实验待做消融/机制分析 → `analysis_coder`（03 分析）；
    - 已有完备实验或初稿待撰写/修订 → `paper_writer`（04 写作）。
-4. 按需选用 `clarify-research-idea` 协助梳理宽泛研究方向。
 
 ## 交付
 
@@ -77,3 +76,8 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 ## 经验与教训
 
 哪些前置约束和 `non_goals` 在立项时说清最能避免后期返工。
+
+## 推荐技能
+
+- `clarify-research-idea` 核对研究目标与约束
+- `good-paper-taste` 区分最终目标和代理指标，问清谁会用这个发现

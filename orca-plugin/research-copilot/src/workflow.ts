@@ -1,5 +1,6 @@
 // @ts-nocheck -- the plugin SDK does not include Node typings.
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { template, promptFiles, snapshotWorkflow } from './study-files.mjs'
 import { solutionPath } from './solution.mjs'
@@ -14,7 +15,12 @@ const LEGACY_ENTRY = /^\s*human\s*-->\s*(?:limitation_extractor|idea_proposer)\b
 // Upgrade the previous defaults only in new snapshots. Preserve custom edges
 // and never rewrite a project's editable file or a running study on read.
 function forNewStudy(file: string) {
-  const content = fs.readFileSync(file, 'utf8')
+  let content = fs.readFileSync(file, 'utf8')
+  const review = 'paper_editor -->|清晰可读且证据对齐，送审| peer_reviewer'
+  if (content.includes(review) && !graphFor(content).routes.paper_editor.includes('analysis_coder')) {
+    const back = fs.readFileSync(template, 'utf8').split('\n').find(line => line.includes('paper_editor -->|缺乏值得成文'))
+    content = content.replace(review, back.trim() + '\n  ' + review)
+  }
   if (!content.includes('3. **轮次熔断自动转向（不靠停机解决僵局）**')) return content
   const current = fs.readFileSync(template, 'utf8')
   const rule = current.split('\n').find(line => line.startsWith('3. **按原因返工'))
@@ -33,7 +39,10 @@ export function roleProfiles(project?: string) {
   const source = useLocal ? local : template
   const files = promptFiles()
   const graph = graphFor(forNewStudy(source))
-  return Object.keys(WORKFLOW_ROLES).map(id => roleProfile(files['roles/' + id + '.md'], id, graph).profile)
+  const library = process.env.RESEARCH_COPILOT_SKILL_LIBRARY || path.join(os.homedir(), '.researchcopilot', 'skills-library.json')
+  const pool = process.env.RESEARCH_COPILOT_SKILL_POOL || path.join(path.dirname(template), 'skills')
+  const enabled = new Set(activeSkills(pool, library).map(skill => skill.id))
+  return Object.keys(WORKFLOW_ROLES).map(id => roleProfile(files['roles/' + id + '.md'], id, graph, enabled).profile)
 }
 
 export function projectWorkflow(project: string): string {
@@ -69,21 +78,27 @@ function copyResources(pool: string, dest: string, id: string, resources: string
   }
 }
 
-function snapshotSkills(root: string, pool: string, library: string) {
+function activeSkills(pool: string, library: string) {
   const { skills } = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf8'))
   const overrides = fs.existsSync(library) ? JSON.parse(fs.readFileSync(library, 'utf8')).overrides : {}
   const builtins = new Map(skills.map(skill => [skill.id, skill]))
-  const catalog = []
-  let intake = ''
-  const dest = path.join(root, 'skills')
-  fs.mkdirSync(dest)
+  const active = []
   for (const id of new Set([...builtins.keys(), ...Object.keys(overrides)])) {
     const patch = overrides[id] || {}
     if (patch.deleted || patch.enabled === false) continue
     const entry = patch.definition || builtins.get(id)
     if (!entry || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id)) continue
-    const { body, resources: _ignored, ...metadata } = entry
-    const resources = builtins.get(id)?.resources || []
+    active.push({ ...entry, id, resources: builtins.get(id)?.resources || [] })
+  }
+  return active
+}
+
+function snapshotSkills(root: string, pool: string, library: string) {
+  const catalog = []
+  let intake = ''
+  const dest = path.join(root, 'skills')
+  fs.mkdirSync(dest)
+  for (const { id, body, resources, ...metadata } of activeSkills(pool, library)) {
     const file = id + '/SKILL.md'
     const content = body ?? fs.readFileSync(path.join(pool, file), 'utf8')
     // Only the first launch receives the interview. Neither the study CLI

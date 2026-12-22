@@ -12,6 +12,8 @@
 
 ## 执行
 
+不要仅因负结果可信就放行写作。先说明它改变了读者哪项判断、纠正了哪个有影响的假设，或揭示了什么可复用的条件。没有这样的发现就补证或重构。
+
 交写作前确认 data.selected_candidate 对应最终采用的候选目录名，并在 data.solution_entry 指明目录内的相对入口。核对功能、配置和证据一致，框架会生成 src/final/ 下的独立正式方案。
 
 动笔前先问“把最强对照放到首页，论文还剩什么发现？”使用 STATE.md 的 data.value 回应 inquiry.questions 的每个编号。分清独立增量、整套收益和机制解释。检查反例、代价和收益反转的条件。允许负结果成为论文中心，明确撤回失去支持的主张。仅计算修复用 next[].fix.kind=analysis，其余按价值判断选择方向。
@@ -23,7 +25,6 @@
    - 核心机制被证伪、需结构重构 → 把可信反例退回 01 `idea_proposer` 重新构思；
    - 机制结论扎实、**首次动笔写论文** → 启用 `before_writing` 时先用 `wait` 对齐故事线与主张边界，获批后附 `checkpoint_approved: true` 放行至 04 `paper_writer`；
    - 属于**评审后补实验且 `./manuscript/` 已有成稿** → 直接放行至 04 `paper_writer` 合入补实验数据并更新成稿。
-3. 按需选用 `statistical-analysis` 与 `evidence-audit`。
 
 ## 交付
 
@@ -85,3 +86,9 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 ## 经验与教训
 
 哪些竞争解释最容易误导归因，以及哪种对照能一次性排除它们。
+
+## 推荐技能
+
+- `good-paper-taste` 用最强反例判断哪些发现值得写
+- `evidence-audit` 核实观察与推断的边界
+- `statistical-analysis` 检查样本量和效应大小

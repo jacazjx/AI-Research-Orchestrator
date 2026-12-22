@@ -1817,6 +1817,7 @@
           'novelty_critic>experiment_coder': 'M472 224 H490 Q500 224 500 214 V128 Q500 118 510 118 H522',
           'experiment_critic>analysis_coder': 'M652 224 H670 Q680 224 680 214 V128 Q680 118 690 118 H702',
           'analysis_critic>paper_writer': 'M832 224 H850 Q860 224 860 214 V128 Q860 118 870 118 H882',
+          'paper_editor>analysis_coder': 'M884 224 H868 Q858 224 858 214 V134 Q858 124 848 124 H834',
           'paper_editor>peer_reviewer': 'M1012 224 H1030 Q1040 224 1040 214 V128 Q1040 118 1050 118 H1062',
           'paper_editor>release_packager': 'M1012 216 H1022 Q1032 216 1032 206 V72 Q1032 62 1042 62 H1298 Q1308 62 1308 72 V97',
           'meta_reviewer>release_packager': 'M1192 224 H1210 Q1220 224 1220 214 V128 Q1220 118 1230 118 H1242',
@@ -2245,9 +2246,10 @@
             body += '<div class="rp-label">当前任务 · ' + tasks.length + '</div>';
             tasks.forEach(function (task) {
               var waiting = task.state === 'waiting';
+              var writing = task.writing && ({pitch:'试讲故事',select:'编辑选题',opening:'制作首页',read:'独立试读',full:'扩写全文'})[task.writing.phase];
               var phase = run.status === 'paused' ? '已暂停' : ({waiting:'待确认',active:'进行中',ready:'待认领'})[task.state];
               body += '<div class="rp-task' + (waiting ? ' waiting' : '') + '"><div class="rp-row"><strong>' +
-                esc(flow.roleLabels[task.role] || task.role) + '</strong>' + badge(phase,waiting ? 'warning' : 'accent') +
+                esc((flow.roleLabels[task.role] || task.role) + (writing ? ' · ' + writing : '')) + '</strong>' + badge(phase,waiting ? 'warning' : 'accent') +
                 '<small>' + esc(task.idea_id + (task.round ? ' · 第 ' + task.round + ' 轮' : '')) + '</small></div>' +
                 (waiting && task.question ? '<div class="rp-question">' + esc(task.question) + '</div>' : '') +
                 preview(plan.steps[task.id],task.id,120) +

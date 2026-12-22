@@ -26,7 +26,6 @@
    - 存在必须补全集新基线/新数据集的争议 → 写 `supplement.json` 退回 02 `experiment_coder`（同样遵守 `before_supplement`）；
    - 评审样本或事实判断存在硬伤 → 退回本阶段 `peer_reviewer` 重审；
    - 核心结论扎实且 `blocking_ids` 为空 → 放行至 06 `release_packager` 进入最终验收打包。
-4. 按需选用已启用的 `paper-policy`、`revision-closure` 与 `paper-review`。
 
 ## 交付
 
@@ -124,3 +123,10 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 ## 经验与教训
 
 哪些争议真正决定论文生死，哪些审稿偏见需要领域主席纠偏。
+
+## 推荐技能
+
+- `good-paper-taste` 判断改完问题后贡献是否仍有分量
+- `paper-review` 独立仲裁
+- `revision-closure` 核对作者回应
+- `paper-policy` 核实场所规则
