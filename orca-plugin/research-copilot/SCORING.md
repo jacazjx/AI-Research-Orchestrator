@@ -2,6 +2,18 @@
 
 本研究要求同行评审（`peer_reviewer`）和元评审（`meta_reviewer`）分别给出**有据可查的模拟评审分数**。分数用于解释判断、定位差距和追踪修订效果，不代表真实录用概率或自动交付条件。
 
+## 独立初读与交付判断
+
+同行和元评审各自认领后先只读当前版本的正文、图表和补充材料，不看交接意见、既往评分和回应。复审仍需从本版重新判断。用 `node state.mjs apply -` 提交一次：
+
+```json
+{"action":"first_read","rev":12,"task":"t11-1","manuscript_version":"paper-v2","takeaway":"从稿件读到的发现和适用条件","objection":"能解释同样结果的最强反例或尚需排除的可能","locator":"具体页码和表、图或命题"}
+```
+
+编号和版本按实际替换。系统记录在本任务 first-read.json。初读后才查看上游证据、作者回应和修订记录，复核自己的反例，再执行 compare。双方可以独立得出相同分数。元评审要写出哪一条证据改变或维持了初读判断，不能复制上一轮分数。若初读质疑已被证据消除，明确撤回。
+
+除原评分外，双方在 data 中分开填写 scientific_value（相对最强简单对照仍成立的贡献及其意义）、objection_resolution（反例和稿件证据位置）、readiness（ready、revise、more_evidence、rethink）。修改完成度另写 scoring.response_assessment。即使问题清单清零，也要问把最强对照移到首页后是否仍值得发表。只有元评审选择 ready、recommendation 为 release 且无阻断意见时，才能进入打包。
+
 为避免“无目标会议被卡死”“纯文字复审重复刷 10 篇检索”“元评审与同行评审重复劳动”，评分前对照支持**三种分层模式**，在 `artifacts/<task_id>/comparison.json` 中用 `mode` 标明：
 
 | 模式 (`comparison.mode`) | 适用场景 | 核心要求 |

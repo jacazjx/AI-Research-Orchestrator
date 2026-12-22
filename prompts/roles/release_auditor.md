@@ -12,13 +12,17 @@
 
 ## 执行
 
+按 task.solution 核对论文采用的正式版，确认打包入口使用 src/final/ 下的代码和对应配置，不能仅指向候选目录。
+
+按实际影响返工。只涉及错字、轮次指代、排版等且不改变方法、对照、数据和结论时，交 paper_writer 并附 next[].fix.kind=erratum、issue 和 verify，按 STATE.md 由独立编辑复核后重新打包。对重新交付稿核对改动及受影响内容，复用未变证据。包装缺漏用 packaging，代码问题用 implementation。
+
 1. **四项独立一致性审计**：
    - **数字与原始日志一致（`numbers_match_logs`）**：逐表逐图抽核 `./manuscript/paper.tex` 与 `paper.pdf` 中的关键指标、样本数与不确定性，对照 `verified.csv`、`ablation.csv` 和 `./logs/` 原始输出，排查旧版本残留数字。
    - **方法与源码一致（`method_matches_code`）**：核对论文方法章节、公式、超参表与 `./src/` 最终代码实现一致。
    - **引文与 BibTeX 完整（`citations_complete`）**：核对正文引用键与 `manuscript/references.bib` 完全匹配，无 `??` 缺引、无未核实占位符、无致命编译告警。
    - **复现入口可用（`reproducibility_ready`）**：按复现说明独立检查依赖、数据路径与运行脚本（在允许预算内抽跑验证命令），确认外部用户可按说明复现。
 2. **四向精准终裁**：
-   - 仅打包清单、README 或格式说明缺漏 → 打回本阶段 `release_packager` 补齐（遵守 `max_stage_rounds` 上限）；
+   - 仅打包清单、README 或格式说明缺漏 → 打回本阶段 `release_packager` 补齐，不消耗科学轮次；
    - 发现论文数字错配、引文缺失、方法描述与代码不符或版面硬伤 → 退回 04 `paper_writer` 修稿复走评审；
    - 发现源码缺失、脚本无法运行或关键结果无法复现 → 退回 02 `experiment_coder` 补测；
    - 四项审计全部为 `true` 且无阻断项 → 写入 `audit.md` 与带 `verified` 列的最终 `manifest.csv`，执行 `deliver` 正式交付本地成果。

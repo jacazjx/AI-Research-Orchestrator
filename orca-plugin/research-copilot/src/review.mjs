@@ -157,6 +157,9 @@ export function checkReviewHandoff(root, task, target, change) {
     filled(scoring.overall) && Object.hasOwn(rubric.scale, scoring.overall), '总分必须使用本次比较确认的评分量表')
   check(filled(scoring.rationale) && filled(confidence) && ['low', 'medium', 'high'].includes(scoring.confidence_level),
     '请提供总分理由与评分置信度依据')
+  check(filled(result.data.scientific_value) && filled(result.data.objection_resolution) &&
+    ['ready', 'revise', 'more_evidence', 'rethink'].includes(result.data.readiness),
+    '须分别判断科学价值、初读反例和交付准备度')
   for (const key of dimensions) {
     const item = scoring.dimensions?.[key]
     check(Number.isInteger(item?.score) && item.score >= 1 && item.score <= 5 && filled(item.basis),

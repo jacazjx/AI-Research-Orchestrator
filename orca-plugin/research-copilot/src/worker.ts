@@ -9,7 +9,8 @@
 import { execFile } from 'node:child_process'
 import { recordFirstWindow } from './memory.mjs'
 import { describeSessions, desktopClient, openSession } from './session-links.mjs'
-import { WORKFLOW_ROLES, isStudy, prepareStudy, projectWorkflow, reassignStudy, roleProfiles, studyDetail } from './workflow'
+import { WORKFLOW_ROLES, isStudy, prepareStudy, projectWorkflow, reassignStudy, roleProfiles, studyDetail, studySolutions } from './workflow'
+import { solutionPath } from './solution.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -1656,6 +1657,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     const project = await resolveRunWorkspace(orca, projectPath, workspaceId, true)
     if (!project) throw new Error('Orca 工作区已切换，请刷新后重试')
     const file = projectWorkflow(project)
+    return orca.host.call('editor.open', { workspaceId, path: path.relative(project, file).split(path.sep).join('/') })
+  })
+  orca.panels.handle('solution.open', async ({ projectPath, workspaceId, runId, directory }) => {
+    const project = await resolveRunWorkspace(orca, projectPath, workspaceId, true)
+    if (!project || !validRunId(runId)) throw new Error('请刷新当前研究')
+    const solutions = studySolutions(path.join(project, '.research', 'runs', runId))
+    if (!Object.values(solutions).some((row: any) => row.directory === directory)) throw new Error('正式方案已更新，请刷新')
+    const file = path.join(solutionPath(project,directory),'SOLUTION.md')
+    if (!fs.existsSync(file) || fs.lstatSync(file).isSymbolicLink()) throw new Error('正式方案说明不可用')
     return orca.host.call('editor.open', { workspaceId, path: path.relative(project, file).split(path.sep).join('/') })
   })
   // ------------------------------------------------------------ project panel

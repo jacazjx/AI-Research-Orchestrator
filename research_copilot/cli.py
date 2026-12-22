@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -309,6 +310,17 @@ def cmd_skill_library(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_migrate_study(args: argparse.Namespace) -> int:
+    """Upgrade a plugin study using the same Node controls as its participants."""
+    script = Path(__file__).resolve().parents[1] / "scripts" / "migrate_study.mjs"
+    if not script.is_file():
+        raise FileNotFoundError("Run migrate-study from the ResearchCopilot source checkout")
+    if not args.run_id.startswith("agent-") or Path(args.run_id).name != args.run_id:
+        raise ValueError("Expected an agent study ID")
+    root = RunStore(_research_root(args)).run_dir(args.run_id)
+    return subprocess.run(["node", str(script), str(root), str(args.rev), args.problem]).returncode
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="research-copilot", description="ResearchCopilot autonomous research loop adapted to Orca")
     parser.add_argument("--version", action="version", version=f"research-copilot {__version__}")
@@ -388,6 +400,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("action", choices=["list", "save", "set-enabled", "remove", "restore"])
     p.add_argument("--request", default=None, help="path to a UTF-8 JSON request")
     p.set_defaults(func=cmd_skill_library)
+
+    p = sub.add_parser("migrate-study", help="upgrade an active 12-role plugin study in place")
+    p.add_argument("run_id")
+    p.add_argument("--rev", type=int, required=True, help="current revision from node state.mjs show")
+    p.add_argument("--problem", required=True, help="existing research contract as UTF-8 JSON")
+    p.set_defaults(func=cmd_migrate_study)
 
     p = sub.add_parser("doctor", help="check Python and Orca CLI readiness")
     p.add_argument("--orca-bin", default=None)

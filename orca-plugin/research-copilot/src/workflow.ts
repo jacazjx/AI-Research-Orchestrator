@@ -1,51 +1,39 @@
 // @ts-nocheck -- the plugin SDK does not include Node typings.
 import fs from 'node:fs'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { template, promptFiles, snapshotWorkflow } from './study-files.mjs'
+import { solutionPath } from './solution.mjs'
 import { randomUUID } from 'node:crypto'
 import type { RunDetail } from './protocol'
 import { current, readPlan, readProblem, readLessons, initialize, graphFor, roleProfile, taskPrompt, WORKFLOW_ROLES, WORKSPACE_DIRS } from './memory.mjs'
 
-const template = fileURLToPath(new URL('../WORKFLOW.md', import.meta.url))
-
 export { WORKFLOW_ROLES } from './memory.mjs'
 
-// Development reads the editable Markdown. Standalone installs use the same
-// files bundled by scripts/gen_prompts.py.
-function promptFiles() {
-  const root = path.resolve(path.dirname(template), '..', '..')
-  const source = path.join(root, 'prompts')
-  if (!fs.existsSync(path.join(root, 'research_copilot', '__init__.py'))) {
-    return JSON.parse(fs.readFileSync(path.join(path.dirname(template), 'role-prompts.json'), 'utf8'))
-  }
-  const files = ['common.md', ...Object.keys(WORKFLOW_ROLES).map(id => 'roles/' + id + '.md')]
-  return Object.fromEntries(files.map(name => [name, fs.readFileSync(path.join(source, name), 'utf8')]))
-}
-
 const LEGACY_ENTRY = /^\s*human\s*-->\s*(?:limitation_extractor|idea_proposer)\b/m
+
+// Upgrade the previous defaults only in new snapshots. Preserve custom edges
+// and never rewrite a project's editable file or a running study on read.
+function forNewStudy(file: string) {
+  const content = fs.readFileSync(file, 'utf8')
+  if (!content.includes('3. **轮次熔断自动转向（不靠停机解决僵局）**')) return content
+  const current = fs.readFileSync(template, 'utf8')
+  const rule = current.split('\n').find(line => line.startsWith('3. **按原因返工'))
+  const shortcut = current.split('\n').find(line => line.includes('paper_editor -->|仅限已放行稿'))
+  const updated = content
+    .replace(/^3\. \*\*轮次熔断自动转向.*\n  - 02–06 阶段.*\n  - 01 构思阶段.*$/m, rule)
+    .replace('全集扎实且领先，进分析', '结果可信，含负结果，进分析')
+    .replace('机制成立或补实验完成，进写作', '复核主张并确定论文中心，进写作')
+  if (graphFor(updated).routes.paper_editor.includes('release_packager')) return updated
+  return updated.replace('paper_editor -->|清晰可读且证据对齐，送审| peer_reviewer', '$&\n' + shortcut)
+}
 
 export function roleProfiles(project?: string) {
   const local = project && path.join(project, '.research_copilot', 'WORKFLOW.md')
   const useLocal = local && fs.existsSync(local) && !LEGACY_ENTRY.test(fs.readFileSync(local, 'utf8'))
   const source = useLocal ? local : template
   const files = promptFiles()
-  const graph = graphFor(fs.readFileSync(source, 'utf8'))
+  const graph = graphFor(forNewStudy(source))
   return Object.keys(WORKFLOW_ROLES).map(id => roleProfile(files['roles/' + id + '.md'], id, graph).profile)
-}
-
-function snapshotPrompts(root: string, roles: object, graph) {
-  const files = promptFiles()
-  const dest = path.join(root, 'prompts')
-  fs.mkdirSync(path.join(dest, 'roles'), { recursive: true })
-  fs.writeFileSync(path.join(dest, 'common.md'), files['common.md'])
-  const roster = {}
-  for (const id of Object.keys(WORKFLOW_ROLES)) {
-    const { profile, markdown } = roleProfile(files['roles/' + id + '.md'], id, graph)
-    const { label, group, prompt, contacts } = profile
-    fs.writeFileSync(path.join(root, prompt), markdown)
-    roster[id] = { ...roles[id], label, group, prompt, contacts }
-  }
-  fs.writeFileSync(path.join(root, 'roles.json'), JSON.stringify(roster, null, 2))
 }
 
 export function projectWorkflow(project: string): string {
@@ -122,21 +110,14 @@ function snapshotSkills(root: string, pool: string, library: string) {
 
 export function prepareStudy(project: string, roles: object, pool: string, library: string) {
   const workflow = projectWorkflow(project)
-  const content = fs.readFileSync(workflow, 'utf8')
+  const content = forNewStudy(workflow)
   const graph = graphFor(content)
   const id = 'agent-' + randomUUID()
   const root = path.join(project, '.research', 'runs', id)
   fs.mkdirSync(root, { recursive: true })
   for (const dir of WORKSPACE_DIRS) fs.mkdirSync(path.join(project, dir), { recursive: true })
   const intake = snapshotSkills(root, pool, library)
-  fs.writeFileSync(path.join(root, 'WORKFLOW.md'), content)
-  for (const file of ['STATE.md', 'SCORING.md']) {
-    fs.copyFileSync(path.join(path.dirname(template), file), path.join(root, file))
-  }
-  for (const file of ['memory.mjs', 'state.mjs', 'review.mjs']) {
-    fs.copyFileSync(path.join(path.dirname(template), 'src', file), path.join(root, file))
-  }
-  snapshotPrompts(root, roles, graph)
+  snapshotWorkflow(root, roles, content, graph)
   const memory = initialize(root, graph.routes)
   const prompt = [taskPrompt(root, memory.tasks[0]), intake].filter(Boolean).join('\n\n')
   return { id, root, prompt }
@@ -179,13 +160,31 @@ function studyPhase(role: string) {
   return 'ideas'
 }
 
+export function studySolutions(dir: string, state = current(dir)) {
+  const solutions = { ...state.solutions }
+  for (const task of state.tasks) if (task.solution) solutions[task.idea_id] = task.solution
+  // Finished studies can acquire a source snapshot without modifying frozen memory.
+  const project = path.resolve(dir, '../../..')
+  for (const idea of Object.keys(state.outputs || {})) {
+    if (solutions[idea] || !/^[\p{L}\p{N}_-][\p{L}\p{N}_.-]*$/u.test(idea) || idea.endsWith('.')) continue
+    const record = path.join(solutionPath(project, idea), 'solution.json')
+    if (!fs.existsSync(record)) continue
+    const info = JSON.parse(fs.readFileSync(record, 'utf8'))
+    if (info.run === state.run && info.idea === idea && info.directory === idea) solutions[idea] = info
+  }
+  return solutions
+}
+
 export function studyDetail(dir: string, includeLessons = true): RunDetail | null {
   if (!isStudy(dir)) return null
   const state = current(dir), plan = readPlan(dir), problem = readProblem(dir)
   const graphFile = path.join(dir, 'WORKFLOW.md')
-  const graph = includeLessons && fs.existsSync(graphFile) ? graphFor(fs.readFileSync(graphFile, 'utf8')) : null
   const roster = includeLessons && fs.existsSync(path.join(dir, 'roles.json')) ? readRoster(dir) : null
-  const agents = roster && Object.fromEntries(Object.entries(WORKFLOW_ROLES).map(([role, label]) => {
+  // Studies created before intake keep their original twelve roles and entry.
+  const roleLabels = { ...WORKFLOW_ROLES }
+  if (roster?.idea_proposer && !roster.research_intake) delete roleLabels.research_intake
+  const graph = includeLessons && fs.existsSync(graphFile) ? graphFor(fs.readFileSync(graphFile, 'utf8'), roleLabels) : null
+  const agents = roster && Object.fromEntries(Object.entries(roleLabels).map(([role, label]) => {
     const entry = roster[role] || {}
     return [role, { agent: entry.agent || '', model: entry.model || null, effort: entry.effort || null, label }]
   }))
@@ -202,8 +201,10 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
   }
   return {
     summary, run: { ...summary, outcome: null, research_question: plan.research_goal || null, ...(agents && { agents }) },
-    workflow: { roleLabels: WORKFLOW_ROLES, directory: dir, ...(graph && { graph }),
+    workflow: { roleLabels, directory: dir, ...(graph && { graph }),
       problem, plan, tasks: state.tasks, outputs: state.outputs,
+      ...(includeLessons && { solutions: studySolutions(dir, state) }),
+      ...(state.conclusions && { conclusions: state.conclusions }),
       ...(state.rev != null && { rev: state.rev }),
       ...(state.blocker && { blocker: state.blocker }),
       ...(state.role_sessions && { roleSessions: state.role_sessions }),

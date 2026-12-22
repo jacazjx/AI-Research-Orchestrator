@@ -112,11 +112,26 @@ export type AgentModelCatalog = {
   message?: string
 }
 
+type Inquiry = {
+  source: string
+  questions: Array<{ id: string; claim: string; alternative: string; control: string; falsifier: string }>
+  assessment?: string
+  value?: {
+    decision: 'retain' | 'reframe' | 'supplement' | 'rethink'
+    headline: string
+    strongest_objection: string
+    findings: Array<{ id: string; status: 'keep' | 'narrow' | 'drop' | 'open'; observation: string
+      control_result: string; tested: boolean; conclusion?: string; limitation?: string; evidence: string; locator: string }>
+  }
+}
+
 export type RunDetail = {
   workflow?: {
     rev?: number
     plan: { title: string; research_goal: string; review_target?: { venue: string; edition: string; direction: string }; steps: Record<string, string> }
-    tasks: Array<{ id: string; role: string; idea_id: string; owner?: string; state: string; question?: string; evidence?: string; compared_version?: string }>
+    tasks: Array<{ id: string; role: string; idea_id: string; owner?: string; state: string; question?: string; evidence?: string; compared_version?: string; inquiry?: Inquiry }>
+    conclusions?: Record<string, Inquiry>
+    solutions?: Record<string, { idea: string; directory: string; entry: string | null; source: string | null }>
     blocker?: string
     outputs: Record<string, string>
     graph?: { routes: Record<string, string[]>; conditions: Record<string, string> }

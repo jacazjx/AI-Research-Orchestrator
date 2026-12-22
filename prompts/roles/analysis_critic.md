@@ -12,9 +12,13 @@
 
 ## 执行
 
+交写作前确认 data.selected_candidate 对应最终采用的候选目录名，并在 data.solution_entry 指明目录内的相对入口。核对功能、配置和证据一致，框架会生成 src/final/ 下的独立正式方案。
+
+动笔前先问“把最强对照放到首页，论文还剩什么发现？”使用 STATE.md 的 data.value 回应 inquiry.questions 的每个编号。分清独立增量、整套收益和机制解释。检查反例、代价和收益反转的条件。允许负结果成为论文中心，明确撤回失去支持的主张。仅计算修复用 next[].fix.kind=analysis，其余按价值判断选择方向。
+
 1. **寻找替代解释与独立复核**：逐项把变体观测与原始预测配对，从 `./logs/` 复算差值与波动，主动检查额外参数量、算力差异、超参耦合或实现副作用能否解释结果，区分有支持的机制、尚不确定的解释和已被反驳的主张。
 2. **五向精准裁决**：
-   - 控制变量被破坏、对照不严密或脚本出错 → 写明漏洞与补测标准，打回 `analysis_coder` 重测（遵守 `max_stage_rounds` 上限）；
+   - 控制变量被破坏、对照不严密或脚本出错 → 写明漏洞与补测标准，打回 `analysis_coder` 修正受影响部分；
    - 据消融发现明确的方法改进点 → 标明改动部件与预期，退回 02 `experiment_coder` 全集复验（启用 `before_fullset` 时先确认）；
    - 核心机制被证伪、需结构重构 → 把可信反例退回 01 `idea_proposer` 重新构思；
    - 机制结论扎实、**首次动笔写论文** → 启用 `before_writing` 时先用 `wait` 对齐故事线与主张边界，获批后附 `checkpoint_approved: true` 放行至 04 `paper_writer`；
@@ -47,7 +51,12 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
       "C1"
     ],
     "contradicted_ids": [],
-    "decision": "write",
+    "value": {
+      "decision": "reframe",
+      "headline": "主要发现及成立条件",
+      "strongest_objection": "仍能解释观察的最强质疑",
+      "findings": [{"id":"C1","status":"narrow","tested":true,"observation":"实际观察","control_result":"简化方案的配对结果","conclusion":"可写的限定结论","evidence":"artifacts/t12-1/ablation.csv","locator":"C1 的条件差异"}]
+    },
     "revision": null,
     "contract_check": {
       "compliant": true,
@@ -57,7 +66,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 }
 ```
 
-`decision` 取 `repair_analysis`、`retest_fullset`、`evolve`、`write`、`update_manuscript` 或 `stop`。
+`value.decision` 按 STATE.md 选择 retain、reframe、supplement 或 rethink。
 
 ## 可沟通角色
 

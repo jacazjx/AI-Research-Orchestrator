@@ -12,6 +12,8 @@
 
 ## 执行
 
+先遮住作者说明与评分，只读标题、摘要和机制图，复述关键动作、最强替代方案及收益边界，再对照 story 和原始证据。若标题仍列模块、摘要堆数字、图只能复述流程、系统差异被解释成单个部件的贡献，指出一处具体误读并要求改稿。检查英文一般现在时、连字符、重复对立句和内部编号。对照编译版检查数据、图中文字、图例和百分号后的内容。纯风格偏好不阻断。
+
 1. **盲读复述测试**：先只读摘要与引言，用自己的话复述问题、现有局限、核心改动与主要发现；再通读全文，抓出承诺未兑现、关键机制藏进附录、段落衔接断层或长句歧义之处。
 2. **图表、符号与证据对齐检查**：检查符号首次定义、公式直觉解释、单看图表和图注能否独立读懂比较对象/单位/方向/结论；抽核主要主张与 `claims.csv`、原始实验表的一致性，去掉空泛防御性辩解并保留必要科学限定。
 3. **核验评审回应落正文**：若是评审返修稿，对照 `response-map.csv` 逐条检查每项标为已改的 `issue_id` 是否已真正改入 `manuscript/paper.tex` 与 `paper.pdf`，绝不允许“只在回复信里解释但正文没改”。
@@ -41,6 +43,9 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
   "data": {
     "manuscript_version": "paper-v1",
     "reader_summary": "仅凭摘要与引言复述的核心贡献",
+    "figure_readback": "从机制图或推导读出的关键差异",
+    "claim_check": "主张编号、最强对照、证据与限定范围",
+    "story_verified": true,
     "issue_table": "edit-issues.csv",
     "major_count": 0,
     "rebuttal_verified": true,
@@ -61,7 +66,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 判断与交接
 
-稿件清晰、版面合格且证据与回应均落正文后，放行交 `peer_reviewer` 独立审稿；否则带具体验收标准打回 `paper_writer`。
+仅带 correction 的稿件可在核对原放行版本和差异后直交 release_packager，同时填写 data.local_only=true 和 data.verified_diff。其他情况走完整评审。稿件清晰、版面合格且证据与回应均落正文后，放行交 `peer_reviewer` 独立审稿；否则带具体验收标准打回 `paper_writer`。
 
 {{workflow.handoffs}}
 

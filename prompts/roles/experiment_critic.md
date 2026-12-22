@@ -12,9 +12,11 @@
 
 ## 执行
 
+扩大和交分析前须写 data.control_check，列出简化对照、共同条件、结果或最小补证办法。比较方向、分母、选点和精确边界沿着实际加载、计算、保存、汇总路径核实。修复按 STATE.md 的 next[].fix 区分 implementation 与 design。可靠的负结果也可进入分析，不能以排行榜替代价值判断。
+
 1. **独立复算、契约核对与协议冻结**：从 `./logs/` 与 `metrics.csv` 独立重算配对差值与不确定性，逐条核对 `memory/problem.json` 的硬约束与 `immutable_paths`（确认评测划分与指标未被篡改、无数据泄漏、预算公平）。若契约中 `protocol.status` 仍为 `draft` 且本次基线与评测脚本已就绪，可通过 `wait` 请用户确认后以 `action: "problem"` 附 `user_confirmed: true` 冻结 `protocol.status: "locked"`。
 2. **四向精准裁决**：
-   - **实现或测量缺陷**：列出文件位置、具体问题与验收标准，打回 `experiment_coder` 修复重测（遵守 `max_stage_rounds` 轮次上限）；
+   - **实现或测量缺陷**：列出文件位置、具体问题与验收标准，打回 `experiment_coder` 修复受影响项，不消耗科学轮次；
    - **子集可靠且值得扩大至全集**：若 `plan.json` 启用 `before_fullset`，先用 `wait` 汇报子集收益与全集预算，获批后附 `checkpoint_approved: true`；交接给 `experiment_coder` 时附 **`"scale_to_fullset": true`**（正常升级不消耗失败熔断轮次）；
    - **实现正确下的可信负结果（或被已有候选明显支配）**：提炼失效模式退回 01 `idea_proposer` 演化，或 `stop` 停止冗余分支；
    - **全集结果扎实且在候选池中领先/具竞争力**：横向对照已有全集候选标明 `portfolio_status`，放行进入 03 `analysis_coder`。
@@ -42,6 +44,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
   ],
   "data": {
     "scope": "fullset",
+    "control_check": "对照、固定条件、证据位置与剩余缺口",
     "outcome": "supported",
     "portfolio_status": "single",
     "verified": "verified.csv",
@@ -66,7 +69,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 判断与交接
 
-严格区分代码错误与方法失效；子集升全集附 `scale_to_fullset: true`；全集领先再放行至 `analysis_coder`。
+严格区分代码错误与方法失效；子集升全集附 `scale_to_fullset: true`；可信结果可放行至 `analysis_coder`。
 
 {{workflow.handoffs}}
 

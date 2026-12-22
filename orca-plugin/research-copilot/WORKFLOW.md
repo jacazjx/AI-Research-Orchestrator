@@ -45,11 +45,12 @@ flowchart TB
   research_intake -->|已有完备实验或初稿，直接写作修订| paper_writer
   novelty_critic -->|差异成立，进入实验| experiment_coder
   experiment_critic -->|可信负结果，回构思演化| idea_proposer
-  experiment_critic -->|全集扎实且领先，进分析| analysis_coder
+  experiment_critic -->|结果可信，含负结果，进分析| analysis_coder
   analysis_critic -->|机制证伪，回构思重构| idea_proposer
   analysis_critic -->|发现改进点，回全集复验| experiment_coder
-  analysis_critic -->|机制成立或补实验完成，进写作| paper_writer
+  analysis_critic -->|复核主张并确定论文中心，进写作| paper_writer
   paper_editor -->|清晰可读且证据对齐，送审| peer_reviewer
+  paper_editor -->|仅限已放行稿的局部勘误复核，重新打包| release_packager
   meta_reviewer -->|需修稿与逐条回应| paper_writer
   meta_reviewer -->|缺机制对照，回补分析| analysis_coder
   meta_reviewer -->|缺新基线或数据集，回补实验| experiment_coder
@@ -59,11 +60,15 @@ flowchart TB
   release_auditor -->|四项一致性全通过，交付成果| outputs["论文 PDF、代码与复现说明"]
 ```
 
+## 怎样决定下一步
+
+从 01 开始按主张编号登记替代解释、最强简化对照和推翻条件。02 先确认比较公平，03 核对证据后选择保留、调整中心、补证或重构，允许负结果改变原故事。04 以最有辨别力的对照和机制图组织论文，05 两位评审各自先读成稿，再看上游结论。修改完成度、科学价值与交付准备度分别判断。执行格式见 STATE.md 与 SCORING.md。
+
 ## 公共项目工作区与任务记录分工
 
 所有 13 个角色共享**项目根目录 `./`** 作为统一工作区，将真实研究资产沉淀到可版本控制的项目目录：
 
-- `./src/`：共享源码（锁定基线、评测脚手架、候选实现 `src/candidates/<idea_id>/` 与消融代码；并行改动公共模块时用 `orca worktree create` 隔离）。
+- `./src/`：共享源码（锁定基线、评测脚手架、候选实现 `src/candidates/<idea_id>/`、写作放行时生成的正式方案 `src/final/<方案编号>/` 与消融代码；并行改动公共模块时用 `orca worktree create` 隔离）。
 - `./manuscript/`：共享论文工程（`paper.tex`、`references.bib`、`figures/`、`paper.pdf`），原地迭代。
 - `./literature/`：共享文献与查新资料库（核读笔记、最接近工作表、目标场所历年对照样本），跨角色复用。
 - `./logs/`：共享实验原始日志与输出（按 `logs/<run_id>/<task_id>/` 归档）。
@@ -73,9 +78,7 @@ flowchart TB
 
 1. **立项与执行彻底解耦（不半路停下问用户）**：只有 `research_intake` 在立项阶段与用户多轮对齐目标与 `memory/problem.json`。一旦任务交入 01–06 自主流水线，所有 12 个角色均以**“持续自主迭代直到 `deliver`”**为默认契约：常规研究决策（怎么改方案、怎么修 bug、负结果后怎么演化、怎么补实验、怎么改论文）一律由角色依据 `problem.json` 和实测证据自主推进并立即派发下一角色，**禁止停下来向用户请示下一步**。仅当遇到物理不可解的外部阻碍（缺凭据/私有数据、触达硬算力上限、用户显式启用的 `checkpoints`，或确实需要用户确认放宽 `problem.json` 红线）时才可使用 `wait`。
 2. **只读契约与裁判合规门禁**：`memory/problem.json` 对 01–06 所有角色只读（仅 `user_confirmed: true` 可改）。存在 `constraints` 或 `protocol.immutable_paths` 时，六个反方裁判放行到下一阶段或 `deliver` 前必须在 `result.json` 中填写 `data.contract_check`（`compliant: true`）。
-3. **轮次熔断自动转向（不靠停机解决僵局）**：同阶段内对同一候选打回超过 `max_stage_rounds`（默认 3 轮）时，禁止继续原地打转：
-   - 02–06 阶段：裁判必须**退回上游阶段重构**（自动将 `round` 归 1 并换方案继续迭代）；
-   - 01 构思阶段：`novelty_critic` 必须要求 `idea_proposer` **切换全新的 `idea_id`（新思路/新局限方向）**，更换 `idea_id` 自动重置 `round = 1`，持续自主探索。
+3. **按原因返工**：科学方案达轮次上限时重新选择假设，01 换新 idea_id。实现错误、分析计算错误、局部勘误和打包缺件只修受影响部分，按 STATE.md 指定 fix 和验收条件。交付后发现的局部勘误须保留原放行依据，经作者、编辑、打包和审计；若改变科学内容，重新评审。
 4. **交接必达**：每次 `handoff` 后发出者必须立即通过 `orca agent send` 或 `orca agent launch` 拉起接手角色并确认命令返回成功（若旧会话不可达立即改为 `launch` 新会话），确保流水线不断链。
 
 ## 阶段职责概览

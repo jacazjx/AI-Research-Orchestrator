@@ -121,6 +121,64 @@ test('the run picker hides legacy results without deleting them', async () => {
   fs.rmSync(project, { recursive: true, force: true })
 })
 
+test('run detail reads a pre-intake study with its original entry and assignments', async () => {
+  const project = makeProject({ withRun: false })
+  const dir = path.join(project, '.research', 'runs', 'r1')
+  const memory = path.join(dir, 'memory')
+  fs.mkdirSync(memory)
+  const template = fs.readFileSync(fileURLToPath(new URL('../WORKFLOW.md', import.meta.url)), 'utf8')
+  const original = template.replace('human --> research_intake', 'human --> idea_proposer')
+    .replace(/^\s*research_intake -->.*$/gm, '')
+  fs.writeFileSync(path.join(dir, 'WORKFLOW.md'), original)
+  fs.writeFileSync(path.join(dir, 'roles.json'), JSON.stringify({ idea_proposer: { agent: 'codex' } }))
+  fs.writeFileSync(path.join(memory, 'state.json'), JSON.stringify({
+    status: 'running', tasks: [{ role: 'experiment_coder', state: 'active' }], outputs: {}
+  }))
+  fs.writeFileSync(path.join(memory, 'plan.json'), JSON.stringify({ title: 'Existing study', research_goal: 'Test' }))
+  fs.writeFileSync(path.join(memory, 'lessons.jsonl'), '')
+  const worker = await mountWorker(main, { host: mockHost({ capabilities: CAPS, results: baseHostResults(project) }) })
+  try {
+    const detail = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
+    assert.deepEqual(detail.workflow.graph.routes.human, ['idea_proposer'])
+    assert.equal(detail.workflow.roleLabels.research_intake, undefined)
+    assert.equal(Object.keys(detail.run.agents).length, 12)
+    assert.equal(detail.run.agents.idea_proposer.agent, 'codex')
+    assert.equal(detail.run.phase, 'experimentation')
+    assert.equal(fs.readFileSync(path.join(dir, 'WORKFLOW.md'), 'utf8'), original)
+  } finally {
+    await worker.deactivate()
+    fs.rmSync(project, { recursive: true, force: true })
+  }
+})
+
+test('a completed study can open its published solution without changing its frozen state', async () => {
+  const project = makeProject({withRun:false})
+  const dir = path.join(project,'.research','runs','r1')
+  const memory = path.join(dir,'memory')
+  fs.mkdirSync(memory)
+  const state = JSON.stringify({run:'r1',status:'completed',tasks:[],outputs:{A:'result.json'}})
+  fs.writeFileSync(path.join(memory,'state.json'),state)
+  fs.writeFileSync(path.join(memory,'plan.json'),JSON.stringify({title:'A',research_goal:'Time',steps:{}}))
+  fs.writeFileSync(path.join(memory,'lessons.jsonl'),'')
+  const folder = path.join(project,'src','final','A')
+  fs.mkdirSync(folder,{recursive:true})
+  fs.writeFileSync(path.join(folder,'solution.json'),JSON.stringify({run:'r1',directory:'A',idea:'A'}))
+  fs.writeFileSync(path.join(folder,'SOLUTION.md'),'# A')
+  const host = mockHost({capabilities:CAPS,results:{...baseHostResults(project),'editor.open':{opened:true}}})
+  const worker = await mountWorker(main,{host})
+  const target = {runId:'r1',projectPath:project,workspaceId:'w1'}
+  try {
+    const detail = await worker.request('run.detail',target)
+    assert.equal(detail.workflow.solutions.A.directory,'A')
+    await worker.request('solution.open',{...target,directory:'A'})
+    assert.equal(host.calls.find(c => c.method === 'editor.open').params.path,'src/final/A/SOLUTION.md')
+    assert.equal(fs.readFileSync(path.join(memory,'state.json'),'utf8'),state)
+  } finally {
+    await worker.deactivate()
+    fs.rmSync(project,{recursive:true,force:true})
+  }
+})
+
 test('control actions update the run record through the Python CLI', async () => {
   const project = makeProject()
   const otherProject = makeProject()
@@ -916,6 +974,28 @@ test('manages the skill catalog without touching frozen runs', async () => {
   }
 })
 
+test('new snapshots include the correction route without rewriting the old project graph', () => {
+  const project = makeProject({withRun:false})
+  try {
+    const source = fs.readFileSync(fileURLToPath(new URL('../WORKFLOW.md', import.meta.url)), 'utf8')
+    const previous = source.replace(/^.*paper_editor -->.*release_packager.*$/m, '')
+      .replace(/^3\. \*\*按原因返工.*$/m, '3. **轮次熔断自动转向（不靠停机解决僵局）**\n  - 02–06 阶段旧规则\n  - 01 构思阶段旧规则')
+      .replace('可信负结果，回构思演化','保留项目条件')
+    const file = path.join(project,'.research_copilot','WORKFLOW.md')
+    fs.mkdirSync(path.dirname(file))
+    fs.writeFileSync(file,previous)
+    const {root} = prepareStudy(project, {}, fileURLToPath(new URL('../skills/',import.meta.url)), path.join(project,'library.json'))
+    const frozen = fs.readFileSync(path.join(root,'WORKFLOW.md'),'utf8')
+    assert.match(frozen,/paper_editor -->.*release_packager/)
+    assert.match(frozen,/保留项目条件/)
+    assert.doesNotMatch(frozen,/旧规则/)
+    assert.equal(fs.readFileSync(file,'utf8'),previous)
+    assert.ok(fs.existsSync(path.join(root,'decisions.mjs')))
+  } finally {
+    fs.rmSync(project,{recursive:true,force:true})
+  }
+})
+
 test('intake uses the same readable study files for each provider and honors disabled skills', () => {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), '研究 目录-'))
   const pool = fileURLToPath(new URL('../skills/', import.meta.url))
@@ -1040,7 +1120,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.deepEqual(targets('analysis_coder'), ['analysis_critic'])
     assert.deepEqual(targets('analysis_critic'), ['analysis_coder', 'experiment_coder', 'idea_proposer', 'paper_writer'])
     assert.deepEqual(targets('paper_writer'), ['paper_editor'])
-    assert.deepEqual(targets('paper_editor'), ['paper_writer', 'peer_reviewer'])
+    assert.deepEqual(targets('paper_editor'), ['paper_writer', 'peer_reviewer', 'release_packager'])
     assert.deepEqual(targets('peer_reviewer'), ['meta_reviewer'])
     assert.deepEqual(targets('meta_reviewer'), ['analysis_coder', 'experiment_coder', 'paper_writer', 'peer_reviewer', 'release_packager'])
     assert.deepEqual(targets('release_packager'), ['release_auditor'])

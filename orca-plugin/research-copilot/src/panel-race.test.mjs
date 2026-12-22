@@ -97,6 +97,32 @@ test('the first research screen asks for an Agent, not a problem file', async ()
   assert.equal(seen.length, 1);
 });
 
+test('the sidebar shows scoped findings for live and delivered studies', () => {
+  const panel = mount()
+  const inquiry = {questions:[{id:'C1',claim:'<claim>',alternative:'Cost',control:'Fixed',falsifier:'No gap'}],
+    value:{decision:'reframe',headline:'Only under load',strongest_objection:'Noise',findings:[
+      {id:'C1',status:'narrow',observation:'Faster',control_result:'Tie',conclusion:'CPU only',limitation:'No GPU',evidence:'metrics.csv',locator:'row 2'}]}}
+  const workflow = {plan:{steps:{}},tasks:[{id:'t1',role:'paper_writer',idea_id:'A',inquiry}],outputs:{},roleLabels:{},lessons:[]}
+  const view = () => panel.renderStudy({run:{status:'running'},workflow})
+  assert.match(view(),/收窄 · &lt;claim&gt;/)
+  workflow.tasks = []
+  workflow.conclusions = {A:inquiry}
+  assert.match(view(),/CPU only · No GPU/)
+  assert.match(view(),/metrics.csv · row 2/)
+})
+
+test('completed plan prioritizes its source, folds lengthy material and escapes text', () => {
+  const panel = mount()
+  const workflow = {directory:'root',tasks:[],outputs:{A:'result.json'},roleLabels:{},lessons:[],
+    plan:{title:'Test',research_goal:'<test>'.repeat(40),steps:{}},
+    solutions:{A:{directory:'B.5'}},problem:{protocol:{status:'locked',metrics:['accuracy']}}}
+  const html = panel.renderStudy({run:{run_id:'a',status:'completed'},workflow})
+  assert.match(html,/研究已完成[\s\S]*open-solution[\s\S]*src\/final\/B.5\/[\s\S]*展开全文/)
+  assert.match(html,/&lt;test&gt;/)
+  assert.doesNotMatch(html,/<test>|没有待执行的计划|当前任务/)
+  assert.match(html,/data-plan-fold=/)
+})
+
 test('the workflow panel keeps plans, live work and lessons separate', () => {
   const panel = mount(() => { throw new Error('rendering may not dispatch work') })
   const view = panel.renderStudy({
@@ -132,7 +158,7 @@ test('the workflow panel keeps plans, live work and lessons separate', () => {
   assert.match(plan, /明确不做[\s\S]*不引入外部数据/)
   assert.match(plan, /协议已锁定[\s\S]*src\/eval\/metrics\.py/)
   assert.match(plan, /会议 A · 2027 · 表格分类/)
-  assert.match(plan, /研究目标[\s\S]*检验方法[\s\S]*当前任务[\s\S]*复验/)
+  assert.match(plan, /当前任务[\s\S]*换数据吗？[\s\S]*复验[\s\S]*研究目标[\s\S]*检验方法/)
   assert.doesNotMatch(plan, /等你回复|session2|指标失真/)
   assert.match(state, /全集编码 · 待认领/)
   assert.match(state, /换数据吗？/)
@@ -229,6 +255,22 @@ test('workflow map uses the run graph, marks all branches and follows the active
   assert.match(panel.flowDiagram(d), /outputs" class="wf-node[^"]*current complete/)
   graph.routes.paper_writer.push('novelty_critic')
   assert.equal((panel.flowDiagram(d).match(/class="wf-edge/g) || []).length, edgeCount + 1)
+})
+
+test('pre-intake maps start at ideation without an empty intake column', () => {
+  const panel = mount()
+  const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
+  delete graph.routes.research_intake
+  graph.routes.human = ['idea_proposer']
+  graph.routes.idea_proposer.push('experiment_coder')
+  const roleLabels = Object.fromEntries(Object.keys(graph.routes).map(id => [id, id]))
+  const map = panel.flowDiagram({run:{status:'running'}, workflow:{graph, roleLabels,
+    tasks:[{role:'experiment_coder',state:'active'}]}})
+  assert.doesNotMatch(map, /research_intake|立项/)
+  assert.equal((map.match(/data-map-node=/g) || []).length, 14)
+  assert.match(map, /human → idea_proposer/)
+  assert.match(map, /idea_proposer → experiment_coder/)
+  assert.match(map, /experiment_coder" class="wf-node[^"]*current active/)
 })
 
 test('the running study exposes all current roles on draggable agent cards', () => {

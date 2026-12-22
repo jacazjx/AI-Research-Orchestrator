@@ -25,7 +25,7 @@ const comparison = () => ({
 })
 const generalComparison = () => ({
   mode: 'general',
-  manuscript_version: 'report-v1',
+  manuscript_version: 'paper-v2',
   rubric: {
     mode: 'simulation',
     reason: 'Internal technical report without a target conference.',
@@ -38,6 +38,22 @@ const generalComparison = () => ({
 function writeReview(root, task, file, data) {
   fs.writeFileSync(path.join(root, 'artifacts', task.id, file), JSON.stringify(data))
 }
+const firstRead = { manuscript_version: 'paper-v2', takeaway: 'Latency', objection: 'Simpler controller?', locator: 'Table 3' }
+const questions = [{id:'C1',claim:'Lower latency',alternative:'Smaller batches',control:'Fixed batch',falsifier:'No gap'}]
+const fix = kind => ({kind, issue:'Wrong units', verify:'Compare raw seconds'})
+function taskData(task, to) {
+  const decision = { idea_proposer:'rethink', experiment_coder:'supplement', analysis_coder:'supplement' }[to] || 'retain'
+  const finding = {id:'C1', status:'keep', tested:true, control_result:'Fixed batch slower',
+    evidence:'artifacts/paired.csv', locator:'row 2', observation:'1 second', conclusion:'Faster on CPU'}
+  return {
+    questions, control_check:'Fixed batch on identical inputs', value:{decision, headline:'Latency',
+      strongest_objection:'GPU untested', findings:[finding]},
+    manuscript_version:'paper-v2', story:{claim_ids:['C1'], title:'Batch selection', question:'Latency?',
+      mechanism:'Batch size', main_comparison:'Fixed', boundary:'CPU', mechanism_figure:'Figure 1'},
+    verdict:'approve_review', reader_summary:'Lower latency', figure_readback:'Figure 1', claim_check:'Table 3',
+    major_count:0, rebuttal_verified:true, story_verified:true
+  }
+}
 function score(task, overrides = {}) {
   const dimensions = Object.fromEntries(
     ['novelty','soundness','experiments','significance','readability','reproducibility']
@@ -45,18 +61,20 @@ function score(task, overrides = {}) {
   const base = {
     manuscript_version: 'paper-v2', confidence: 'Partial coverage', blocking_ids: [],
     recommendation: task.role === 'peer_reviewer' ? 'revise' : 'release',
+    readiness:'ready', scientific_value:'Useful under load', objection_resolution:'Table 3 addresses fixed batch',
     scoring: { comparison: 'comparison.json', mode: 'official', overall: '4',
       rationale: 'Missing matched controls', dimensions, confidence_level: 'medium',
       response_assessment: 'The revision clarifies the scope and resolves R1.' }
   }
   return { task_id: task.id, role: task.role, idea_id: task.idea_id, data: { ...base, ...overrides } }
 }
-function finishEvidence(root, task, step, index = 0) {
+function finishEvidence(root, task, step, index = 0, to) {
   if (!['peer_reviewer', 'meta_reviewer'].includes(task.role)) {
     const rel = 'artifacts/' + task.id + '/result.json'
-    writeReview(root, task, 'result.json', { task_id: task.id, role: task.role, idea_id: task.idea_id, summary: 'ok', data: {} })
+    writeReview(root, task, 'result.json', { task_id: task.id, role: task.role, idea_id: task.idea_id, summary: 'ok', data: taskData(task, to) })
     return rel
   }
+  step('first_read', firstRead, index)
   writeReview(root, task, 'comparison.json', comparison())
   step('compare', {}, index)
   writeReview(root, task, 'result.json', score(task))
@@ -69,6 +87,8 @@ function create(t) {
   const routes = routesFor(workflow, roles)
   fs.writeFileSync(path.join(root, 'WORKFLOW.md'), workflow)
   initialize(root, routes)
+  fs.mkdirSync(path.join(root,'artifacts'), {recursive:true})
+  fs.writeFileSync(path.join(root,'artifacts/paired.csv'), 'claim,delta\nC1,-1')
   const step = (action, fields = {}, index = 0) => {
     const s = current(root), task = s.tasks[index]
     let evidence = fields.evidence
@@ -77,7 +97,7 @@ function create(t) {
       const full = path.join(root, evidence)
       if (!fs.existsSync(full)) {
         fs.mkdirSync(path.dirname(full), { recursive: true })
-        fs.writeFileSync(full, JSON.stringify({ task_id: task.id, role: task.role, idea_id: task.idea_id, data: {} }))
+        fs.writeFileSync(full, JSON.stringify({ task_id: task.id, role: task.role, idea_id: task.idea_id, data: taskData(task, fields.next?.[0].role) }))
       }
     }
     return apply(root, { action, rev: s.rev, task: task?.id, actor: task?.role || 'session',
@@ -147,6 +167,9 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
       return step('compare')
     }
     assert.throws(() => handoff(), /不存在|先用 compare/)
+    assert.throws(() => step('compare'), /first_read/)
+    step('first_read', firstRead)
+    assert.throws(() => step('first_read', firstRead), /一次/)
 
     // Without review_target, venue_full fails while general mode succeeds.
     assert.throws(() => compare(comparison()), /确认投稿目标/)
@@ -380,8 +403,9 @@ test('every adversarial loop and transition rejoins the study and a parallel can
     for (const to of sequence.split(' ')) {
       const task = current(root).tasks[0]
       visited.add(task.role + '>' + to)
-      const evidence = finishEvidence(root, task, (a, f, idx) => step(a, { actor: owner, ...f }, idx), 0)
-      step('handoff', { actor: owner, evidence, next: [{ role: to, request: 'evaluate', idea_id: 'cand-0' }] })
+      const evidence = finishEvidence(root, task, (a, f, idx) => step(a, { actor: owner, ...f }, idx), 0, to)
+      const repair = task.role === 'experiment_critic' && to === 'experiment_coder' ? fix('design') : undefined
+      step('handoff', { actor: owner, evidence, next: [{ role: to, request: 'evaluate', idea_id: 'cand-0', fix:repair }] })
       owner = actorFor(to)
       step('claim', { actor: owner })
     }
@@ -438,9 +462,132 @@ test('every adversarial loop and transition rejoins the study and a parallel can
   assert.deepEqual(readLessons(root), [])
   assert.equal(end.tasks.length, 0)
   assert.throws(() => step('claim'), /已结束/)
+  // The conditional correction shortcut has its own release test below.
   for (const role of Object.keys(roles)) for (const dest of routes[role]) {
+    if (role === 'paper_editor' && dest === 'release_packager') continue
     if (dest !== 'outputs') assert.ok(visited.has(role + '>' + dest), role + '>' + dest)
   }
+})
+
+function moveStudy(root, step, to, fields = {}, patch = {}) {
+  const task = current(root).tasks[0]
+  const evidence = 'artifacts/' + task.id + '/result.json'
+  writeReview(root, task, 'result.json', {
+    task_id:task.id, role:task.role, idea_id:task.idea_id, data:{...taskData(task, to), ...patch}
+  })
+  step('handoff', {evidence, next:[{role:to, idea_id:'A', request:'Read', ...fields}]})
+  return step('claim').tasks[0]
+}
+
+test('a missing simplification challenge, unsupported claim or stale evidence cannot silently reach writing', t => {
+  const {root, step} = create(t)
+  step('claim')
+  step('brief', {title:'A', research_goal:'Latency'})
+  const move = (role, data) => moveStudy(root, step, role, {}, data)
+  assert.throws(() => move('experiment_coder', {questions:[]}), /简化对照/)
+  assert.throws(() => move('analysis_coder', {questions:[...questions,...questions]}), /重复/)
+  assert.throws(() => move('paper_writer', {value:null}), /研究价值/)
+  move('analysis_coder')
+  const critic = move('analysis_critic')
+  const {value} = taskData(critic)
+  const submit = () => move('paper_writer', {value})
+  const f = value.findings[0]
+  f.evidence = 'artifacts/' + critic.id + '/result.json'
+  assert.throws(submit, /本次裁决本身/)
+  f.evidence = 'artifacts/paired.csv'
+  assert.throws(() => move('paper_writer', {value:{...value,findings:[]}}), /尚未回应/)
+  assert.throws(() => move('paper_writer', {value:{...value,decision:'supplement'}}), /补证/)
+  f.evidence = 'artifacts/missing.csv'
+  assert.throws(submit, /不存在/)
+  f.evidence = 'artifacts/' + critic.id + '/metrics.csv'
+  fs.writeFileSync(path.join(root,f.evidence), 'id,delta\nC1,0.1')
+  f.tested = false
+  assert.throws(submit, /简化对照/)
+  f.status = 'narrow'
+  f.limitation = 'Only the system comparison is available'
+  value.decision = 'reframe'
+  const writer = submit()
+  assert.equal(writer.inquiry.value.findings[0].status, 'narrow')
+  assert.throws(() => move('paper_editor', {story:{...taskData(writer).story,claim_ids:['C2']}}), /claim_ids/)
+  assert.throws(() => move('paper_editor', {story:{}}), /title/)
+  move('paper_editor')
+  assert.throws(() => move('peer_reviewer', {story_verified:false}), /主图/)
+  assert.throws(() => move('release_packager', {local_only:true,verified_diff:'typo'}), /局部勘误/)
+})
+
+test('writing receives independent copies of the selected source, entry, config and evidence', t => {
+  const {root, step} = create(t)
+  const source = path.join(root,'src/candidates/B.5')
+  fs.mkdirSync(path.join(source,'formal'), {recursive:true})
+  fs.writeFileSync(path.join(source,'formal/run.sh'),'run')
+  fs.writeFileSync(path.join(source,'formal/config.json'),'{}')
+  fs.mkdirSync(path.join(source,'__pycache__'))
+  fs.writeFileSync(path.join(source,'.env'),'excluded')
+  step('claim')
+  step('brief', {title:'Plan', research_goal:'Speed'})
+  moveStudy(root,step,'analysis_coder')
+  moveStudy(root,step,'analysis_critic',{}, {selected_candidate:'B.5'})
+  assert.ok(!fs.existsSync(path.join(root,'src/final')))
+  assert.throws(() => moveStudy(root,step,'paper_writer',{}, {solution_entry:'missing.sh'}),/入口/)
+  assert.deepEqual(fs.readdirSync(path.join(root,'src/final')),[])
+  const writer = moveStudy(root,step,'paper_writer')
+  const folder = path.join(root,'src/final/B.5')
+  assert.equal(writer.solution.directory,'B.5')
+  assert.equal(writer.solution.entry,'formal/run.sh')
+  assert.ok(!fs.existsSync(path.join(folder,'__pycache__')))
+  assert.ok(!fs.existsSync(path.join(folder,'.env')))
+  assert.match(fs.readFileSync(path.join(folder,'SOLUTION.md'),'utf8'),/artifacts\/paired.csv/)
+  fs.writeFileSync(path.join(source,'formal/config.json'),'{"version":2}')
+  assert.equal(fs.readFileSync(path.join(folder,'formal/config.json'),'utf8'),'{}')
+  const editor = moveStudy(root,step,'paper_editor')
+  assert.deepEqual(editor.solution,writer.solution)
+  assert.deepEqual(moveStudy(root,step,'paper_writer').solution,writer.solution)
+  assert.deepEqual(fs.readdirSync(path.join(root,'src/final')),['B.5'])
+})
+
+test('local repairs preserve scientific rounds, but redesign is still capped', t => {
+  const {root,step} = create(t)
+  step('claim')
+  step('brief', {title:'A',research_goal:'Time',max_stage_rounds:1})
+  moveStudy(root,step,'experiment_coder')
+  moveStudy(root,step,'experiment_critic')
+  const repair = kind => moveStudy(root,step,'experiment_coder',{fix:fix(kind)})
+  assert.throws(() => repair('design'), /已达上限/)
+  assert.equal(repair('implementation').round,1)
+  moveStudy(root,step,'experiment_critic')
+  assert.throws(() => moveStudy(root,step,'analysis_coder',{}, {control_check:''}), /control_check/)
+  assert.throws(() => moveStudy(root,step,'analysis_coder',{}, {outcome:'invalid'}), /无效/)
+  assert.equal(moveStudy(root,step,'analysis_coder',{}, {outcome:'negative'}).inquiry.questions[0].id,'C1')
+})
+
+test('only a released manuscript with two confirmations can use the local correction path', t => {
+  const {root, step} = create(t)
+  step('claim')
+  step('brief', {title:'A',research_goal:'Time',review_target:target})
+  for (const role of ['paper_writer','paper_editor','peer_reviewer']) moveStudy(root,step,role)
+  for (const role of ['meta_reviewer','release_packager']) {
+    const task = current(root).tasks[0]
+    const evidence = finishEvidence(root,task,step)
+    const send = () => step('handoff',{evidence,next:[{role,idea_id:'A',request:'Read'}]})
+    if (role === 'release_packager') {
+      writeReview(root,task,'result.json',score(task,{readiness:'more_evidence'}))
+      assert.throws(send,/交付条件/)
+      writeReview(root,task,'result.json',score(task))
+    }
+    send()
+    step('claim')
+  }
+  moveStudy(root,step,'release_auditor')
+  moveStudy(root,step,'paper_writer',{fix:fix('erratum')})
+  const corrected = {manuscript_version:'paper-v3',local_only:true}
+  assert.throws(() => moveStudy(root,step,'paper_editor',{}, {local_only:true}), /版本号/)
+  moveStudy(root,step,'paper_editor',{},corrected)
+  assert.throws(() => moveStudy(root,step,'release_packager',{}, {...corrected,local_only:false}), /勘误/)
+  const pack = moveStudy(root,step,'release_packager',{}, {...corrected,verified_diff:'Only a typo in the caption'})
+  assert.equal(pack.approval.version,'paper-v3')
+  const audit = moveStudy(root,step,'release_auditor')
+  assert.equal(audit.approval.version,'paper-v3')
+  assert.equal(step('deliver').conclusions.A.value.decision,'retain')
 })
 
 test('only one session can claim a task, and interruption preserves the original task', async t => {
@@ -448,6 +595,8 @@ test('only one session can claim a task, and interruption preserves the original
   const cli = fileURLToPath(new URL('./state.mjs', import.meta.url))
   fs.copyFileSync(cli, path.join(root, 'state.mjs'))
   fs.copyFileSync(new URL('./review.mjs', import.meta.url), path.join(root, 'review.mjs'))
+  fs.copyFileSync(new URL('./decisions.mjs', import.meta.url), path.join(root, 'decisions.mjs'))
+  fs.copyFileSync(new URL('./solution.mjs', import.meta.url), path.join(root, 'solution.mjs'))
   fs.copyFileSync(new URL('./memory.mjs', import.meta.url), path.join(root, 'memory.mjs'))
   const claims = await Promise.allSettled(['one','two'].map(actor =>
     promisify(execFile)(process.execPath, ['state.mjs','claim','t0','research_intake','0'],
@@ -585,7 +734,7 @@ test('problem.json enforces read-only contract lock, progressive protocol freeze
   const nc2 = runStep('claim', { actor: 's-critic' }).tasks[0]
   fs.writeFileSync(path.join(runDir, 'artifacts', nc2.id, 'result.json'), JSON.stringify({
     task_id: nc2.id, role: 'novelty_critic', idea_id: 'A.1',
-    data: { verdict: 'approve', contract_check: { compliant: true, checked: 'All constraints & non_goals satisfied' } }
+    data: { questions, verdict: 'approve', contract_check: { compliant: true, checked: 'All constraints & non_goals satisfied' } }
   }))
   const advanced = runStep('handoff', {
     actor: 's-critic', evidence: 'artifacts/' + nc2.id + '/result.json',

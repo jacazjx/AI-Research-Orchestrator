@@ -1,4 +1,4 @@
-# 工作区共享记忆规范 v7（前置立项官 + 四层记忆 + 6×2 自主博弈）
+# 工作区共享记忆规范 v8（前置立项官 + 四层记忆 + 6×2 自主博弈）
 
 本研究由 1 个前置立项官（`research_intake`）与 6 阶段 × 2 异构博弈角色（共 13 个角色）共享项目根目录公共工作区，并在 `.research/runs/<run_id>/` 下通过**四层职责正交的共享记忆**协作。**契约只由用户确认变更，计划与状态只看现在，只有经验与教训按时间追加**。
 
@@ -60,7 +60,7 @@
 - **阶段内博弈轮次熔断（自动转向不卡死）**：每个任务带 `round`（进入新阶段归 1，裁判打回同一 `idea_id` 时递增 1，默认上限 `max_stage_rounds = 3`）。
   - 02 阶段子集通过正常升全集传 `"scale_to_fullset": true` 重置 `round = 1`；
   - 01 构思阶段 `novelty_critic` 打回 `idea_proposer` 并**指定新 `idea_id` 切换思路方向**时自动重置 `round = 1`；
-  - 02–06 阶段达上限仍未收敛时禁止原地打转，裁判须退回上游阶段重构（自动重置 `round = 1`），确保流水线持续自主推进。
+  - 科学方案的反复修改计轮。可定位的实现错误、分析计算错误、文字勘误和打包缺件按下文 fix 处理，不消耗科学轮次。
 - **跨跳独立隔离**：系统在 `claim` 时拦截同候选跨跳自审（裁判/审稿/审计角色不得复用同候选的作者、编码或前期评审会话）。`handoff` 与 `deliver` 须指向已落盘的 `evidence` 文件。
 
 ## 读取、认领与更新
@@ -72,7 +72,71 @@
 3. `node state.mjs show` 读 `rev`、`status`、`tasks`（含 `round`）与 `role_sessions`；
 4. 按需 `node state.mjs lessons`、`node state.mjs skills`、`node state.mjs contacts <role>`；
 5. `node state.mjs claim <task_id> <role> <rev>` 认领成功后再执行；
-6. `node state.mjs apply -` 提交操作（`brief`、`problem`、`plan`、`wait`、`answer`、`learn`、`compare`、`handoff`、`recover`、`stop`、`deliver`、`pause`、`resume`、`cancel`）。
+6. `node state.mjs apply -` 提交操作（`brief`、`problem`、`plan`、`wait`、`answer`、`learn`、`first_read`、`compare`、`handoff`、`recover`、`stop`、`deliver`、`pause`、`resume`、`cancel`）。
+
+## 主张、对照和研究价值
+
+以下字段写入当前 `artifacts/<task_id>/result.json` 的 `data`。照常提交 handoff，引用这份 result.json。主张随任务保存在 `tasks[].inquiry`，用 show 查看，按分支传递。交付后用 `conclusions[idea_id]` 查阅。编号在同一分支保持稳定。重构回到 01 后重新登记。
+
+**实验前。** 查新裁判交实验时登记 questions。立项直接交实验、分析或已有稿件时由立项官登记。每条主张指定能解释同一现象的更简单方案，给它相同的信息、预算和调参机会。写清什么观测会让你改变判断。理论工作可用更弱假设或直接证明作对照。
+
+```json
+{
+  "questions": [{
+    "id": "C1", "claim": "自适应搜索能缩短完成时间",
+    "alternative": "固定常用配置就能取得同样收益",
+    "control": "同预算、同候选池，固定最常用配置，保留其他步骤",
+    "falsifier": "配对差异小于事前确定的实际收益门槛"
+  }]
+}
+```
+
+实验审计官升全集和交分析时填写 `data.control_check`，说明简化对照是否公平、结果位置或缺口及其影响。核对各个决策实际取值的分布。若一个变量很少变化，优先和固定它的方案比。未测不能写成已经排除。旧研究迁移后若任务尚无 inquiry，由首次升全集、交分析或价值裁决的角色按现有证据补录 questions。
+
+**动笔前。** 机制质疑官核实每个编号，按下面的 value 裁决。不得修改研究契约来迎合结果。直接从立项交已有稿件时也须根据已有证据完成同样判断；证据不足就先交分析。证据路径从研究目录算起，可引用指向项目公共数据的对照表或索引，locator 精确到行、列、图或命题。
+
+```json
+{
+  "value": {
+    "decision": "reframe",
+    "headline": "仅在高负载条件下观察到耗时改善",
+    "strongest_objection": "低负载下固定配置已足够",
+    "findings": [{
+      "id": "C1", "status": "narrow", "tested": true,
+      "observation": "高负载配对耗时下降，低负载方向不稳定",
+      "control_result": "固定配置在低负载下达到相近表现",
+      "conclusion": "只报告高负载下的配对收益",
+      "evidence": "artifacts/t12-1/ablation.csv", "locator": "C1 的两种负载，耗时列"
+    }]
+  }
+}
+```
+
+- 每条原主张恰好一次。keep 保留，narrow 收窄，drop 撤回，open 待证。keep、narrow 要写 conclusion。未做简化对照填 tested=false，必须撤回、待证或仅保留能独立支持的更窄结论并写 limitation。负结果也可成为新发现。遇到不确定性，不能把未检出差异写成等效。
+- retain 保留主线、reframe 重定中心 → 作者；不得留 open，至少一条 keep 或 narrow。supplement → 分析或实验工程师，只补能改变判断的比较。rethink → 方案构思者。分析计算错误走下文的 fix。补测后重新裁决。每次都用最不利的对照回答“读者为何还需要这个方法”。
+- 作者使用 `data.story` 绑定稿件与可写编号，独立编辑核对成稿。字段见各自角色说明。若从旧版写作任务直接迁入且尚无 inquiry，作者须从已有材料补录 questions 与 value。价值判断不得引用自己的 result.json 作为证据。同行与元评审分别按 SCORING.md 先提交 first_read，之后才 compare 和评分。
+
+## 论文采用的正式方案
+
+立项官或机制质疑官把已核实的方案交给 paper_writer 时，交接程序自动将 `src/candidates/<方案编号>/` 的实现和配置复制到 `src/final/<方案编号>/`，生成 `SOLUTION.md` 和 `solution.json`。方案编号优先使用本次 result.json 的 `data.selected_candidate`，其次沿用分析工程师的选择，最后采用写作任务的 idea_id。若入口不在常规位置，填写 `data.solution_entry`，例如 `formal/run.sh`，相对于方案根目录。复制前整理好依赖与复现说明，原始日志、模型权重和环境不要放进候选目录。方案中不可使用链接或占用上述两个说明文件名。
+
+正式方案保留候选目录的相对布局。普通修稿沿用原版；补实验后重新放行时生成新版本（同名目录追加 -v2 等），不覆盖旧稿。参与者用 show 查看 task.solution，交付后查看 solutions。没有候选源码的纯理论研究生成正式方案说明。代码研究应在交写作前就备齐可执行实现。
+
+## 按问题原因返工
+
+在 handoff 的对应 `next[]` 项中附 `"fix":{"kind":"implementation","issue":"加载器重复映射行号","verify":"从实际读入行还原样本归属"}`。说明具体错误和通过条件。issue、verify 不能空。无需另写报告。
+
+| kind | 接手者 | 如何处理 |
+|---|---|---|
+| implementation / design | experiment_coder | 实现偏离协议 / 对照设计不足。实验裁判交回工程师必须选其一，正常升全集只用 scale_to_fullset |
+| analysis | analysis_coder | 原始数据有效，修正计算或解释。若新增实验，改用 supplement 裁决 |
+| hypothesis | idea_proposer | 正确实现下的证据推翻假设 |
+| writing / erratum | paper_writer | 论证或实质修稿 / 不改变方法、对照、数据和结论的局部勘误 |
+| review / packaging | peer_reviewer / release_packager | 复审依据不当 / 清单或打包缺漏 |
+
+只沿 WORKFLOW.md 已允许的方向交接。implementation、analysis、erratum、packaging 在对应阶段的局部修复保持 round，设计变化照常计轮。重复出现同一错误时改变修复方法，复用有效结果，只重算受影响项。
+
+**已放行稿的勘误。** 交付审计官以 erratum 退作者，保留原候选和放行依据。作者递增稿件版本并声明 data.local_only=true，独立编辑核对实际差异和受影响位置，写 data.local_only=true 与 data.verified_diff 后可直交 release_packager，重新打包再交独立审计。任何科学内容改变或范围不明，改走同行和元评审。普通初稿不能直交打包。
 
 ## 角色会话与通知接手者（不断链要求）
 

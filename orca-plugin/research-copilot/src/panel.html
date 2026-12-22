@@ -127,6 +127,56 @@
       .card-title { font-size: 13px; font-weight: 650; margin: 0; color: var(--orca-foreground, #e5e7eb); }
       .card-desc { font-size: 11px; color: var(--orca-muted-foreground, #9ca3af); margin: 2px 0 0; line-height: 1.4; }
       .card-body { padding: 0 12px 12px; }
+      .card[data-card="study-plan"] { --rp-line:color-mix(in srgb,var(--orca-foreground,#fff) 11%,transparent); --rp-muted:var(--orca-muted-foreground,#a1a1aa); }
+      .card[data-card="study-plan"] .card-head { padding-bottom:8px; }
+      .card[data-card="study-plan"] .card-desc { color:inherit; font-size:14px; font-weight:600; line-height:1.5; margin-top:6px; overflow-wrap:anywhere; }
+      .card[data-card="study-plan"] .card-title { color:var(--rp-muted); font-size:12px; }
+      .card[data-card="study-plan"] .card-body { padding-bottom:5px; }
+      .rp-plan { font-size:12px; overflow-wrap:anywhere; line-height:1.6; }
+      .rp-venue { color:var(--rp-muted); font-size:11.5px; margin:-4px 0 12px 20px; }
+      .rp-row,.rp-finished,.rp-solution,.rp-label,.rp-fold summary { display:flex; align-items:center; gap:7px; }
+      .rp-plan svg { flex:none; }
+      .rp-label { color:var(--rp-muted); font-weight:600; font-size:11.5px; margin:6px 0; }
+      .rp-task { border-radius:8px; padding:10px 11px; background:var(--tone-accent-soft); border:1px solid var(--tone-accent-line); margin-bottom:8px; }
+      .rp-task.waiting { background:var(--tone-warning-soft); border-color:var(--tone-warning-line); }
+      .rp-task .rp-row { flex-wrap:wrap; margin-bottom:6px; }
+      .rp-task small,.rp-finished span { margin-left:auto; font-size:11px; font-weight:500; }
+      .rp-task small { color:var(--rp-muted); }
+      .rp-question { font-size:13px; font-weight:600; color:var(--tone-warning); margin-bottom:6px; white-space:pre-wrap; }
+      .rp-text { white-space:pre-wrap; line-height:1.72; font-size:12.5px; }
+      .rp-goal { margin:12px 1px; }
+      .rp-plan summary { list-style:none; cursor:pointer; }
+      .rp-plan summary::-webkit-details-marker { display:none; }
+      .rp-preview .rp-more,.rp-preview .rp-less { font-size:11.5px; font-weight:500; color:var(--tone-accent); }
+      .rp-preview .rp-more { margin-left:5px; }
+      .rp-preview[open] summary .rp-text,.rp-preview[open] .rp-more,.rp-preview:not([open]) .rp-less { display:none; }
+      .rp-preview summary:hover .rp-more,.rp-preview summary:hover .rp-less { text-decoration:underline; }
+      .rp-finished { margin:6px 1px 10px; color:var(--tone-success); }
+      .rp-solution { width:100%; cursor:pointer; font:inherit; background:color-mix(in srgb,var(--tone-accent) 7%,transparent); color:inherit; border:1px solid var(--tone-accent-line); border-radius:8px; gap:10px; text-align:left; padding:9px 11px; }
+      .rp-solution:hover { background:var(--tone-accent-soft); }
+      .rp-solution svg { color:var(--tone-accent); width:18px; height:18px; }
+      .rp-solution span { flex:1; min-width:0; }
+      .rp-solution code { display:block; font-size:11px; color:var(--rp-muted); }
+      .rp-fold { border-top:1px solid var(--rp-line); }
+      .rp-fold summary { padding:10px 1px; }
+      .rp-fold summary strong { font-weight:550; flex:1; }
+      .rp-fold summary svg,.rp-fold summary span { color:var(--rp-muted); }
+      .rp-fold summary span { font-size:11px; }
+      .rp-fold summary:hover,.rp-fold[open] summary { color:var(--tone-accent); }
+      .rp-fold summary::after { content:''; width:5px; height:5px; border:solid var(--rp-muted); border-width:0 1.5px 1.5px 0; transform:rotate(-45deg); margin:0 4px; }
+      .rp-fold[open] summary::after { transform:rotate(45deg); }
+      .rp-content { padding:1px 2px 11px; }
+      .rp-field { margin:7px 0; }
+      .rp-field b { color:var(--rp-muted); font-size:11.5px; font-weight:500; }
+      .rp-field div { white-space:pre-wrap; }
+      .rp-field ul { padding-left:18px; margin:0; }
+      .rp-field li+li { margin-top:4px; }
+      .rp-field li::marker { color:var(--tone-accent); }
+      .rp-claim { border-left:2px solid var(--tone-accent-line); padding-left:10px; margin:10px 0; }
+      @container (min-width:480px) {
+        .rp-field { display:grid; grid-template-columns:100px minmax(0,1fr); gap:10px; }
+      }
+      .rp-plan { container-type:inline-size; }
       .card[data-card="overview"] {
         background: linear-gradient(180deg, color-mix(in srgb, var(--orca-primary, #60a5fa) 6%, transparent), transparent 46%), var(--orca-card, #171717);
         border-color: color-mix(in srgb, var(--orca-foreground, #fff) 16%, transparent);
@@ -1701,9 +1751,9 @@
           else if (!chosenModel) modelHint = '不指定模型与思考深度时，完全跟随 Orca 默认设置。';
           else modelHint = '模型与思考深度会通过 orca agent launch 的 --model / --effort 传入。';
           var body = '<div class="stack">' +
-            '<div class="small">从局限提取开始。每个角色读取共享记忆，根据证据把工作交给下一位。</div>' +
+            '<div class="small">立项官先与你确认研究目标和约束，再将任务交给对应角色。</div>' +
             '<div class="grid-2">' +
-              '<label class="field"><span>局限提取 Agent</span><select data-field="problemAgent">' + agentOptions + '</select></label>' +
+              '<label class="field"><span>立项官 Agent</span><select data-field="problemAgent">' + agentOptions + '</select></label>' +
               '<label class="field"><span>模型</span><select data-field="problemModel"' + (modelDisabled ? ' disabled' : '') + '>' + modelOptions + '</select></label>' +
               '<label class="field"><span>思考深度</span><select data-field="problemEffort"' + (effortDisabled ? ' disabled' : '') + '>' + effortOptions + '</select></label>' +
             '</div>' +
@@ -1759,16 +1809,16 @@
           [948, '04   写作'], [1128, '05   评审'], [1308, '06   交付']
         ];
 
-        // Route one-way intake shortcuts (top rail), stage transitions, and autonomous feedback loops (bottom rail).
+        // The starting role can skip stages. Keep those links below the stage captions.
+        var shortcutY = { experiment_coder: 84, analysis_coder: 72, paper_writer: 60 };
         var mapDetours = {
+          'human>idea_proposer': 'M136 118 H342',
           'research_intake>novelty_critic': 'M292 126 H308 Q318 126 318 136 V214 Q318 224 328 224 H342',
-          'research_intake>experiment_coder': 'M228 99 V72 Q228 62 238 62 H578 Q588 62 588 72 V97',
-          'research_intake>analysis_coder': 'M228 99 V60 Q228 50 238 50 H758 Q768 50 768 60 V97',
-          'research_intake>paper_writer': 'M228 99 V48 Q228 38 238 38 H938 Q948 38 948 48 V97',
           'novelty_critic>experiment_coder': 'M472 224 H490 Q500 224 500 214 V128 Q500 118 510 118 H522',
           'experiment_critic>analysis_coder': 'M652 224 H670 Q680 224 680 214 V128 Q680 118 690 118 H702',
           'analysis_critic>paper_writer': 'M832 224 H850 Q860 224 860 214 V128 Q860 118 870 118 H882',
           'paper_editor>peer_reviewer': 'M1012 224 H1030 Q1040 224 1040 214 V128 Q1040 118 1050 118 H1062',
+          'paper_editor>release_packager': 'M1012 216 H1022 Q1032 216 1032 206 V72 Q1032 62 1042 62 H1298 Q1308 62 1308 72 V97',
           'meta_reviewer>release_packager': 'M1192 224 H1210 Q1220 224 1220 214 V128 Q1220 118 1230 118 H1242',
           'experiment_critic>idea_proposer': 'M588 243 V278 Q588 288 578 288 H332 Q322 288 322 278 V128 Q322 118 332 118 H342',
           'analysis_critic>idea_proposer': 'M768 243 V294 Q768 304 758 304 H324 Q314 304 314 294 V128 Q314 118 324 118 H342',
@@ -1783,6 +1833,10 @@
         function workflowPath(a, b, routes) {
           var from = mapNodes[a], to = mapNodes[b];
           var x = from[0], y = from[1], u = to[0], v = to[1];
+          if (a === routes.human[0] && shortcutY[b]) {
+            var top = shortcutY[b];
+            return 'M' + x + ' 99 V' + (top+10) + ' q0 -10 10 -10 H' + (u-10) + ' q10 0 10 10 V97';
+          }
           var detour = mapDetours[a + '>' + b];
           if (detour) return detour;
           var dx = Math.sign(u - x), dy = Math.sign(v - y);
@@ -1822,7 +1876,8 @@
               '<path d="M0 0L8 4L0 8Z" fill="' + (id === 'live' ? 'var(--tone-accent)' : 'var(--wf-line)') + '"/></marker>';
           });
           svg += '</defs>';
-          mapBands.forEach(function (band) {
+          var bands = graph.routes.research_intake ? mapBands : mapBands.slice(1);
+          bands.forEach(function (band) {
             svg += '<rect class="wf-band" x="' + (band[0]-79) + '" y="17" width="158" height="254" rx="15"/>' +
               '<text class="wf-caption" text-anchor="middle" x="' + band[0] + '" y="42">' + band[1] + '</text>';
           });
@@ -1841,7 +1896,7 @@
               }
             });
           });
-          Object.keys(mapNodes).forEach(function (id) {
+          Object.keys(graph.routes).forEach(function (id) {
             var p = mapNodes[id], current = active[id];
             svg += '<g data-map-node="' + id + '" class="wf-node' + (labels[id].length >= 7 ? ' long' : '') + (current ? ' current ' + current : '') +
               '" role="button" tabindex="0" aria-label="' + esc(labels[id]) + '" aria-pressed="' + Boolean(current) +
@@ -2133,54 +2188,117 @@
           }
         }
 
-        function renderStudy(d) {
-          var run = d.run, flow = d.workflow, plan = flow.plan, problem = flow.problem || {};
-          var label = function (role) { return flow.roleLabels[role] || role; };
-          var reviewTarget = problem.review_target || plan.review_target;
-          var proto = problem.protocol || {};
-          var fmtSpecValue = function (val) {
-            if (!val) return '';
-            return typeof val === 'string' ? val : JSON.stringify(val);
+        // Native disclosures retain their state when polling replaces the panel DOM.
+        var planOpen = new Set();
+        document.addEventListener('toggle', function (event) {
+          var el = event.target;
+          if (!el.isConnected || !el.hasAttribute('data-plan-fold')) return;
+          var key = el.getAttribute('data-plan-fold');
+          if (el.open) planOpen.add(key); else planOpen.delete(key);
+        }, true);
+
+        function renderPlan(flow, run) {
+          var plan = flow.plan, problem = flow.problem || {}, proto = problem.protocol || {};
+          var venue = problem.review_target || plan.review_target;
+          var goal = problem.research_question || plan.research_goal;
+          var tasks = flow.tasks.slice();
+          var priority = { waiting:0, active:1, ready:2 };
+          tasks.sort(function (a,b) { return priority[a.state] - priority[b.state]; });
+          var icons = {
+            goal:'M20 12a8 8 0 1 1-8-8 M16 12a4 4 0 1 1-4-4 M12 12l8-8m-4 0h4v4',
+            file:'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6m-6 4h5',
+            test:'M9 3h6m-5 0v7l-6 9q-1 2 2 2h12q3 0 2-2l-6-9V3 M8 14h8',
+            scope:'M5 5h14v14H5z M8 10l2 2 5-5 M8 16h8',
+            claim:'M4 20V4m0 16h16M8 16v-5m5 5V6m5 10v-8',
+            check:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M8 12l3 3 5-6',
+            arrow:'M6 18L18 6 M7 6h11v11'
           };
-          var contractParts = [];
-          if (problem.constraints && problem.constraints.length) {
-            contractParts.push('<div class="event-main"><div class="event-name">硬约束（不可突破）</div><div class="small">' +
-              problem.constraints.map(function (c, i) { return esc((i + 1) + '. ' + c); }).join('<br>') + '</div></div>');
+          function icon(name) {
+            return '<svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + icons[name] + '"/></svg>';
           }
-          if (problem.non_goals && problem.non_goals.length) {
-            contractParts.push('<div class="event-main"><div class="event-name">明确不做</div><div class="small">' +
-              problem.non_goals.map(function (c) { return esc('· ' + c); }).join('<br>') + '</div></div>');
+          function fold(key, label, symbol, hint, content) {
+            if (!content) return '';
+            var id = JSON.stringify([flow.directory,run.run_id,key]);
+            return '<details class="rp-fold" data-plan-fold="' + esc(id) + '"' + (planOpen.has(id) ? ' open' : '') +
+              '><summary>' + icon(symbol) + '<strong>' + esc(label) + '</strong><span>' + esc(hint) + '</span></summary>' +
+              '<div class="rp-content">' + content + '</div></details>';
           }
-          var protoRows = [];
-          if (proto.baseline) protoRows.push('基线：' + fmtSpecValue(proto.baseline));
-          if (proto.benchmarks) protoRows.push('基准：' + fmtSpecValue(proto.benchmarks));
-          if (proto.metrics && proto.metrics.length) protoRows.push('指标：' + proto.metrics.join(' / '));
-          if (proto.immutable_paths && proto.immutable_paths.length) protoRows.push('只读路径：' + proto.immutable_paths.join(', '));
-          if (proto.acceptance) protoRows.push('验收：' + fmtSpecValue(proto.acceptance));
-          if (protoRows.length) {
-            var lockBadge = badge(proto.status === 'locked' ? '协议已锁定' : '协议草案', proto.status === 'locked' ? 'success' : 'neutral');
-            contractParts.push('<div class="event-main"><div class="event-head"><span class="event-name">实验协议与验收</span>' + lockBadge + '</div><div class="small">' +
-              protoRows.map(function (r) { return esc(r); }).join('<br>') + '</div></div>');
+          function field(name, value) {
+            if (value == null || value === '' || (Array.isArray(value) && !value.length)) return '';
+            function format(v) { return esc(typeof v === 'object' ? JSON.stringify(v, null, 2) : v); }
+            var display = Array.isArray(value) ? '<ul>' + value.map(function (v) { return '<li>' + format(v) + '</li>'; }).join('') + '</ul>' : format(value);
+            return '<div class="rp-field"><b>' + esc(name) + '</b><div>' + display + '</div></div>';
           }
-          if (problem.deliverables && problem.deliverables.length) {
-            contractParts.push('<div class="event-main"><div class="event-name">交付范围</div><div class="small">' +
-              esc(problem.deliverables.join(' · ')) + '</div></div>');
+          function preview(text, key, max) {
+            if (!text) return '';
+            if (text.length <= max + 32) return '<div class="rp-text">' + esc(text) + '</div>';
+            var first = text.slice(0,max).match(/^.{12,}?[。！？\n]/);
+            var excerpt = first ? first[0].trim() : text.slice(0,max).trimEnd() + '…';
+            var id = JSON.stringify([flow.directory,run.run_id,key]);
+            return '<details class="rp-preview" data-plan-fold="' + esc(id) + '"' + (planOpen.has(id) ? ' open' : '') +
+              '><summary><span class="rp-text">' + esc(excerpt) + '</span><span class="rp-more">展开全文</span>' +
+              '<span class="rp-less">收起全文</span></summary><div class="rp-text">' + esc(text) + '</div></details>';
           }
-          var steps = flow.tasks.map(function (task) {
-            return '<div class="event-main"><div class="event-head">' + badge(task.idea_id, 'neutral', true) +
-              '<span class="event-name">' + esc(label(task.role)) + '</span></div>' +
-              '<div class="small">' + esc(plan.steps[task.id]) + '</div></div>';
-          }).join('');
-          var planned = '<div class="stack">' +
-            '<div class="event-main"><div class="event-name">研究目标</div><div class="small" style="white-space:pre-wrap">' +
-            esc(problem.research_question || plan.research_goal || (run.status === 'cancelled' ? '研究已取消' : '待与用户确认')) + '</div></div>' +
-            contractParts.join('') +
-            (reviewTarget ? '<div class="event-main"><div class="event-name">投稿目标与对照方向</div><div class="small">' +
-              esc([reviewTarget.venue, reviewTarget.edition, reviewTarget.direction].join(' · ')) + '</div></div>' : '') +
-            (plan.checkpoints && plan.checkpoints.length ? '<div class="event-main"><div class="event-name">人工确认节点</div><div class="small">' +
-              esc(plan.checkpoints.join(' · ')) + '</div></div>' : '') +
-            '<div class="event-name">当前任务</div>' +
-            (steps || '<div class="small muted">没有待执行的计划。</div>') + '</div>';
+          var body = '<div class="rp-plan">';
+          if (venue) body += '<div class="rp-venue">' + esc([venue.venue,venue.edition].filter(Boolean).join(' · ')) + '</div>';
+          if (tasks.length) {
+            body += '<div class="rp-label">当前任务 · ' + tasks.length + '</div>';
+            tasks.forEach(function (task) {
+              var waiting = task.state === 'waiting';
+              var phase = run.status === 'paused' ? '已暂停' : ({waiting:'待确认',active:'进行中',ready:'待认领'})[task.state];
+              body += '<div class="rp-task' + (waiting ? ' waiting' : '') + '"><div class="rp-row"><strong>' +
+                esc(flow.roleLabels[task.role] || task.role) + '</strong>' + badge(phase,waiting ? 'warning' : 'accent') +
+                '<small>' + esc(task.idea_id + (task.round ? ' · 第 ' + task.round + ' 轮' : '')) + '</small></div>' +
+                (waiting && task.question ? '<div class="rp-question">' + esc(task.question) + '</div>' : '') +
+                preview(plan.steps[task.id],task.id,120) +
+                (task.fix ? field('修复后核对',task.fix.verify) : '') + '</div>';
+            });
+          } else if (run.status === 'completed') {
+            body += '<div class="rp-finished">' + icon('check') + '<strong>研究已完成</strong><span>' +
+              esc(Object.keys(flow.outputs).join(' · ')) + '</span></div>';
+          } else {
+            body += '<div class="rp-venue">' + esc(STATUS_LABELS[run.status] || '暂无进行中的任务') + '</div>';
+          }
+          Object.values(flow.solutions || {}).forEach(function (solution) {
+            body += '<button type="button" class="rp-solution" data-action="open-solution" data-run-id="' + esc(run.run_id) +
+              '" data-directory="' + esc(solution.directory) + '">' + icon('file') +
+              '<span><strong>正式方案 · ' + esc(solution.directory) + '</strong><code>src/final/' + esc(solution.directory) +
+              '/</code></span>' + icon('arrow') + '</button>';
+          });
+          if (goal) body += '<div class="rp-goal"><div class="rp-label">' + icon('goal') + '研究目标</div>' + preview(goal,'goal',100) + '</div>';
+          function inquiryView(idea, inquiry, key) {
+            if (!inquiry) return '';
+            var value = inquiry.value;
+            var status = { keep:'保留', narrow:'收窄', drop:'撤回', open:'待验证' };
+            var decision = { retain:'保留主线', reframe:'调整主线', supplement:'补充证据', rethink:'重新构思' };
+            var rows = value ? field('论文主线',value.headline) + field('最强质疑',value.strongest_objection) : '';
+            inquiry.questions.forEach(function (q) {
+              var f = value && value.findings.find(function (row) { return row.id === q.id; });
+              rows += '<div class="rp-claim"><strong>' + esc(q.id + ' · ' + (f ? status[f.status] + ' · ' : '') + q.claim) +
+                '</strong>' + field('简化对照',q.control) + field('替代解释',q.alternative) + field('推翻条件',q.falsifier) +
+                (f ? field('观察',f.observation) + field('对照结果',f.control_result) +
+                  field('结论与限制',[f.conclusion,f.limitation].filter(Boolean).join(' · ')) + field('证据',f.evidence + ' · ' + f.locator) : '') + '</div>';
+            });
+            return fold(key,'主张与证据 · ' + idea,'claim',value ? decision[value.decision] : '待验证',rows);
+          }
+          tasks.forEach(function (task) { body += inquiryView(task.idea_id,task.inquiry,'claim-'+task.id); });
+          Object.keys(flow.conclusions || {}).forEach(function (id) { body += inquiryView(id,flow.conclusions[id],'final-'+id); });
+          var protocol = field('基线',proto.baseline) + field('数据与基准',proto.benchmarks) + field('指标',proto.metrics) +
+            field('验收标准',proto.acceptance) + field('只读路径',proto.immutable_paths);
+          body += fold('protocol','实验协议与验收','test',proto.status === 'locked' ? '协议已锁定' : '协议草案',protocol);
+          var constraints = problem.constraints || [];
+          var scope = field('硬约束（不可突破）',constraints) + field('明确不做',problem.non_goals) +
+            field('人工确认节点',plan.checkpoints) + field('交付范围',problem.deliverables) +
+            field('投稿目标与对照方向',venue && [venue.venue,venue.edition,venue.direction].filter(Boolean).join(' · ')) +
+            field('完整研究计划',plan.research_goal !== goal ? plan.research_goal : null);
+          body += fold('scope','研究范围与交付','scope',constraints.length ? constraints.length + ' 条约束' : '',scope);
+          return body + '</div>';
+        }
+
+        function renderStudy(d) {
+          var run = d.run, flow = d.workflow, plan = flow.plan;
+          var label = function (role) { return flow.roleLabels[role] || role; };
+          var planned = renderPlan(flow,run);
 
           var status = run.status === 'waiting_approval' ? '等你回复' : STATUS_LABELS[run.status] || run.status;
           var names = { ready: '待认领', active: '已认领', waiting: '等你回复' };
@@ -3033,6 +3151,15 @@
           var actionBtn = target.closest('[data-action]');
           if (!actionBtn || actionBtn.disabled) return;
           var action = actionBtn.getAttribute('data-action');
+          if (action === 'open-solution') {
+            if (actionBtn.getAttribute('data-run-id') !== state.selectedRunId) return;
+            var revision = workspaceRevision, selected = state.selectedRunId;
+            orca.plugin.request('solution.open', {projectPath:state.projectPath, workspaceId:state.workspaceId,
+              runId:selected, directory:actionBtn.getAttribute('data-directory')}).catch(function (error) {
+              if (revision === workspaceRevision && selected === state.selectedRunId) { state.error = errText(error); render(); }
+            });
+            return;
+          }
           if (action === 'open-session') { void openStudySession(actionBtn); return; }
           if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; if (state.view === 'settings') { void loadRoleProfiles(); void ensureModelCatalog(false); void ensureInstalledAgents(false); } render(); window.scrollTo(0, 0); return; }
           if (action === 'refresh') { void refreshList(undefined, false); return; }

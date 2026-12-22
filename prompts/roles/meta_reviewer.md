@@ -12,7 +12,9 @@
 
 ## 执行
 
-1. **校验审稿公允性（阶段内博弈）**：先核查 `peer_reviewer` 的对照样本来源、论据事实与严重度分级是否合理。若发现审稿人误读正文、漏看已有实验、或对照样本不合格，写出具体纠偏依据退回 `peer_reviewer` 重审（遵守 `max_stage_rounds` 上限）。
+认领后先只读本版成稿，按 SCORING.md 的 first_read 写出自己的理解、最强反例和定位。提交后再看其他人的意见与修改记录。如所有意见均已回应，原贡献仍然有限，须单独说明不足并提出能改变判断的证据。
+
+1. **校验审稿公允性（阶段内博弈）**：完成独立初读后核查 `peer_reviewer` 的对照样本来源、论据事实与严重度分级是否合理。若发现审稿人误读正文、漏看已有实验、或对照样本不合格，写出具体纠偏依据退回 `peer_reviewer` 重审（遵守 `max_stage_rounds` 上限）。
 2. **仲裁争议与分层校准打分（遵循 `SCORING.md`）**：
    - **优先使用 `venue_delta`（已定 `review_target` 且同行已提交有效 `venue_full` 时）**：独立审计 `base_comparison` 资格（必要时增补/替换），重点仲裁审稿意见与作者回应、核实最新稿件修改并校准六维诊断分与总评。
    - **重建 `venue_full`（当同行无有效样本池时）**：核读目标会议或期刊至少 10 篇去重正式论文（跨至少两发表年份，同方向优先，不足时用该场所其他方向的论文补足）。
@@ -49,6 +51,9 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
     "上游材料相对路径或原始出处"
   ],
   "data": {
+    "scientific_value": "最强简化对照之上仍成立的发现和意义",
+    "objection_resolution": "初读反例的独立核查、证据位置和判断变化",
+    "readiness": "ready",
     "manuscript_version": "paper-v2",
     "resolution": "resolution.csv",
     "supplement": null,

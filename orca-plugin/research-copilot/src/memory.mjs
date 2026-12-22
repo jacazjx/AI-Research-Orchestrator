@@ -2,6 +2,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isReviewer, reviewTarget, checkComparison, checkReviewHandoff } from './review.mjs'
+import { nextContext, isLocalRepair } from './decisions.mjs'
+import { publishSolution } from './solution.mjs'
 
 // Shared public project workspace directories at the project root (./).
 export const WORKSPACE_DIRS = ['src', 'manuscript', 'literature', 'logs']
@@ -158,7 +160,7 @@ export function extractProblemPatch(raw) {
   return out
 }
 
-function mergeProblem(base, patch) {
+export function mergeProblem(base, patch) {
   const next = {
     ...emptyProblem(),
     ...base,
@@ -246,7 +248,8 @@ export function graphFor(markdown, roles = WORKFLOW_ROLES) {
     requireValue(from !== 'outputs' && to !== 'human', '输入和交付方向错误')
     if (!routes[from].includes(to)) routes[from].push(to)
   }
-  requireValue(routes.human.length === 1 && routes.human[0] === 'research_intake', '入口应为立项官')
+  const entry = Object.hasOwn(roles, 'research_intake') ? 'research_intake' : 'idea_proposer'
+  requireValue(routes.human.length === 1 && routes.human[0] === entry, '入口应为' + WORKFLOW_ROLES[entry])
   const reached = new Set(['human'])
   for (const node of reached) for (const dest of routes[node]) reached.add(dest)
   const exits = new Set(['outputs'])
@@ -360,7 +363,7 @@ function replace(root, name, data) {
 
 // Serialize competing agents before reading the revision. The staging area
 // exists only during a write and never contains a sequence of past versions.
-function writeMemory(root, update) {
+export function writeMemory(root, update) {
   const staging = path.join(root, '.updating-memory')
   try {
     fs.mkdirSync(staging)
@@ -369,7 +372,7 @@ function writeMemory(root, update) {
     throw error
   }
   try {
-    return update()
+    return update(staging)
   } finally {
     fs.rmSync(staging, { recursive: true })
   }
@@ -528,7 +531,14 @@ export function taskPrompt(root, task) {
     '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal 与 memory/problem.json 研究契约。'),
     ...formatContractBlock(problem, task.role),
     projectProblemHint(projectRoot, task),
-    '当前任务：' + plan.steps[task.id],
+    isReviewer(task.role)
+      ? '请先独立阅读稿件 ' + (task.manuscript_version || '当前版本') + '，用 first_read 提交自己的判断，再查看交接要求、同行意见和作者回应。'
+      : '当前任务：' + plan.steps[task.id],
+    task.inquiry && !isReviewer(task.role) && task.role !== 'paper_editor'
+      ? '本分支的主张、最强简化对照与研究价值判断：' + JSON.stringify(task.inquiry) : '',
+    task.fix && !isReviewer(task.role) ? '按根因修复：' + JSON.stringify(task.fix) : '',
+    task.correction ? '仅复核交付勘误，若影响科学结论则恢复完整评审：' + JSON.stringify(task.correction) : '',
+    task.solution && !isReviewer(task.role) ? '论文采用的正式方案：src/final/' + task.solution.directory + '/SOLUTION.md。以该目录的实现和配置为准。' : '',
     reviewTgt ? '投稿目标与研究方向：' + JSON.stringify(reviewTgt) : '',
     plan.checkpoints?.length ? '已启用的人工确认节点：' + plan.checkpoints.join('、') : '',
     isReviewer(task.role) ? (reviewTgt
@@ -539,7 +549,7 @@ export function taskPrompt(root, task) {
     '认领会自动登记你的窗口，系统会自动拦截同候选跨跳自审。咨询前运行 node state.mjs contacts ' + task.role + '，仅联系名单中的直接相邻角色。上游可回问，只有下游可接手任务。其他信息从共享材料获取。',
     '请阅读 prompts/common.md 和本次角色文件 ' + file + '。只执行已分配的职责。',
     '先读 STATE.md、WORKFLOW.md、roles.json。进入研究目录，用 node state.mjs problem 读研究契约，node state.mjs plan 读当前计划，node state.mjs show 读当前状态。按需用 node state.mjs lessons 查阅经验教训。',
-    '按 STATE.md 认领任务，未成功认领不得开始。按任务编号查看计划和输入证据。',
+    '按 STATE.md 认领任务，未成功认领不得开始。评审先提交 first_read，再查看上游证据。',
     '技能从共享研究目录的 skills/<id>/ 读取。若有 ORCA.md 先读跨平台说明，再读完整 SKILL.md 和所需参考资料。文件内相对路径从引用文件所在目录解析。未授权时不要安装依赖、执行脚本或保存凭据。',
     '可选技能目录：' + path.join(root, 'skills', 'index.json'),
     recommended.length ? '本角色优先推荐技能：' + recommended.join('、') : '',
@@ -601,6 +611,7 @@ function nextRoundFor(task, toRole, plan, change, item) {
   if (!sameStage) return 1
   const currentRound = task.round || 1
   if (!CRITIC_ROLES.has(task.role)) return currentRound
+  if (isLocalRepair(task, item)) return currentRound
   if (task.role === 'experiment_critic' && toRole === 'experiment_coder' && change.scale_to_fullset === true) {
     return 1
   }
@@ -704,6 +715,7 @@ function updateMemory(root, change) {
       releaseContact(s, task, true)
       delete task.owner
       delete task.compared_version
+      delete task.first_read
       task.state = 'ready'
     } else {
       requireValue(task.owner === actor, '只有认领者可以提交任务')
@@ -753,9 +765,20 @@ function updateMemory(root, change) {
           plan.title = text(change.title, 'title')
           patch.title = plan.title
         }
+      } else if (action === 'first_read') {
+        requireValue(isReviewer(task.role) && !task.first_read, '每个评审任务只提交一次独立初读')
+        const version = text(change.manuscript_version, 'manuscript_version')
+        requireValue(!task.manuscript_version || version === task.manuscript_version, '稿件版本不一致')
+        requireValue(!['comparison.json', 'result.json'].some(name => fs.existsSync(path.join(root, 'artifacts', task.id, name))),
+          '独立初读必须早于场所比较和评分，先移走旧材料')
+        task.first_read = { manuscript_version: version, takeaway: text(change.takeaway, 'takeaway'),
+          objection: text(change.objection, 'objection'), locator: text(change.locator, 'locator') }
+        fs.writeFileSync(path.join(root, 'artifacts', task.id, 'first-read.json'), JSON.stringify(task.first_read, null, 2))
       } else if (action === 'compare') {
+        requireValue(task.first_read, '请先独立阅读稿件并提交 first_read')
         const reviewTgt = problem.review_target || plan.review_target
         const comparison = checkComparison(root, task, reviewTgt)
+        requireValue(comparison.manuscript_version === task.first_read.manuscript_version, '初读与比较的稿件版本不一致')
         requireValue(!fs.existsSync(path.join(root, 'artifacts', task.id, 'result.json')), '请在写评分结果前完成 compare，重新比较前移走已作废的 result.json')
         task.compared_version = comparison.manuscript_version
       } else if (action === 'learn') {
@@ -788,12 +811,22 @@ function updateMemory(root, change) {
               '已启用人工确认节点（' + cp + '），请先用 wait 征求用户确认，获批后附 checkpoint_approved: true 再交接')
           }
           const round = nextRoundFor(task, item.role, plan, change, item)
+          const context = nextContext(root, task, item, itemEvidence, change, rel => checkEvidenceFile(root, rel))
           const id = 't' + (s.rev + 1) + '-' + (i + 1)
           plan.steps[id] = text(item.request, 'request')
-          next.push({ id, role: item.role, state: 'ready', round, sender: actor,
+          next.push({ id, role: item.role, state: 'ready', round, sender: actor, ...context,
             idea_id: text(item.idea_id, 'idea_id'), evidence: itemEvidence })
         }
         requireValue(new Set(next.map(t => t.role + '/' + t.idea_id)).size === next.length, '同一角色的并行候选需要不同编号')
+        for (const child of next) {
+          if (child.role === 'paper_writer' && ['analysis_critic', 'research_intake'].includes(task.role)) {
+            const {data} = JSON.parse(fs.readFileSync(path.join(root,child.evidence),'utf8'))
+            child.solution = publishSolution(projectRootOf(root), {
+              run:s.run, task:task.id, idea:child.idea_id, title:plan.title, inquiry:child.inquiry,
+              candidate:data.selected_candidate || task.selected_candidate || child.idea_id, entry:data.solution_entry
+            })
+          }
+        }
         releaseContact(s, task)
         s.tasks = s.tasks.filter(t => t !== task).concat(next)
         delete plan.steps[task.id]
@@ -803,6 +836,8 @@ function updateMemory(root, change) {
           const delivered = checkEvidenceFile(root, change.evidence)
           if (CRITIC_ROLES.has(task.role)) checkCriticContract(root, task, problem, delivered)
           s.outputs = { ...s.outputs, [task.idea_id]: delivered }
+          if (task.solution) s.solutions = { ...s.solutions, [task.idea_id]:task.solution }
+          if (task.inquiry) s.conclusions = { ...s.conclusions, [task.idea_id]: task.inquiry }
         }
         releaseContact(s, task)
         s.tasks = s.tasks.filter(t => t !== task)

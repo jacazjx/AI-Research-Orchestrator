@@ -29,6 +29,10 @@
 
 每次任务的交付入口为 `artifacts/<task_id>/result.json`。在设置页选择角色，展开「查看 result.json 格式」可看到具体字段与类型。角色说明同时列出附件路径、内容格式及可以咨询的角色。正式交接仍按工作流中的箭头进行。
 
+当方案通过分析并进入写作时，框架把论文采用的实现和配置从 `src/candidates/<方案编号>/` 独立复制到 `src/final/<方案编号>/`，并生成 `SOLUTION.md`。侧边栏「当前计划」可直接打开正式方案，原始候选保留供对照。
+
+新研究将每条主张与最强简化对照、反证条件和证据位置一起交接。分析后选择保留、调整论文中心、补证或重构，侧边栏可查每条结论。论文作者与编辑核对机制图和最关键的对照。同行与元评审各自提交初读，再查看上游意见。已放行稿的局部勘误可经作者和独立编辑确认后直接重新打包和验收。详见[决策与返工规则](orca-plugin/research-copilot/STATE.md)和[评审规则](orca-plugin/research-copilot/SCORING.md)。
+
 角色的沟通对象由 WORKFLOW.md 自动生成。箭头两端可以互相咨询，正式交接只能沿箭头方向进行。非相邻角色通过共享材料了解结果。Dashboard 展示默认工作流，项目设置展示该项目的工作流。每次新建研究时保存一份副本，后续修改不会改变已启动的研究。
 
 在研究目录运行 `node state.mjs contacts subset_critic` 可查看子集评议者的联系人、方向和已登记的 Orca 窗口。角色认领时更新 `state.json` 的 `role_sessions`，并行候选分别登记。空列表表示尚未登记窗口。角色文件中的 `{{workflow.contacts}}` 和 `{{workflow.handoffs}}` 由插件在展示和创建研究时展开，无需手动维护名单。
@@ -43,6 +47,14 @@
 | `lessons.jsonl` | 经验与教训。只有角色主动提交 learn 时追加 | `node state.mjs lessons` |
 
 当前计划将研究目标和眼前的任务分开显示。首次用 `brief` 记录研究目标、约束和成功标准。每次交接都带上目标和本任务的要求。只有用户明确同意改题后，才用 `plan` 或 `answer` 提交新的 `research_goal` 和 `user_confirmed: true`。完成时保留目标，取消整项研究时清空目标。
+
+旧版 12 角色研究可直接查看。若要升级仍有任务的研究，先在研究目录用 `node state.mjs show` 读取版本号，再从 ResearchCopilot 源码根目录运行以下命令。契约文件使用上表中 `problem.json` 的格式，按已有目标和协议填写。
+
+```bash
+python -m research_copilot --research-root "<项目目录>/.research" migrate-study <研究编号> --rev <版本号> --problem "<契约文件>"
+```
+
+迁移会在项目的 `.research_copilot/backups/` 下备份被替换的文件，更新项目和本次研究的流程、角色说明及运行脚本。原任务、会话、实验记录和技能继续沿用，版本号增加 1。新增立项官不接管已开始的任务。
 
 启用 `grill-me` 时，插件只将访谈正文和使用指南发给首次启动的 `t0` Agent，不写入研究的共享技能目录。补发、恢复任务或回退到提取局限角色时都不会重新分发。首个 Agent 先查看已有材料，再分轮确认研究方向、动机、benchmark、基线、成功标准、目标期刊或会议、资源与研究边界。研究者确认后，入口角色把有效摘要写入 `research_goal`。后续角色接手时不重复访谈。
 

@@ -1,0 +1,171 @@
+// The inquiry travels with a branch, never through a global "current idea".
+import fs from 'node:fs'
+import path from 'node:path'
+
+function check(ok, message) {
+  if (!ok) throw new Error(message)
+}
+
+function fields(row, names) {
+  for (const key of names) check(typeof row?.[key] === 'string' && row[key].trim(), '请填写 ' + key)
+}
+
+function questions(rows) {
+  check(Array.isArray(rows) && rows.length, '进入实验或分析前须登记 data.questions，包含最强简化对照')
+  const ids = new Set()
+  for (const row of rows) {
+    fields(row, ['id', 'claim', 'alternative', 'control', 'falsifier'])
+    check(!ids.has(row.id), '主张编号重复 ' + row.id)
+    ids.add(row.id)
+  }
+  return rows
+}
+
+function assess(value, registered, writing, checkFile, resultFile) {
+  check(['retain', 'reframe', 'supplement', 'rethink'].includes(value?.decision), '须提交 data.value 重新判断研究价值')
+  fields(value, ['headline', 'strongest_objection'])
+  const ids = new Set(registered.map(q => q.id))
+  check(Array.isArray(value.findings), '请逐项写入 value.findings')
+  for (const f of value.findings) {
+    fields(f, ['id', 'observation', 'control_result', 'evidence', 'locator'])
+    check(ids.delete(f.id), '未知或重复的主张编号 ' + f.id)
+    check(f.evidence.startsWith('artifacts/') && !f.evidence.includes('..'), '请引用研究目录 artifacts/ 下的实验证据或对应索引')
+    check(path.normalize(f.evidence) !== path.normalize(resultFile), '价值判断不能把本次裁决本身作为证据')
+    checkFile(f.evidence)
+    check(['keep', 'narrow', 'drop', 'open'].includes(f.status), '主张须保留、收窄、撤回或待验证')
+    if (['keep', 'narrow'].includes(f.status)) {
+      fields(f, ['conclusion'])
+      check(f.tested === true || (f.status === 'narrow' && f.tested === false && f.limitation?.trim()),
+        '未做简化对照时只能撤回、补证或收窄，并写明 limitation')
+    }
+  }
+  check(!ids.size, '尚未回应主张 ' + [...ids].join(', '))
+  if (writing) {
+    check(['retain', 'reframe'].includes(value.decision) && !value.findings.some(f => f.status === 'open'),
+      '有待验证主张或尚需补证、重构，不得进入写作')
+    check(value.findings.some(f => ['keep', 'narrow'].includes(f.status)), '没有可写的结论，请重新判断研究方向')
+  }
+}
+
+// A local repair must name the defect and a way to tell when it is fixed.
+const destinations = {
+  implementation: 'experiment_coder', design: 'experiment_coder', hypothesis: 'idea_proposer',
+  analysis: 'analysis_coder', writing: 'paper_writer', erratum: 'paper_writer',
+  packaging: 'release_packager', review: 'peer_reviewer'
+}
+
+export function isLocalRepair(task, item) {
+  return (task.role === 'experiment_critic' && item.fix?.kind === 'implementation') ||
+    (task.role === 'analysis_critic' && item.fix?.kind === 'analysis') ||
+    (task.role === 'paper_editor' && item.fix?.kind === 'erratum') ||
+    (task.role === 'release_auditor' && item.fix?.kind === 'packaging')
+}
+
+export function nextContext(root, task, item, evidence, change, checkFile) {
+  const from = task.role, to = item.role
+  const next = {}
+  const file = 'artifacts/' + task.id + '/result.json'
+  let dataRecord
+  const result = () => {
+    if (dataRecord) return dataRecord
+    check(evidence === file, '该交接需要当前任务的 ' + file)
+    const row = JSON.parse(fs.readFileSync(path.join(root, file), 'utf8'))
+    check(row.task_id === task.id && row.role === from && row.idea_id === task.idea_id, '结果与任务、角色或候选不一致')
+    dataRecord = row.data
+    return dataRecord
+  }
+  if (item.fix) {
+    fields(item.fix, ['kind', 'issue', 'verify'])
+    check(destinations[item.fix.kind] === to && !change.scale_to_fullset, '按问题原因选择修复角色，修复不能同时升全集')
+    next.fix = item.fix
+  }
+  let inquiry = task.inquiry
+  if (['research_intake', 'novelty_critic'].includes(from) &&
+      ['experiment_coder', 'analysis_coder', 'paper_writer'].includes(to)) {
+    inquiry = { questions: questions(result().questions), source: file }
+  }
+  if (from === 'experiment_critic' && to === 'experiment_coder' && !change.scale_to_fullset) {
+    check(['implementation', 'design'].includes(item.fix?.kind), '请用 fix 区分实现错误和实验设计问题')
+  }
+  if (from === 'experiment_critic' && (to === 'analysis_coder' || change.scale_to_fullset)) {
+    const data = result()
+    fields(data, ['control_check'])
+    check(data.outcome !== 'invalid', '实现或测量无效，必须先修复')
+    if (!inquiry) inquiry = { questions: questions(data.questions), source: file }
+  }
+  if (from === 'analysis_critic' || (from === 'research_intake' && to === 'paper_writer')) {
+    const data = result()
+    if (to !== 'analysis_coder' || !item.fix) {
+      const registered = inquiry?.questions || questions(data.questions)
+      assess(data.value, registered, to === 'paper_writer', checkFile, file)
+      const targets = { retain: ['paper_writer'], reframe: ['paper_writer'],
+        supplement: ['experiment_coder', 'analysis_coder'], rethink: ['idea_proposer'] }
+      check(targets[data.value.decision].includes(to), '研究价值裁决与接手角色不一致')
+      inquiry = { ...inquiry, source: inquiry?.source || file, questions: registered, value: data.value, assessment: file }
+    }
+  }
+  if (to === 'idea_proposer' || to === 'novelty_critic') return next
+  if (inquiry) next.inquiry = inquiry
+  if (from === 'analysis_coder' && to === 'analysis_critic') {
+    const selected = result().selected_candidate
+    if (selected) next.selected_candidate = selected
+  }
+  if (task.solution && !['analysis_coder','experiment_coder'].includes(to)) next.solution = task.solution
+
+  if (task.manuscript_version) next.manuscript_version = task.manuscript_version
+  if (from === 'paper_writer') {
+    const data = result()
+    // A mid-study migration may first encounter the new rules at revision time.
+    if (!inquiry) {
+      const registered = questions(data.questions)
+      assess(data.value, registered, true, checkFile, file)
+      inquiry = next.inquiry = {source:file, questions:registered, value:data.value, assessment:file}
+    }
+    fields(data, ['manuscript_version'])
+    fields(data.story, ['title', 'question', 'mechanism', 'main_comparison', 'boundary', 'mechanism_figure'])
+    const allowed = inquiry?.value?.findings.filter(f => ['keep', 'narrow'].includes(f.status)) || []
+    const ids = data.story.claim_ids
+    check(Array.isArray(ids) && ids.length && ids.every(id => allowed.some(f => f.id === id)),
+      'story.claim_ids 只能引用已保留或收窄的主张')
+    next.manuscript_version = data.manuscript_version
+    next.story = data.story
+  }
+  if (from === 'meta_reviewer' && to === 'release_packager') {
+    const data = result()
+    check(data.recommendation === 'release' && data.readiness === 'ready', '须由元评审确认本稿具备交付条件')
+    next.approval = { version: data.manuscript_version, evidence: file }
+    next.manuscript_version = data.manuscript_version
+  }
+  if (from === 'release_auditor' && to === 'paper_writer' && item.fix?.kind === 'erratum') {
+    check(task.approval && task.manuscript_version === task.approval.version && task.idea_id === item.idea_id,
+      '仅已通过评审的同候选版本允许局部勘误')
+    next.correction = { ...task.approval, issue: item.fix.issue, verify: item.fix.verify }
+  }
+  if (task.correction && ['paper_writer', 'paper_editor'].includes(from)) {
+    check(task.idea_id === item.idea_id, '局部勘误不能更换候选')
+    if (to === 'paper_writer') next.correction = task.correction
+    if (from === 'paper_writer' && result().local_only === true) {
+      check(next.manuscript_version !== task.manuscript_version, '勘误后请更新稿件版本号')
+      next.correction = task.correction
+    }
+  }
+  if (from === 'paper_editor' && ['peer_reviewer', 'release_packager'].includes(to)) {
+    const data = result()
+    check(data.manuscript_version === task.manuscript_version && data.major_count === 0 &&
+      data.rebuttal_verified === true && data.verdict === 'approve_review', '稿件版本、重大问题或回应仍未核清')
+    fields(data, ['reader_summary', 'figure_readback', 'claim_check'])
+    check(data.story_verified === true, '请先核对标题、摘要、主图和最强对照是否支持同一结论')
+    if (to === 'release_packager') {
+      check(task.correction && data.local_only === true, '仅独立复核通过的局部勘误可直接重新打包')
+      fields(data, ['verified_diff'])
+      next.approval = { version: data.manuscript_version, evidence: file, original: task.correction.evidence }
+    }
+  }
+  if (to === 'release_auditor' || (from === 'release_auditor' && to === 'release_packager')) {
+    if (task.approval) {
+      check(task.idea_id === item.idea_id, '放行后不能更换候选')
+      next.approval = task.approval
+    }
+  }
+  return next
+}
