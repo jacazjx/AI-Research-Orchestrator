@@ -20,35 +20,41 @@ export function desktopClient(cli) {
   return localClient
 }
 
-function sessionId(slot) {
-  return (slot.session_id || '').replace(/^orca_session_id:/, '')
+function cleanId(id) {
+  return (id || '').replace(/^orca_session_id:/, '')
 }
 
 async function inventory(client, workspaceId, slots) {
   const { result: snapshot } = await client.call('session.tabs.list', { worktree: workspaceId })
-  const chats = new Map(snapshot.tabs.filter(tab => tab.type === 'agent-session').map(tab => [tab.sessionId, tab]))
-  const terminals = new Map()
-  if (slots.some(slot => slot.terminal_handle || !chats.has(sessionId(slot)))) {
-    const worktreeId = snapshot.worktree
-    const [agents, terms] = await Promise.all([
-      client.call('agent.list', { worktreeId }),
-      client.call('terminal.list', { worktree: worktreeId, includeVisualLayouts: false })
-    ]).catch(() => [null, null])
+  const chats = new Map(snapshot.tabs.filter(tab => tab.type === 'agent-session').map(tab => [cleanId(tab.sessionId), tab]))
+  const terminals = new Map(), states = new Map()
+  const needsTerminal = slots.some(slot => !chats.has(cleanId(slot.session_id)))
+  const needsAgents = needsTerminal || slots.some(slot => slot.task_id && !chats.get(cleanId(slot.session_id))?.chatStatus?.state)
+  const worktreeId = snapshot.worktree
+  const [agents, terms] = await Promise.all([
+    needsAgents && client.call('agent.list', { worktreeId }).catch(() => null),
+    needsTerminal && client.call('terminal.list', { worktree: worktreeId, includeVisualLayouts: false }).catch(() => null)
+  ])
+  const rows = agents?.result?.agents || []
+  for (const agent of rows) {
+    if (agent.orcaSessionId) states.set(cleanId(agent.orcaSessionId), agent.state)
+  }
+  if (terms) {
     for (const term of terms?.result.terminals || []) {
       if (term.worktreeId !== worktreeId || !term.connected) continue
-      const agent = agents.result.agents.find(a => a.kind === 'terminal' &&
+      const agent = rows.find(a => a.kind === 'terminal' &&
         a.paneKey === term.tabId + ':' + term.leafId)
       const target = { handle: term.handle, agent: agent?.agent || term.agentIdentity || null,
-        model: agent?.model || term.model || null, sessionId: agent?.orcaSessionId }
+        model: agent?.model || term.model || null, sessionId: cleanId(agent?.orcaSessionId), state: agent?.state }
       terminals.set(term.handle, target)
       if (target.sessionId) terminals.set(target.sessionId, target)
     }
   }
-  return { snapshot, chats, terminals }
+  return { snapshot, chats, terminals, states, incomplete: needsTerminal && (!terms || !agents) }
 }
 
 function resolve(inv, slot) {
-  const sid = sessionId(slot)
+  const sid = cleanId(slot.session_id)
   const chat = sid && inv.chats.get(sid)
   if (chat) return { chat }
   const terminal = inv.terminals.get(sid || slot.terminal_handle)
@@ -81,13 +87,18 @@ export async function describeSessions(client, workspaceId, directory) {
   const inv = await inventory(client, workspaceId, slots)
   await Promise.all(slots.map(async slot => {
     const { chat, terminal } = resolve(inv, slot)
+    // Read turn state on every refresh. A cancelled turn can leave its tab open.
+    const state = chat?.chatStatus?.state || terminal?.state || inv.states.get(cleanId(slot.session_id))
+    slot.agentState = state
     if (chat) {
       Object.assign(slot, { agent: chat.agent || null, ...await chatModel(client, chat),
         available: true, selected: chat.id === inv.snapshot.activeTabId })
     } else if (terminal) {
       Object.assign(slot, { agent: terminal.agent, model: terminal.model, available: true })
     } else {
-      Object.assign(slot, models.get(sessionId(slot))?.value, { available: false })
+      Object.assign(slot, models.get(cleanId(slot.session_id))?.value)
+      slot.available = inv.incomplete ? undefined : false
+      slot.selected = false
     }
   }))
 }

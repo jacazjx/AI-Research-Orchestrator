@@ -58,3 +58,51 @@ test('a stale terminal handle cannot open another session and a valid one uses t
   assert.equal((await openSession(client,'ws',slots[1])).ok, true)
   assert.deepEqual(targets, ['term_live'])
 })
+
+test('a stopped chat stays open and changes turn state without invalidating the model cache', async () => {
+  const chat = {id:'open', type:'agent-session', sessionId:'turn-test', chatStatus:{state:'working'}}
+  let lookups = 0
+  const client = {async call(method) {
+    if (method === 'session.tabs.list') return {result:{worktree:'w', tabs:[chat], activeTabId:'open'}}
+    if (method === 'agentSession.options') {
+      lookups++
+      return {result:{current:{model:'same-model'}}}
+    }
+    throw new Error(method)
+  }}
+  const slot = {session_id:'orca_session_id:turn-test', task_id:'t1', idea_id:'A'}
+  for (const state of ['working','done','waiting','blocked','working']) {
+    chat.chatStatus.state = state
+    await describeSessions(client,'w',{paper_writer:[slot]})
+    assert.equal(slot.agentState,state)
+    assert.equal(slot.selected,true)
+    assert.equal(slot.available,true)
+  }
+  assert.equal(lookups,1)
+})
+
+test('fallback checks the exact chat or terminal agent, distinguishing disconnection from a lookup failure', async () => {
+  let offline = false
+  const client = {async call(method) {
+    if (method === 'session.tabs.list') return {result:{worktree:'w',tabs:[
+      {type:'agent-session',id:'tab',sessionId:'fallback-chat'}
+    ]}}
+    if (method === 'agentSession.options') return {result:{}}
+    if (offline) throw new Error('runtime unavailable')
+    if (method === 'agent.list') return {result:{agents:[
+      {kind:'chat',orcaSessionId:'fallback-chat',state:'waiting'},
+      {kind:'terminal',paneKey:'term:1',orcaSessionId:'term-session',state:'done'}
+    ]}}
+    if (method === 'terminal.list') return {result:{terminals:[
+      {worktreeId:'w',tabId:'term',leafId:'1',handle:'term_1',connected:true}
+    ]}}
+  }}
+  const slots = [{session_id:'fallback-chat',task_id:'a'}, {terminal_handle:'term_1',task_id:'b'},
+    {session_id:'closed',task_id:'c',terminal_handle:'term_1'}]
+  await describeSessions(client,'w',{role:slots})
+  assert.deepEqual(slots.map(s=>[s.available,s.agentState]),[[true,'waiting'],[true,'done'],[false,undefined]])
+  offline = true
+  await describeSessions(client,'w',{role:slots})
+  assert.equal(slots[1].available,undefined)
+  assert.equal(slots[1].agentState,undefined)
+})

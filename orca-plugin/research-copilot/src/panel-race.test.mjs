@@ -25,7 +25,7 @@ function mount(request, animation = {}) {
     setTimeout() {}
   }
   vm.runInNewContext(script.replace(entry,
-    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, renderStudy, launchProblemAgent, renderRoleGuide, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
+    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, renderStudy, launchProblemAgent, renderRoleGuide, studyActivity, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
   const panel = context.panel
   Object.assign(panel.state, { projectPath: '/project', workspaceId: 'ws', selectedRunId: 'old', detail: detail('old'), note: 'previous note' })
   return panel
@@ -256,6 +256,56 @@ test('workflow map uses the run graph, marks all branches and follows the active
   assert.match(panel.flowDiagram(d), /outputs" class="wf-node[^"]*current complete/)
   graph.routes.paper_writer.push('novelty_critic')
   assert.equal((panel.flowDiagram(d).match(/class="wf-edge/g) || []).length, edgeCount + 1)
+})
+
+test('stopping an agent removes live paths and updates the task without releasing its claim', () => {
+  const panel = mount()
+  const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
+  const roleLabels = Object.fromEntries(Object.keys(graph.routes).map(id => [id,id]))
+  const task = {role:'paper_writer', id:'t4', idea_id:'A', state:'active', owner:'writer'}
+  const slot = {task_id:'t4', idea_id:'A', session_id:'writer', available:true, selected:true, agentState:'working'}
+  const d = {run:{status:'running'},workflow:{graph,roleLabels,roleSessions:{paper_writer:[slot]},
+    plan:{steps:{t4:'Write'}},tasks:[task],outputs:{},lessons:[]}}
+  assert.match(panel.flowDiagram(d), /wf-stream/)
+  slot.agentState = 'done'
+  assert.equal(panel.studyActivity(d),'interrupted')
+  assert.match(panel.renderFlowCard(d), /Agent 已停止/)
+  assert.doesNotMatch(panel.flowDiagram(d), /wf-stream|wf-comet|wf-ring|wf-edge optional/)
+  const view = panel.renderStudy(d)
+  assert.match(view, /当前任务[\s\S]*Agent 已停止[\s\S]*尚未交接/)
+  assert.match(view, /当前状态[\s\S]*Agent 已停止/)
+  assert.doesNotMatch(view, /运行中|进行中|研究已完成/)
+  assert.equal(task.state,'active')
+  assert.equal(task.owner,'writer')
+  slot.agentState = 'working'
+  assert.match(panel.flowDiagram(d), /wf-stream/)
+  assert.equal(panel.studyActivity(d),'running')
+  slot.agentState = 'waiting'
+  assert.equal(panel.flowSelection(d).paper_writer,'blocked')
+  slot.available = false
+  assert.equal(panel.flowSelection(d).paper_writer,'disconnected')
+  slot.available = undefined
+  slot.agentState = undefined
+  assert.equal(panel.flowSelection(d).paper_writer,'unknown')
+  task.state = 'waiting'
+  assert.equal(panel.flowSelection(d).paper_writer,'waiting')
+  d.run.status = 'paused'
+  assert.equal(panel.flowSelection(d).paper_writer,'paused')
+})
+
+test('a stopped candidate does not hide another working task of the same role', () => {
+  const panel = mount()
+  const tasks = ['A','B'].map(id=>({id,role:'paper_writer',idea_id:id,state:'active'}))
+  const paper_writer = tasks.map(t=>({task_id:t.id,idea_id:t.id,session_id:t.id,agentState:t.id==='A'?'working':'done'}))
+  const d = {run:{status:'running'},workflow:{roleSessions:{paper_writer},tasks,roleLabels:{},
+    plan:{steps:{}},outputs:{},lessons:[]}}
+  assert.equal(panel.studyActivity(d),'partial')
+  assert.equal(panel.flowSelection(d).paper_writer,'active')
+  const view = panel.renderStudy(d)
+  assert.match(view,/Agent 已停止/)
+  assert.match(view,/进行中/)
+  tasks.pop()
+  assert.equal(panel.studyActivity(d),'running')
 })
 
 test('pre-intake maps start at ideation without an empty intake column', () => {

@@ -670,7 +670,7 @@
         color: var(--tone-accent); border-color: var(--tone-accent-line); background: var(--tone-accent-soft);
       }
       .wf-active button { color: var(--tone-accent); border-color: var(--tone-accent-line); background: var(--tone-accent-soft); }
-      .wf-active button.waiting { color: var(--tone-warning); background: var(--tone-warning-soft); border-color: var(--tone-warning-line); }
+      .wf-active button:is(.waiting,.interrupted,.blocked,.disconnected,.unknown) { color: var(--tone-warning); background: var(--tone-warning-soft); border-color: var(--tone-warning-line); }
       .wf-view {
         height: clamp(304px, 37vh, 444px); position: relative; overflow: hidden;
         border: 1px solid color-mix(in srgb, currentColor 13%, transparent); border-radius: 10px;
@@ -708,7 +708,7 @@
       .wf-node text { font-size: 14px; font-weight: 540; fill: var(--ink); }
       .wf-node .symbol { stroke: var(--ink); opacity: .78; }
       .wf-node.active, .wf-node.ready, .wf-node.paused { --ink: var(--tone-accent); --rim: var(--tone-accent); }
-      .wf-node.waiting, .wf-node.paused { --ink: var(--tone-warning); --rim: var(--tone-warning); }
+      .wf-node:is(.waiting,.paused,.interrupted,.blocked,.disconnected,.unknown) { --ink: var(--tone-warning); --rim: var(--tone-warning); }
       .wf-node.complete { --ink: var(--tone-success); --rim: var(--tone-success); }
       .wf-node.ready .tile { stroke-dasharray: 4 3; }
       .wf-node.current .tile { stroke-width: 2; fill: color-mix(in srgb, var(--ink) 15%, var(--orca-card, #1d2026)); }
@@ -985,7 +985,7 @@
         function statusTone(status) {
           if (status === 'completed') return 'success';
           if (status === 'failed') return 'danger';
-          if (status === 'waiting_approval' || status === 'paused') return 'warning';
+          if (status === 'waiting_approval' || status === 'paused' || status === 'partial' || taskHints[status]) return 'warning';
           if (status === 'running' || status === 'cancelling') return 'accent';
           return 'neutral';
         }
@@ -1902,13 +1902,43 @@
             'H' + (u-dx*(84+offset)) + 'V' + v + 'H' + (u-dx*66);
         }
 
+        // The study records who owns a task. Orca reports whether that session still works.
+        const taskNames = { ready:'待认领', active:'进行中', waiting:'等你回复', paused:'已暂停', complete:'已完成',
+          interrupted:'Agent 已停止', blocked:'等待输入', disconnected:'会话已断开', unknown:'状态未知' };
+        Object.assign(STATUS_LABELS, { partial:'部分任务待处理', interrupted:taskNames.interrupted,
+          blocked:taskNames.blocked, disconnected:taskNames.disconnected, unknown:taskNames.unknown });
+        const taskHints = {
+          interrupted:'本轮已结束，任务尚未交接。可打开原会话继续。',
+          blocked:'请打开原会话查看需要确认的内容。',
+          disconnected:'未找到原会话，任务进度已保留。请检查窗口是否关闭。',
+          unknown:'暂时无法确认 Agent 是否仍在执行。'
+        };
+
+        function taskPhase(flow, task) {
+          if (task.state !== 'active' && task.state !== 'ready') return task.state;
+          const slot = flow.roleSessions?.[task.role]?.find(s => s.task_id === task.id && s.idea_id === task.idea_id);
+          if (!slot) return task.state === 'active' && task.owner ? 'unknown' : task.state;
+          if (slot.available === false) return 'disconnected';
+          if (slot.agentState === 'done') return 'interrupted';
+          if (['blocked','waiting'].includes(slot.agentState)) return 'blocked';
+          if (task.state === 'active' && slot.agentState !== 'working') return 'unknown';
+          return task.state;
+        }
+
+        function studyActivity(d) {
+          const status = d.run.status;
+          if (status !== 'running' && status !== 'initialized') return status;
+          const phases = d.workflow.tasks.map(t => taskPhase(d.workflow,t));
+          const pending = phases.filter(key => taskHints[key]);
+          if (!pending.length) return status;
+          return phases.every(key => key === pending[0]) ? pending[0] : 'partial';
+        }
+
         function flowSelection(d) {
-          var roles = {};
-          var paused = d.run.status === 'paused';
+          const roles = {}, priority = {waiting:6, active:5, interrupted:4, disconnected:3, blocked:2, unknown:1, ready:0};
           d.workflow.tasks.forEach(function (task) {
-            if (roles[task.role] !== 'waiting' && (task.state !== 'ready' || !roles[task.role])) {
-              roles[task.role] = paused ? 'paused' : task.state;
-            }
+            const phase = d.run.status === 'paused' ? 'paused' : taskPhase(d.workflow,task);
+            if (!roles[task.role] || priority[phase] > priority[roles[task.role]]) roles[task.role] = phase;
           });
           if (d.run.status === 'completed') roles.outputs = 'complete';
           return roles;
@@ -1937,7 +1967,7 @@
           Object.keys(graph.routes).forEach(function (a) {
             graph.routes[a].forEach(function (b) {
               var edge = a + '>' + b;
-              var live = previous && previous[a] && !active[a] && active[b] && !previous[b] && active[b] !== 'paused';
+              var live = previous && previous[a] && !active[a] && active[b] && !previous[b] && active[b] !== 'paused' && !taskHints[active[b]];
               var back = mapNodes[b][0] < mapNodes[a][0] || (mapNodes[b][0] === mapNodes[a][0] && mapNodes[b][1] < mapNodes[a][1]);
               var title = labels[a] + ' → ' + labels[b] + (graph.conditions[edge] ? ' · ' + graph.conditions[edge] : '');
               var line = workflowPath(a, b, graph.routes);
@@ -1967,7 +1997,7 @@
           if (!d.workflow.graph) return '';
           var current = flowSelection(d), labels = flowLabels(d);
           var tools = Object.keys(current).map(function (id) {
-            var name = { waiting:'等回复', ready:'待认领', active:'进行中', paused:'已暂停', complete:'已完成' }[current[id]];
+            var name = taskNames[current[id]];
             return '<button type="button" class="' + current[id] + '" data-flow-focus="' + id + '">' + esc(name + ' · ' + labels[id]) + '</button>';
           }).join('');
           return card('workflow-map', '研究流程', '', '<div class="wf-tools"><div class="wf-active">' +
@@ -2225,7 +2255,9 @@
           var target = (d.workflow.roleLabels[role] || role) + ' · ' + slot.idea_id;
           var title = target + ' · ' + name + ' · ' + (slot.model || model);
           var missing = slot.available === false;
-          var status = missing ? '窗口未打开' : slot.selected ? '当前窗口' : '';
+          var task = d.workflow.tasks.find(t => t.id === slot.task_id && t.role === role && t.idea_id === slot.idea_id);
+          var phase = task && d.run.status !== 'paused' && taskPhase(d.workflow,task);
+          var status = missing ? '窗口未打开' : taskHints[phase] ? taskNames[phase] : slot.selected ? '当前窗口' : '';
           return '<button type="button" class="rc-session" data-action="open-session" data-session-role="' + esc(role) +
             '" data-session-idea="' + esc(slot.idea_id) + '" data-session-id="' + esc(slot.session_id || '') +
             '" data-terminal-handle="' + esc(slot.terminal_handle || '') + '" data-study-id="' + esc(d.run.run_id) +
@@ -2234,7 +2266,7 @@
             '<span class="agent-icon" aria-hidden="true">' + agentIcon(agent.toLowerCase()) + '</span>' +
             '<span class="rc-session-info"><span class="rc-session-title">' + esc(target) +
             (slot.task_id ? badge(slot.task_id, 'neutral', true) : '') +
-            (status ? badge(status, missing ? 'neutral' : 'accent', true) : '') + '</span>' +
+            (status ? badge(status, missing ? 'neutral' : taskHints[phase] ? 'warning' : 'accent', true) : '') + '</span>' +
             '<span class="rc-session-model"><strong>' + esc(name) + '</strong> · ' + esc(model) + '</span>' +
             '<span class="rc-session-id">' + esc(id) + '</span></span>' +
             '<span class="rc-session-arrow">' + (missing ? '' : svgIcon('<path d="M6 18 18 6M7 6h11v11"/>')) + '</span></button>';
@@ -2280,8 +2312,8 @@
           var venue = problem.review_target || plan.review_target;
           var goal = problem.research_question || plan.research_goal;
           var tasks = flow.tasks.slice();
-          var priority = { waiting:0, active:1, ready:2 };
-          tasks.sort(function (a,b) { return priority[a.state] - priority[b.state]; });
+          var priority = { waiting:0, interrupted:1, disconnected:1, blocked:1, unknown:2, active:3, ready:4 };
+          tasks.sort(function (a,b) { return priority[taskPhase(flow,a)] - priority[taskPhase(flow,b)]; });
           var icons = {
             goal:'M20 12a8 8 0 1 1-8-8 M16 12a4 4 0 1 1-4-4 M12 12l8-8m-4 0h4v4',
             file:'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6m-6 4h5',
@@ -2322,13 +2354,14 @@
           if (tasks.length) {
             body += '<div class="rp-label">当前任务 · ' + tasks.length + '</div>';
             tasks.forEach(function (task) {
-              var waiting = task.state === 'waiting';
+              var key = run.status === 'paused' ? 'paused' : taskPhase(flow,task);
+              var waiting = key === 'waiting' || !!taskHints[key];
               var writing = task.writing && ({pitch:'试讲故事',select:'编辑选题',opening:'制作首页',read:'独立试读',full:'扩写全文'})[task.writing.phase];
-              var phase = run.status === 'paused' ? '已暂停' : ({waiting:'待确认',active:'进行中',ready:'待认领'})[task.state];
+              var phase = key === 'waiting' ? '待确认' : taskNames[key];
               body += '<div class="rp-task' + (waiting ? ' waiting' : '') + '"><div class="rp-row"><strong>' +
                 esc((flow.roleLabels[task.role] || task.role) + (writing ? ' · ' + writing : '')) + '</strong>' + badge(phase,waiting ? 'warning' : 'accent') +
                 '<small>' + esc(task.idea_id + (task.round ? ' · 第 ' + task.round + ' 轮' : '')) + '</small></div>' +
-                (waiting && task.question ? '<div class="rp-question">' + esc(task.question) + '</div>' : '') +
+                (taskHints[key] || (waiting && task.question) ? '<div class="rp-question">' + esc(taskHints[key] || task.question) + '</div>' : '') +
                 preview(plan.steps[task.id],task.id,120) +
                 (task.fix ? field('修复后核对',task.fix.verify) : '') + '</div>';
             });
@@ -2379,14 +2412,15 @@
           var label = function (role) { return flow.roleLabels[role] || role; };
           var planned = renderPlan(flow,run);
 
-          var status = run.status === 'waiting_approval' ? '等你回复' : STATUS_LABELS[run.status] || run.status;
-          var names = { ready: '待认领', active: '已认领', waiting: '等你回复' };
-          var live = '<div class="stack"><div class="row">' + badge(status, statusTone(run.status)) +
+          var activity = studyActivity(d);
+          var status = activity === 'waiting_approval' ? '等你回复' : STATUS_LABELS[activity] || activity;
+          var live = '<div class="stack"><div class="row">' + badge(status, statusTone(activity)) +
             (flow.tasks.length ? badge(PHASE_LABELS[run.phase] || run.phase, 'accent') : '') + '</div>';
           if (flow.blocker) live += '<div class="small">' + esc(flow.blocker) + '</div>';
           flow.tasks.forEach(function (task) {
-            live += callout(task.state === 'waiting' ? 'warning' : 'accent',
-              label(task.role) + ' · ' + names[task.state],
+            var phase = run.status === 'paused' ? 'paused' : taskPhase(flow,task);
+            live += callout(phase === 'waiting' || taskHints[phase] ? 'warning' : 'accent',
+              label(task.role) + ' · ' + (phase === 'active' ? '已认领' : taskNames[phase]),
               '<div class="event-msg">' + esc(task.id + ' · ' + task.idea_id + (task.round > 1 ? ' · 第 ' + task.round + ' 轮' : '')) + '</div>' +
               (task.question ? '<div class="small">' + esc(task.question) + '</div>' : '') +
               (task.evidence ? '<div class="event-msg">输入依据 · ' + esc(task.evidence) + '</div>' : '') +
@@ -2929,8 +2963,9 @@
 
           if (hasRuns) {
             var runOptions = state.runs.map(function (r) {
+              var activity = d && d.workflow && d.run.run_id === r.run_id ? studyActivity(d) : r.status;
               return '<option value="' + esc(r.run_id) + '"' + (r.run_id === state.selectedRunId ? ' selected' : '') + '>' +
-                esc((r.title || r.run_id) + ' · ' + (STATUS_LABELS[r.status] || r.status)) + '</option>';
+                esc((r.title || r.run_id) + ' · ' + (STATUS_LABELS[activity] || activity)) + '</option>';
             }).join('');
             html.push('<div class="run-picker"><select aria-label="研究运行" data-field="run"' +
               (state.busy ? ' disabled' : '') + '>' + runOptions + '</select>' +
@@ -3691,11 +3726,12 @@
             }
           } catch (e) {}
           void refreshList(undefined, false);
-          setInterval(function () {
-            if (document.visibilityState === 'hidden') return;
-            if (state.busy || state.refreshing || !state.loaded) return;
+          function refreshVisibleStudy() {
+            if (document.visibilityState === 'hidden' || state.busy || state.refreshing || !state.loaded) return;
             void refreshList(undefined, true);
-          }, REFRESH_INTERVAL_MS);
+          }
+          document.addEventListener('visibilitychange', refreshVisibleStudy);
+          setInterval(refreshVisibleStudy, REFRESH_INTERVAL_MS);
         }
 
         init();

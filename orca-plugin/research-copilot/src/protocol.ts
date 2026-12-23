@@ -151,6 +151,7 @@ export type RunDetail = {
       session_id: string | null; terminal_handle?: string; idea_id: string; task_id?: string
       agent?: string | null; model?: string | null; modelLabel?: string | null
       available?: boolean; selected?: boolean
+      agentState?: 'working' | 'done' | 'blocked' | 'waiting'
     }>>
     lessons: Lesson[]
     history?: Array<{ ts: string; rev: number; action: string; task?: string; role?: string; idea_id?: string
