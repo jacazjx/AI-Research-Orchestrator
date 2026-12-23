@@ -1,0 +1,65 @@
+// Windows desktop opt-in. Nothing is installed into OS startup or the user's projects.
+import fs from 'node:fs'
+import path from 'node:path'
+import { execFile, spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
+const run = promisify(execFile)
+const patch = fileURLToPath(new URL('../tools/orca_dashboard_left_patch.py', import.meta.url))
+const indicator = 'dashboard-update'
+
+// Use only the PID returned by this installation's CLI. Never kill by image name.
+// The helper survives the desktop exiting, and only relaunches that same executable.
+const restartScript = `
+$ErrorActionPreference = 'Stop'
+$app = Get-Process -Id ([int]$env:RC_DESKTOP_PID)
+$exe = $env:RC_DESKTOP_EXE
+if ($app.Path -ne $exe -or ((Get-Date) - $app.StartTime).TotalSeconds -gt 90) { exit 2 }
+if (-not $app.CloseMainWindow() -or -not $app.WaitForExit(5000)) {
+  if (-not $app.HasExited) { Stop-Process -InputObject $app -Force }
+}
+Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+if ($app.WaitForExit(10000)) { Start-Process -FilePath $exe -WorkingDirectory (Split-Path -Parent $exe) }
+`
+
+async function restartDesktop(exe, pid) {
+  const child = spawn('powershell.exe', ['-NoProfile','-NonInteractive','-Command',restartScript], {
+    windowsHide:true, detached:true, stdio:'ignore',
+    env:{ ...process.env, RC_DESKTOP_EXE:exe, RC_DESKTOP_PID:String(pid) }
+  })
+  await new Promise((resolve, reject) => {
+    child.once('error', reject)
+    child.once('spawn', resolve)
+  })
+  child.unref()
+}
+
+export async function checkDashboardUpdate(orca, configFile, execute = run, restart = restartDesktop) {
+  const status = params => orca.host.call('statusBar.update', {id:indicator, ...params})
+  try {
+    if (!fs.existsSync(configFile)) return
+    const config = JSON.parse(fs.readFileSync(configFile,'utf8'))
+    const {resources} = config
+    const current = JSON.parse(fs.readFileSync(path.join(resources,'app.asar.unpacked','out','package.json'),'utf8'))
+    if (current.version === config.version) return
+    const cli = path.join(resources,'bin','orca.exe')
+    const opts = {windowsHide:true,timeout:15000,encoding:'utf8'}
+    const {stdout} = await execute(cli, ['status','--json'], opts)
+    const {app, runtime} = JSON.parse(stdout).result
+    if (!app.running || app.restarting || !Number.isInteger(app.pid) || runtime.appVersion !== current.version) return
+    await status({text:'正在恢复科研总览',visible:true})
+    const result = await execute(config.python, [patch,'startup','--orca-resources',resources], {...opts,timeout:45000})
+    if (result.stdout.split(/\r?\n/).includes('RESTART_REQUIRED')) {
+      orca.log('Dashboard restored for Orca ' + current.version + '. Requesting a single startup restart.')
+      await restart(path.resolve(resources,'..','Orca.exe'), app.pid)
+    }
+  } catch (error) {
+    orca.log('Dashboard update: ' + error.message)
+    await orca.host.call('notifications.show', {
+      title:'ResearchCopilot',body:'本次未能自动恢复左侧仪表盘。请查看插件日志，右侧 Dashboard 仍可使用。'
+    })
+  } finally {
+    await status({visible:false})
+  }
+}

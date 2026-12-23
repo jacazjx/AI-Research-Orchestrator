@@ -92,7 +92,7 @@
 
 - **Orca Desktop**：`>= 1.4.248`（已安装并登录至少一个支持的 Agent，如 `claude`、`codex`、`antigravity`）
 - **Node.js**：`>= 18`（用于研究目录内的 `state.mjs` 共享记忆命令行）
-- **Python 3**（可选）：仅在修改角色提示词后运行 `scripts/gen_prompts.py` 或应用左侧 Dashboard 补丁时需要
+- **Python 3**（可选）：用于重新生成角色提示词，以及安装和恢复可选的左侧仪表盘入口
 
 ### 1. 获取仓库
 
@@ -115,19 +115,25 @@ orca plugin install ./orca-plugin/research-copilot --approve
 orca plugin dev watch ./orca-plugin/research-copilot
 ```
 
-### 3. （可选）添加 Orca 左侧导航栏 Dashboard 入口
+### 3. 可选的左侧科研总览与更新恢复
 
-Orca 默认将插件面板显示在右侧边栏。运行以下脚本可将全局 **科研总览 Dashboard** 添加到 Orca 左侧导航栏并隐藏右侧重复标签：
+默认安装在右侧提供两个面板。Windows 桌面版可以把 Dashboard 移到左侧竖栏，点击后在全屏页面打开。项目科研工作台仍在右侧，不创建额外的项目或工作区。
 
-```bash
-python scripts/orca_dashboard_left_patch.py apply
+以下命令会修改本机 Orca 的界面文件。请在仓库根目录用 PowerShell 运行。首次安装时将 Electron 打包工具放在用户目录，日常启动不下载依赖。
+
+```powershell
+npm install --prefix "$HOME/.researchcopilot/orca-patch/tools" --ignore-scripts --save-exact @electron/asar@3.4.1
+python scripts/orca_dashboard_left_patch.py enable
 ```
 
-重启 Orca 后生效。可随时查看状态或恢复原版：
+第一次应用后重启 Orca。以后，启用的 ResearchCopilot 插件在启动时检查版本。仅当版本变化且入口丢失时，插件才会重新应用补丁。写入成功后，若 Orca 启动尚未超过 90 秒，插件会请求关闭并重新启动一次。5 秒内未退出时会强制关闭，未保存的操作可能中断。使用中途加载插件不会强制重启。
 
-```bash
-python scripts/orca_dashboard_left_patch.py status
-python scripts/orca_dashboard_left_patch.py revert
+原始页面按版本文件名保存在 `~/.researchcopilot/orca-patch/`。若新版界面结构不再匹配，插件会提示并保留原版，可继续使用右侧 Dashboard。入口依赖本机安装的 Python、Node.js 和已启用的插件。
+
+```powershell
+python scripts/orca_dashboard_left_patch.py status    # 查看当前状态
+python scripts/orca_dashboard_left_patch.py disable   # 关闭自动恢复，保留左侧入口
+python scripts/orca_dashboard_left_patch.py revert    # 关闭自动恢复并还原本版本页面，重启生效
 ```
 
 ---

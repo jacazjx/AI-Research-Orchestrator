@@ -11,6 +11,13 @@
   "pluginApi": 1,
   "main": "src/worker.ts",
   "contributes": {
+    "statusBarItems": [
+      {
+        "id": "dashboard-update",
+        "text": "检查科研总览",
+        "tooltip": "检查 Orca 更新后的仪表盘入口"
+      }
+    ],
     "panels": [
       {
         "id": "research-copilot",

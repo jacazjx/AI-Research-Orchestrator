@@ -9,6 +9,7 @@
 import { execFile } from 'node:child_process'
 import { recordFirstWindow } from './memory.mjs'
 import { dispatchEnabled, dispatchStudy } from './dispatch.mjs'
+import { checkDashboardUpdate } from './dashboard-update.mjs'
 import { manageSkillLibrary } from './skills-library.mjs'
 
 const DISPATCH_INTERVAL_MS = Number(process.env.RESEARCH_COPILOT_DISPATCH_MS) || 20000
@@ -1395,6 +1396,8 @@ async function beginStudy(orca: OrcaWorkerApi, input: any) {
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
+  const config = path.join(path.dirname(globalAgentsPath()), 'orca-patch', 'dashboard-auto.json')
+  void checkDashboardUpdate(orca, config).catch(error => orca.log(errorText(error)))
   dispatchTimer = setInterval(() => { void dispatchTick(orca) }, DISPATCH_INTERVAL_MS)
   dispatchTimer.unref?.()
   orca.panels.handle('research.begin', (input) => beginStudy(orca, input))

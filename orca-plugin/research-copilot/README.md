@@ -200,8 +200,9 @@ orca plugin dev watch ./orca-plugin/research-copilot
 orca plugin install ./orca-plugin/research-copilot --approve
 ```
 
-Orca 默认将两个面板放在右侧。要把 **Dashboard** 移到左侧，在仓库根目录运行 `python scripts/orca_dashboard_left_patch.py apply`，然后重启 Orca。**ResearchCopilot** 项目面板保留在右侧。脚本会修改本机 Orca 安装文件，原版备份在 `~/.researchcopilot/orca-patch/`。将 `apply` 换成 `revert` 并重启可恢复原版。
+Orca 默认将两个面板放在右侧。可按[仓库安装说明](../../README.md#安装说明)把 Dashboard 移至左侧竖栏，项目工作台仍在右侧。此方式直接修改本机安装文件，入口与全屏视图共用插件原有页面，不会注册额外的项目。
 
+Windows 用户可用 `python scripts/orca_dashboard_left_patch.py enable` 开启更新恢复。插件启动时短暂显示检查状态，普通启动不写安装文件。升级后检测到入口丢失时才恢复。成功后先记录已处理版本，再在启动的前 90 秒内重启一次。等待 5 秒仍未关闭时会强制退出，可能中断未保存的工作。结构不匹配时保留原文件并提示。运行 `disable` 停用自动恢复，`revert` 同时还原当前版本。无需系统启动项或常驻进程。
 
 ## 命令行配置
 
