@@ -1,62 +1,199 @@
-# ResearchCopilot
+<p align="center">
+  <img src="assets/logo.svg" alt="ResearchCopilot — Autonomous Multi-Agent Research on Orca" width="760" />
+</p>
 
-基于 **ScientistTwo: Pioneering the Human Knowledge Frontier with Autonomous AI**（[arXiv:2609.19644](https://arxiv.org/abs/2609.19644)）思路构建的 **Orca** 多 Agent 自主科研插件与工作流。
+<p align="center">
+  <strong>把一个研究想法，交给一支有分工、会互相质疑、且每一步都留痕的 AI 科研团队。</strong>
+</p>
 
-## 架构概览
+<p align="center">
+  <a href="#页面示例展示">页面展示</a> ·
+  <a href="#核心功能">核心功能</a> ·
+  <a href="#安装说明">安装说明</a> ·
+  <a href="#使用说明">使用说明</a> ·
+  <a href="#开发与验证">开发与验证</a>
+</p>
 
-1. **前置立项 + 6 阶段双 Agent 博弈（13 个角色）**：
-   - **00 立项（`research_intake`）**：唯一面向用户的入口，确认研究目标、硬约束与只读契约 `memory/problem.json` 后单向交入自主流水线并退场。
-   - **01–06 自主流水线（12 个角色）**：每阶段由“正方建构/执行”与“反方质疑/放行”两个异构 Agent 组成，共享项目根目录工作区（`./src/`、`./manuscript/`、`./literature/`、`./logs/`）。
-2. **插件自动派发交接（`dispatch.mjs`）**：角色提交 `handoff` 后即可结束，插件 worker 按 `roles.json` 自动启动接手角色（同分支已有空闲会话的角色继续沿用原会话，评审和首页试读新开会话）；10 分钟无人认领自动重试一次，仍无人认领时发桌面通知。
-3. **追加式交接日志（`memory/events.jsonl`）**：`state.json` 只反映当前状态，每次 `apply` 和自动派发同时追加写入 `memory/events.jsonl`，记录任务、角色、会话、决定与证据路径，可在侧边栏“交接记录”卡片或 `node state.mjs events` 回看。
-4. **已知答案样例与统一比较定义（`rules/experiments.md`）**：升全集或交分析前，实验审计官须独立重跑贯穿加载、计算、保存与汇总的小样例，并核对共享的 `src/eval/comparisons.json`。
-5. **以问题清单与投稿准备度为主的评审（`SCORING.md`）**：同一投稿目标的 10 篇对照样本（`venue_full`）每项研究只建一次，后续复审与元评审统一用 `venue_delta` 引用；评审输出以阻断问题清单和 `readiness` 为主，六维分数降为可选。
-6. **按角色裁剪规则**：`STATE.md` 只保留所有角色必读的通用规则，专项规则拆在 `rules/`（`intake.md`、`claims.md`、`experiments.md`、`writing.md`、`solution.md`）与 `SCORING.md`，任务提示只注入当前角色相关的文件。
+---
 
-| 阶段 | 正方（建构 / 执行） | 反方（博弈 / 裁决） |
-| --- | --- | --- |
-| 00 立项 | [立项官](prompts/roles/research_intake.md) | — |
-| 01 构思 | [方案构思者](prompts/roles/idea_proposer.md) | [查新与立项裁判](prompts/roles/novelty_critic.md) |
-| 02 实验 | [实验工程师](prompts/roles/experiment_coder.md) | [实验审计官](prompts/roles/experiment_critic.md) |
-| 03 分析 | [分析工程师](prompts/roles/analysis_coder.md) | [机制质疑官](prompts/roles/analysis_critic.md) |
-| 04 写作 | [论文作者](prompts/roles/paper_writer.md) | [独立读者编辑](prompts/roles/paper_editor.md) |
-| 05 评审 | [独立审稿人](prompts/roles/peer_reviewer.md) | [元评审主席](prompts/roles/meta_reviewer.md) |
-| 06 交付 | [交付整理员](prompts/roles/release_packager.md) | [一致性审计官](prompts/roles/release_auditor.md) |
+**ResearchCopilot** 是构建在 [Orca](https://orca.so/) 多 Agent 平台上的自主科研插件与协作框架（受 [ScientistTwo (arXiv:2609.19644)](https://arxiv.org/abs/2609.19644) 启发）。
 
-## 共享记忆与研究目录
+不同于把整个科研流程塞进单个聊天窗口的做法，ResearchCopilot 将科研拆解为 **1 个立项官 + 6 阶段 × 2 个异构博弈角色（共 13 个角色）**：由不同 Agent（如 Claude、Codex、Antigravity）分别担任建构者与裁判，在统一的项目工作区与共享记忆账本上**全自主迭代**——从立项、查新、实验、消融、分步写作、盲审仲裁，直到四项一致性审计通过并交付论文 PDF 与可复现源码。
 
-每项研究位于 `.research/runs/agent-<id>/`，使用 Node.js 18+ 操作：
+---
 
-| 文件 | 用途 | 查看命令 |
-| --- | --- | --- |
-| `memory/problem.json` | 只读研究契约（硬约束、`non_goals`、协议与验收标准） | `node state.mjs problem` |
-| `memory/plan.json` | 当前一句话 `research_goal`、确认节点、轮次上限与待办 | `node state.mjs plan` |
-| `memory/state.json` | 当前任务、轮次、认领会话与有效成果位置 | `node state.mjs show` |
-| `memory/events.jsonl` | 追加式交接与派发日志 | `node state.mjs events` |
-| `memory/lessons.jsonl` | 角色通过 `learn` 追加的经验与教训 | `node state.mjs lessons` |
+## 页面示例展示
 
-## 开发与验证
+### 全局科研总览（Dashboard）
 
-插件位于 `orca-plugin/research-copilot/`：
+跨项目查看所有科研课题的运行阶段、待处理审批、投稿进度分布与全局 Agent 分工，一键新建科研项目或直达任意工作区。
+
+<p align="center">
+  <img src="assets/dashboard-preview.png" alt="ResearchCopilot 全局科研总览 Dashboard" width="90%" />
+</p>
+
+### 项目科研工作台（Sidebar Panel）
+
+实时跟随当前研究的可视化 6×2 博弈流程图，集中展示研究契约、核心主张与证据状态、实验协议锁定情况、活跃会话以及追加式交接记录。
+
+<p align="center">
+  <img src="assets/panel-preview.png" alt="ResearchCopilot 项目科研工作台" width="480" />
+</p>
+
+---
+
+## 核心功能
+
+### 1. 6 阶段双 Agent 博弈（正方建构 ⚔️ 反方放行）
+
+立项官（`research_intake`）一次性与你确认研究目标、硬约束与只读契约后即退场；下游 12 个角色在 6 个阶段中各自成对博弈，系统在认领时自动拦截同候选跨跳自审（例如作者不能兼任审稿人，实验工程师不能兼任审计官）。
+
+| 阶段 | 正方（建构 / 执行） | 反方（独立质疑 / 裁决） | 阶段把关重点 |
+| --- | --- | --- | --- |
+| **00 立项** | [立项官](prompts/roles/research_intake.md) | — | 访谈或导入 `problem.json`，锁定只读契约，选择最短入场节点 |
+| **01 构思** | [方案构思者](prompts/roles/idea_proposer.md) | [查新与立项裁判](prompts/roles/novelty_critic.md) | 登记主张、最强简化对照与推翻条件；独立原文查新 |
+| **02 实验** | [实验工程师](prompts/roles/experiment_coder.md) | [实验审计官](prompts/roles/experiment_critic.md) | 锁定基线与划分，重跑已知答案样例，独立复算原始日志 |
+| **03 分析** | [分析工程师](prompts/roles/analysis_coder.md) | [机制质疑官](prompts/roles/analysis_critic.md) | 单变量消融与替代解释排查，裁决保留、收窄、补证或重构 |
+| **04 写作** | [论文作者](prompts/roles/paper_writer.md) | [独立读者编辑](prompts/roles/paper_editor.md) | 先选故事再试读含可编辑机制图的首页，通过后再扩写全文 |
+| **05 评审** | [独立审稿人](prompts/roles/peer_reviewer.md) | [元评审主席](prompts/roles/meta_reviewer.md) | 独立初读、分层对标目标场所，输出阻断问题清单与投稿判断 |
+| **06 交付** | [交付整理员](prompts/roles/release_packager.md) | [一致性审计官](prompts/roles/release_auditor.md) | 整理复现说明，核验数字、引文、代码与方法一致性后交付 |
+
+### 2. 插件自动派发，流水线不断链
+
+- 角色提交 `handoff` 后即可结束本轮，插件后台每 20 秒自动扫描未认领任务，按 `roles.json` 分配的 Agent、模型与思考深度自动派发。
+- 同一分支已有空闲会话的角色优先通过 `orca agent send` 延续上下文；评审与首页试读始终新开独立会话，保持客观盲读。
+- 超过 10 分钟无人认领自动重试一次；若仍未认领（例如额度耗尽），立刻发送桌面通知并记录 `stalled` 事件。
+
+### 3. 四层共享记忆 + 追加式交接账本
+
+所有研究资产沉淀在项目根目录（`./src/`、`./manuscript/`、`./literature/`、`./logs/`），协作状态保存在 `.research/runs/agent-<id>/memory/`：
+
+- **`problem.json`**：只读研究契约（硬约束、`non_goals`、评测协议与不可修改路径），仅经用户确认才可变更。
+- **`plan.json` & `state.json`**：只反映当前待办、博弈轮次、认领会话与最新成果，不被历史噪声污染。
+- **`events.jsonl`**：追加式交接与派发账本，完整记录“谁在什么证据下做了什么决定”，可在侧边栏或命令行随时回溯。
+- **`lessons.jsonl`**：角色主动沉淀的可复用经验与避坑教训。
+
+### 4. 已知答案样例 + 统一比较口径
+
+- 实验审计官在放行全集或进入分析前，必须独立重跑贯穿**加载 → 计算/判定 → 保存 → 汇总出表**的小型已知答案样例（`src/checks/<idea_id>/`），把样本行号、分母顺序、差值方向等低级错误挡在全集训练之前。
+- 所有实验与分析共享一份 `src/eval/comparisons.json`，明确谁减谁、截止点、分母和聚合顺序，表格、数据图与正文统一引用。
+
+### 5. 去水化评审与按角色裁剪规则
+
+- 同一投稿目标的 10 篇正式论文对照池（`venue_full`）每项研究只建立一次，后续复审与元评审强制使用 `venue_delta` 增量复核；评审以**阻断性问题清单**与 **投稿准备度（`readiness`）** 为核心，分数降为可选。
+- 规则拆分为通用必读的 [STATE.md](orca-plugin/research-copilot/STATE.md) 与按阶段按需注入的 `rules/`（`intake`、`claims`、`experiments`、`writing`、`solution`）和 [SCORING.md](orca-plugin/research-copilot/SCORING.md)，避免无关长文本稀释关键约束。
+- 内置可自定义的共享技能库（`skills/`），支持在 Dashboard 中一键启停、编辑与新增，新建研究时自动快照隔离。
+
+---
+
+## 安装说明
+
+### 环境要求
+
+- **Orca Desktop**：`>= 1.4.248`（已安装并登录至少一个支持的 Agent，如 `claude`、`codex`、`antigravity`）
+- **Node.js**：`>= 18`（用于研究目录内的 `state.mjs` 共享记忆命令行）
+- **Python 3**（可选）：仅在修改角色提示词后运行 `scripts/gen_prompts.py` 或应用左侧 Dashboard 补丁时需要
+
+### 1. 获取仓库
 
 ```bash
-# 修改 prompts/ 后更新独立打包的角色提示词
-python scripts/gen_prompts.py
-
-# 校验与测试插件
-cd orca-plugin/research-copilot
-node --test src/
-orca plugin validate . --json
-orca plugin test . --json
-orca plugin check . --json
-npx tsc -p . --noEmit
+git clone https://github.com/jacazjx/AI-Research-Orchestrator.git
+cd AI-Research-Orchestrator
 ```
 
-加载到 Orca 开发调试：
+### 2. 安装到 Orca
+
+**正式安装（推荐）**：
+
+```bash
+orca plugin install ./orca-plugin/research-copilot --approve
+```
+
+**开发热加载模式**（修改插件源码实时生效）：
 
 ```bash
 orca plugin dev watch ./orca-plugin/research-copilot
-# 或安装：orca plugin install ./orca-plugin/research-copilot --approve
 ```
 
-可选左侧导航栏 Dashboard 补丁：在仓库根目录运行 `python scripts/orca_dashboard_left_patch.py apply` 并重启 Orca（`status` 查看状态，`revert` 恢复原版）。
+### 3. （可选）添加 Orca 左侧导航栏 Dashboard 入口
+
+Orca 默认将插件面板显示在右侧边栏。运行以下脚本可将全局 **科研总览 Dashboard** 添加到 Orca 左侧导航栏并隐藏右侧重复标签：
+
+```bash
+python scripts/orca_dashboard_left_patch.py apply
+```
+
+重启 Orca 后生效。可随时查看状态或恢复原版：
+
+```bash
+python scripts/orca_dashboard_left_patch.py status
+python scripts/orca_dashboard_left_patch.py revert
+```
+
+---
+
+## 使用说明
+
+### 第一步：准备科研项目与 Agent 分工
+
+1. 打开 **Dashboard（科研总览）**，点击右上角 **「+ 新建科研项目」** 创建项目目录并自动注册到 Orca，或将已有项目标记为「科研项目」。
+2. 点击右上角齿轮进入 **全局设置**，拖动各角色到对应的 Agent 卡片（支持为不同卡片独立配置模型与思考深度）。推荐让不同模型分别担任正方与反方，形成真正的异构交叉审视。
+
+### 第二步：启动立项官，锁定研究契约
+
+1. 进入项目工作区，打开右侧 **ResearchCopilot** 面板。
+2. 如需自定义阶段流转路径，可点击 **「编辑工作流」** 修改项目内的 `.research_copilot/WORKFLOW.md`。
+3. 选择 **立项官（`research_intake`）** 使用的 Agent 与模型，点击 **「开始研究」**。
+4. 在打开的立项对话中说明你的研究想法（如果项目根目录已有 `problem.json`，立项官会自动读取并与你快速核对），确认研究问题、硬约束、评测协议和目标期刊/会议。
+
+### 第三步：全自主迭代与实时监控
+
+立项官锁定 `memory/problem.json` 并交接给下游后，研究自动进入 **01–06 全自主博弈流水线**：
+
+- **随时查看进展**：在侧边栏查看流程图高亮节点、当前计划、主张验证状态、交接记录和经验教训；点击「全图」可缩放浏览全部 13 个角色与并行分支。
+- **直达任意角色会话**：在「角色会话」列表中点击即可切换到对应 Agent 的实时聊天窗口。
+- **动态改派分工**：研究进行中可随时在项目设置页调整任意角色的 Agent/模型，修改将在下一次交接自动生效，不打断当前在途任务。
+- **按需介入**：默认全程免打扰运行；仅在缺凭据/私有数据、触达硬预算或你显式开启 `checkpoints` 时，任务会进入「等你回复」状态并弹出桌面通知。
+
+### 第四步：查看正式方案与交付成果
+
+当研究通过分析进入写作时，框架会自动将选中的实现复制到 `./src/final/<方案编号>/` 并生成 `SOLUTION.md`；当 `release_auditor` 完成四项一致性审计并执行 `deliver` 后，即可在项目目录获取：
+
+- `./manuscript/paper.pdf` 与可编辑图源（`.pptx` / `.pdf`）
+- `./src/final/<方案编号>/` 正式实现与复现说明
+- `.research/runs/agent-<id>/memory/events.jsonl` 完整决策与证据链
+
+### 常用研究目录命令（CLI）
+
+在任意研究目录（`.research/runs/agent-<id>/`）下，可直接用 Node.js 检查共享记忆：
+
+```bash
+node state.mjs problem          # 查看只读研究契约与硬约束
+node state.mjs plan             # 查看当前研究目标与未结束待办
+node state.mjs show             # 查看当前版本号、任务与角色会话
+node state.mjs events           # 查看最近 50 条交接与派发日志（加 all 查看全部）
+node state.mjs lessons          # 查看沉淀的经验与教训
+node state.mjs skills           # 查看本研究启用的共享技能
+node state.mjs contacts <role>  # 查看指定角色的上下游联系人与会话地址
+```
+
+---
+
+## 开发与验证
+
+修改 `prompts/common.md` 或 `prompts/roles/*.md` 后，重新生成独立打包的角色提示词：
+
+```bash
+python scripts/gen_prompts.py
+```
+
+在 `orca-plugin/research-copilot/` 目录下运行类型检查、插件清单校验与全部自动化测试：
+
+```bash
+cd orca-plugin/research-copilot
+npx tsc -p . --noEmit
+node --test src/
+orca plugin validate . --json
+orca plugin check . --json
+orca plugin test . --json
+```

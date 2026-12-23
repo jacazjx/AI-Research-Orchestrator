@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 200" width="800" height="200" role="img" aria-label="ResearchCopilot — Autonomous Multi-Agent Research on Orca">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1120"/>
+      <stop offset="55%" stop-color="#111B33"/>
+      <stop offset="100%" stop-color="#0E172A"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#A855F7"/>
+    </linearGradient>
+    <linearGradient id="accentSoft" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#6366F1" stop-opacity="0.06"/>
+    </linearGradient>
+    <linearGradient id="wordAccent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="22%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#0B1120" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="12" cy="12" r="1" fill="#94A3B8" fill-opacity="0.16"/>
+    </pattern>
+  </defs>
+
+  <!-- Outer card -->
+  <rect x="2" y="2" width="796" height="196" rx="22" fill="url(#bg)" stroke="#1E293B" stroke-width="2"/>
+  <rect x="2" y="2" width="796" height="196" rx="22" fill="url(#grid)"/>
+  <rect x="2" y="2" width="796" height="196" rx="22" fill="url(#glow)"/>
+
+  <!-- Top subtle highlight line -->
+  <line x1="36" y1="3" x2="764" y2="3" stroke="url(#accent)" stroke-opacity="0.45" stroke-width="1.5" stroke-linecap="round"/>
+
+  <!-- Emblem container -->
+  <g transform="translate(56, 38)">
+    <rect x="0" y="0" width="124" height="124" rx="28" fill="url(#accentSoft)" stroke="url(#accent)" stroke-opacity="0.65" stroke-width="2"/>
+    <!-- Dual interlocking adversarial orbits (Builder vs Critic) -->
+    <ellipse cx="62" cy="62" rx="44" ry="20" transform="rotate(-32 62 62)" fill="none" stroke="#38BDF8" stroke-width="2.6" stroke-opacity="0.9"/>
+    <ellipse cx="62" cy="62" rx="44" ry="20" transform="rotate(32 62 62)" fill="none" stroke="#818CF8" stroke-width="2.6" stroke-opacity="0.9"/>
+    <!-- Orbiting agent nodes -->
+    <circle cx="96" cy="40" r="5" fill="#38BDF8"/>
+    <circle cx="28" cy="84" r="5" fill="#38BDF8" fill-opacity="0.8"/>
+    <circle cx="96" cy="84" r="5" fill="#A855F7"/>
+    <circle cx="28" cy="40" r="5" fill="#818CF8" fill-opacity="0.8"/>
+    <!-- Central discovery compass spark -->
+    <path d="M62 28 L70 54 L96 62 L70 70 L62 96 L54 70 L28 62 L54 54 Z" fill="url(#accent)"/>
+    <circle cx="62" cy="62" r="7" fill="#0B1120"/>
+    <circle cx="62" cy="62" r="3.2" fill="#E0F2FE"/>
+  </g>
+
+  <!-- Wordmark -->
+  <g transform="translate(212, 0)">
+    <text x="0" y="96" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="54" font-weight="800" letter-spacing="-1.2" fill="#F8FAFC">
+      Research<tspan fill="url(#wordAccent)">Copilot</tspan>
+    </text>
+    <text x="2" y="130" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18.5" font-weight="500" letter-spacing="0.4" fill="#94A3B8">
+      Autonomous Multi-Agent Research on Orca
+    </text>
+    <!-- Feature pills -->
+    <g transform="translate(0, 148)" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="12" font-weight="600">
+      <rect x="0" y="0" width="112" height="24" rx="12" fill="#1E293B" stroke="#334155" stroke-width="1"/>
+      <text x="56" y="16" text-anchor="middle" fill="#38BDF8">6×2 自主博弈</text>
+
+      <rect x="122" y="0" width="98" height="24" rx="12" fill="#1E293B" stroke="#334155" stroke-width="1"/>
+      <text x="171" y="16" text-anchor="middle" fill="#818CF8">自动派发</text>
+
+      <rect x="230" y="0" width="110" height="24" rx="12" fill="#1E293B" stroke="#334155" stroke-width="1"/>
+      <text x="285" y="16" text-anchor="middle" fill="#C084FC">共享记忆账本</text>
+
+      <rect x="350" y="0" width="116" height="24" rx="12" fill="#1E293B" stroke="#334155" stroke-width="1"/>
+      <text x="408" y="16" text-anchor="middle" fill="#34D399">可复现与审稿</text>
+    </g>
+  </g>
+</svg>
