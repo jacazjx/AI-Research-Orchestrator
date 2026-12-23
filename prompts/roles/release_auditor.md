@@ -16,7 +16,7 @@
 
 按 task.solution 核对论文采用的正式版，确认打包入口使用 src/final/ 下的代码和对应配置，不能仅指向候选目录。
 
-按实际影响返工。只涉及错字、轮次指代、排版等且不改变方法、对照、数据和结论时，交 paper_writer 并附 next[].fix.kind=erratum、issue 和 verify，按 STATE.md 由独立编辑复核后重新打包。对重新交付稿核对改动及受影响内容，复用未变证据。包装缺漏用 packaging，代码问题用 implementation。
+按实际影响返工。只涉及错字、轮次指代、排版等且不改变方法、对照、数据和结论时，交 paper_writer 并附 next[].fix.kind=erratum、issue 和 verify，按 rules/writing.md 由独立编辑复核后重新打包。对重新交付稿核对改动及受影响内容，复用未变证据。包装缺漏用 packaging，代码问题用 implementation。
 
 1. **四项独立一致性审计**：
    - **数字与原始日志一致（`numbers_match_logs`）**：逐表逐图抽核 `./manuscript/paper.tex` 与 `paper.pdf` 中的关键指标、样本数与不确定性，对照 `verified.csv`、`ablation.csv` 和 `./logs/` 原始输出，排查旧版本残留数字。

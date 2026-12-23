@@ -143,6 +143,9 @@ export type RunDetail = {
       available?: boolean; selected?: boolean
     }>>
     lessons: Lesson[]
+    history?: Array<{ ts: string; rev: number; action: string; task?: string; role?: string; idea_id?: string
+      actor?: string; session?: string; agent?: string; via?: string; evidence?: string; message?: string
+      decision?: Record<string, string>; next?: Array<{ id: string; role: string; idea_id: string; round?: number; fix?: string }> }>
     directory: string
   }
   summary: RunSummary

@@ -40,6 +40,23 @@ const CRITIC_ROLES = new Set([
 
 export const DEFAULT_MAX_STAGE_ROUNDS = 3
 
+// Each role reads STATE.md plus only the rule files its work touches.
+export const ROLE_RULES = {
+  research_intake: ['rules/intake.md', 'rules/claims.md', 'rules/solution.md', 'WORKFLOW.md'],
+  idea_proposer: ['rules/claims.md'],
+  novelty_critic: ['rules/claims.md'],
+  experiment_coder: ['rules/experiments.md', 'rules/claims.md'],
+  experiment_critic: ['rules/experiments.md', 'rules/claims.md'],
+  analysis_coder: ['rules/experiments.md', 'rules/claims.md'],
+  analysis_critic: ['rules/experiments.md', 'rules/claims.md', 'rules/solution.md'],
+  paper_writer: ['rules/writing.md', 'rules/claims.md', 'rules/solution.md'],
+  paper_editor: ['rules/writing.md'],
+  peer_reviewer: ['SCORING.md'],
+  meta_reviewer: ['SCORING.md'],
+  release_packager: ['rules/solution.md', 'rules/writing.md'],
+  release_auditor: ['rules/experiments.md', 'rules/writing.md']
+}
+
 // Role Markdown is the single source of skill IDs and when to use them.
 function skillLines(markdown) {
   return markdown.split('## 推荐技能')[1]?.match(/^- `[a-z0-9-]+` .+$/gm) || []
@@ -325,6 +342,29 @@ export function readProblem(root) {
   return fallback
 }
 
+// Append-only handoff ledger. state.json shows only the present; this file
+// keeps who decided what, on which evidence, in which session.
+export function appendEvent(root, entry) {
+  fs.appendFileSync(memoryFile(root, 'events.jsonl'), JSON.stringify({ ts: new Date().toISOString(), ...entry }) + '\n')
+}
+
+export function readEvents(root, limit = 50) {
+  const file = memoryFile(root, 'events.jsonl')
+  if (!fs.existsSync(file)) return []
+  const lines = fs.readFileSync(file, 'utf8').trim().split('\n').filter(Boolean)
+  return lines.slice(-limit).map(line => JSON.parse(line))
+}
+
+// Fields of a result.json that record the decision a role made.
+function decisionOf(root, evidence) {
+  if (!evidence || !/\.json$/i.test(evidence)) return undefined
+  const data = JSON.parse(fs.readFileSync(path.join(root, evidence), 'utf8')).data || {}
+  const out = {}
+  for (const key of ['outcome', 'verdict', 'recommendation', 'readiness']) if (typeof data[key] === 'string') out[key] = data[key]
+  if (typeof data.value?.decision === 'string') out.value = data.value.decision
+  return Object.keys(out).length ? out : undefined
+}
+
 export function readLessons(root, limit = 30) {
   const lines = fs.readFileSync(memoryFile(root, 'lessons.jsonl'), 'utf8').trim().split('\n')
   return lines.slice(-limit).filter(Boolean).map(line => JSON.parse(line))
@@ -414,6 +454,7 @@ export function recordFirstWindow(root, launch) {
     s.rev++
     s.updated_at = new Date().toISOString()
     replace(root, 'state.json', s)
+    appendEvent(root, { rev: s.rev, action: 'launch', task: 't0', role: first.role, session: session || terminal })
   })
 }
 
@@ -433,10 +474,14 @@ export function initialize(root, routes) {
   const state = {
     schema: 2, run: path.basename(root), rev: 0, created_at: now, updated_at: now,
     status: 'initialized', tasks: [{ id: 't0', role: routes.human[0], idea_id: 'seed', state: 'ready', round: 1 }],
-    role_sessions: emptyDirectory(), outputs: {}
+    role_sessions: emptyDirectory(), outputs: {},
+    // The plugin worker launches every handed-off task; agents do not relay.
+    dispatcher: 'plugin'
   }
   return writeMemory(root, () => {
     fs.writeFileSync(memoryFile(root, 'lessons.jsonl'), '')
+    fs.writeFileSync(memoryFile(root, 'events.jsonl'), '')
+    appendEvent(root, { rev: 0, action: 'start', task: 't0', role: routes.human[0] })
     replace(root, 'problem.json', emptyProblem())
     replace(root, 'plan.json', { title: '研究对话', research_goal: '', steps: {
       t0: '与用户确认研究问题、硬约束、不做事项、评测协议（或导入项目 problem.json）及交付范围；锁定契约后单向路由进入 01–06 自主博弈流水线。'
@@ -518,7 +563,7 @@ export function taskPrompt(root, task) {
       ? '你是前置立项官（research_intake），只负责当前立项任务 ' + task.id + '：与用户确认契约并单向交入 01–06 自主流水线后即退场。'
       : '你在同一个 Orca 工作区参与研究，只负责当前任务 ' + task.id + '，角色为 ' + task.role + '（本阶段第 ' + round + '/' + maxRounds + ' 轮博弈）。',
     task.role !== 'research_intake'
-      ? '全自主执行模式：立项已由 research_intake 完成。你必须依据 memory/problem.json 与实测证据自主推进并立即拉起下一角色，持续迭代直到 release_auditor 完成 deliver；严禁停下来向用户请示常规研究决策。'
+      ? '全自主执行模式：立项已由 research_intake 完成。依据 memory/problem.json 与实测证据自主推进，持续迭代直到 release_auditor 完成 deliver；不要停下来向用户请示常规研究决策。'
       : '',
     '公共项目工作区（项目根目录）：' + projectRoot + '（共享目录：src/ 源码、manuscript/ 论文、literature/ 文献、logs/ 实验原始日志）',
     '本次研究记录目录：' + root + '（存放 memory/、state.mjs 与轻量任务交付 artifacts/' + task.id + '/）',
@@ -528,7 +573,7 @@ export function taskPrompt(root, task) {
     task.figure && !isReviewer(task.role) ? '当前机制图与可编辑源：' + JSON.stringify(task.figure) : '',
     task.writing ? '本次写作任务（优先于通用角色说明）：' + writingInstructions[task.writing.phase] : '',
     task.writing?.phase === 'read'
-      ? '只读 ' + task.writing.page + '，认领后按 STATE.md 提交 page_read。'
+      ? '只读 ' + task.writing.page + '，认领后按 rules/writing.md 提交 page_read。'
       : task.writing ? JSON.stringify(task.writing) : '',
     task.writing?.phase === 'read' ? '' : isReviewer(task.role)
       ? '请先独立阅读稿件 ' + (task.manuscript_version || '当前版本') + '，用 first_read 提交自己的判断，再查看交接要求、同行意见和作者回应。'
@@ -541,20 +586,21 @@ export function taskPrompt(root, task) {
     reviewTgt ? '投稿目标与研究方向：' + JSON.stringify(reviewTgt) : '',
     plan.checkpoints?.length ? '已启用的人工确认节点：' + plan.checkpoints.join('、') : '',
     isReviewer(task.role) ? (reviewTgt
-      ? '本任务明确要求模拟评分。先读 SCORING.md：首次正式评审使用 venue_full（目标会议或期刊跨年份至少 10 篇正式论文，同方向优先，不足时同场所其他方向补足）；修稿复审或元评审主席仲裁可使用 venue_delta 复核并校准已有基线样本池，提交 compare 成功后再打分。'
-      : '本任务明确要求模拟评分。先读 SCORING.md：当前未指定 review_target，可使用 general 模式完成六维诊断分与 1–5 综合模拟评分，提交 compare 成功后再交接。') : '',
+      ? '先读 SCORING.md。本研究还没有该投稿目标的对照样本时建立 venue_full（目标场所至少 10 篇跨年份正式论文），已有时用 venue_delta 引用。产出以问题清单和 readiness 为主，分数可选。'
+      : '先读 SCORING.md。未指定 review_target，使用 general 模式。产出以问题清单和 readiness 为主，分数可选。') : '',
     task.writing?.phase === 'read' ? '初读前不查看 plan、上游结果或作者说明。' : '接手和交接前都要运行 node state.mjs problem 与 node state.mjs plan 核对研究契约与目标。如果任务偏离契约，先澄清，不得自行放宽标准或改题。',
     '将源码、论文、文献、原始日志直接写入项目根目录对应公共目录，并在 ' + path.join(root, 'artifacts', task.id) + ' 写入 result.json 与任务附件；交接时 evidence 指向已落盘的 artifacts/' + task.id + '/result.json。',
     '认领会自动登记你的窗口，系统会自动拦截同候选跨跳自审。咨询前运行 node state.mjs contacts ' + task.role + '，仅联系名单中的直接相邻角色。上游可回问，只有下游可接手任务。其他信息从共享材料获取。',
     '请阅读 prompts/common.md 和本次角色文件 ' + file + '。只执行已分配的职责。',
-    task.writing?.phase === 'read' ? '先读 STATE.md 中的试读说明。认领前用 node state.mjs show 查版本号。' : '先读 STATE.md、WORKFLOW.md、roles.json。进入研究目录，用 node state.mjs problem 读研究契约，node state.mjs plan 读当前计划，node state.mjs show 读当前状态。按需用 node state.mjs lessons 查阅经验教训。',
+    task.writing?.phase === 'read' ? '先读 rules/writing.md 中的试读说明。认领前用 node state.mjs show 查版本号。'
+      : '先读 STATE.md（所有角色必读）和本角色的专项规则：' + ROLE_RULES[task.role].join('、') + '。其他规则文件与你无关，不必阅读。用 node state.mjs problem、plan、show 读契约、计划和状态，按需用 lessons 查阅经验。',
     '按 STATE.md 认领任务，未成功认领不得开始。评审先提交 first_read，再查看上游证据。',
     '技能从共享研究目录的 skills/<id>/ 读取。若有 ORCA.md 先读跨平台说明，再读完整 SKILL.md 和所需参考资料。文件内相对路径从引用文件所在目录解析。未授权时不要安装依赖、执行脚本或保存凭据。',
     '可选技能目录：' + path.join(root, 'skills', 'index.json'),
     recommended.length ? '本角色建议优先查阅：' + recommended.join('、') : '',
     skills.length ? '全部已启用共享技能：' + skills.map(s => s.id).join('、') : '本次研究未启用共享技能。',
     '契约只由用户确认修改；计划只写仍有效的待办；状态只反映当前事实；可复用的观察与建议单独用 learn 追加到 lessons.jsonl。',
-    '完成后根据协作图和证据选择下一步，提交交接，并立即通过 orca agent send 或 orca agent launch 通知本次返回的各个接手角色且确认命令成功（旧会话不可达时立即改用 launch 启动新会话）。不得启动 Python 调度器。',
+    '完成后根据角色文件中的交接条件和证据选择下一步，提交 handoff 后即可结束。插件会自动启动接手角色，不要自己运行 orca agent launch 或 orca agent send。',
     profile
   ].filter(Boolean).join('\n')
 }
@@ -882,5 +928,13 @@ function updateMemory(root, change) {
   if (JSON.stringify(plan) !== previousPlan) replace(root, 'plan.json', plan)
   if (hadProblemFile && JSON.stringify(problem) !== previousProblem) replace(root, 'problem.json', problem)
   replace(root, 'state.json', s)
+  const event = { rev: s.rev, action, task: change.task, actor }
+  if (task) Object.assign(event, { role: task.role, idea_id: task.idea_id, round: task.round || 1 })
+  if (change.evidence) event.evidence = change.evidence
+  if (['handoff', 'deliver'].includes(action)) event.decision = decisionOf(root, change.evidence)
+  if (change.message) event.message = change.message
+  if (action === 'learn') event.message = change.takeaway
+  if (next.length) event.next = next.map(t => ({ id: t.id, role: t.role, idea_id: t.idea_id, round: t.round, ...(t.fix && { fix: t.fix.kind }) }))
+  appendEvent(root, event)
   return { ...s, next }
 }

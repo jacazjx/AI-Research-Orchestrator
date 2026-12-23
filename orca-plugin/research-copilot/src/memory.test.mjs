@@ -6,7 +6,7 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { apply, contacts, current, readPlan, readProblem, readLessons, initialize, routesFor, extractProblemPatch, WORKFLOW_ROLES as roles } from './memory.mjs'
+import { apply, contacts, current, readPlan, readProblem, readLessons, initialize, routesFor, extractProblemPatch, taskPrompt, ROLE_RULES, WORKFLOW_ROLES as roles } from './memory.mjs'
 
 const workflow = fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8')
 
@@ -53,7 +53,10 @@ function taskData(task, to) {
     choice:'Spare time', reason:'Explains the gap', page:'manuscript/opening.md',
     figure:{derivation:'An algebraic example in paragraph 1'}, preview:'manuscript/draft.md',
     objection:'Weak contrast', missing_evidence:'Matched comparison',
-    questions, control_check:'Fixed batch on identical inputs', value:{decision, headline:'Latency',
+    questions, control_check:'Fixed batch on identical inputs',
+    known_answer_check: { fixture:'src/checks/A.1', command:'python src/checks/A.1/run.py',
+      stages:['load','decide','report'], rerun:true, passed:true, comparisons:'src/eval/comparisons.json' },
+    value:{decision, headline:'Latency',
       strongest_objection:'GPU untested', findings:[finding]},
     manuscript_version:'paper-v2', story:{claim_ids:['C1'], title:'Batch selection', question:'Latency?',
       mechanism:'Batch size', main_comparison:'Fixed', boundary:'CPU', mechanism_figure:'Figure 1'},
@@ -67,11 +70,12 @@ function score(task, overrides = {}) {
       .map(id => [id, { score: 3, basis: 'Table 4 compared to Reference 2' }]))
   const base = {
     manuscript_version: 'paper-v2', confidence: 'Partial coverage', blocking_ids: [],
+    issues: [],
+    response_assessment: 'The revision clarifies the scope and resolves R1.',
     recommendation: task.role === 'peer_reviewer' ? 'revise' : 'release',
     readiness:'ready', scientific_value:'Useful under load', objection_resolution:'Table 3 addresses fixed batch',
     scoring: { comparison: 'comparison.json', mode: 'official', overall: '4',
-      rationale: 'Missing matched controls', dimensions, confidence_level: 'medium',
-      response_assessment: 'The revision clarifies the scope and resolves R1.' }
+      rationale: 'Missing matched controls', dimensions, confidence_level: 'medium' }
   }
   return { task_id: task.id, role: task.role, idea_id: task.idea_id, data: { ...base, ...overrides } }
 }
@@ -83,7 +87,14 @@ function finishEvidence(root, task, step, index = 0, to) {
     return rel
   }
   step('first_read', firstRead, index)
-  writeReview(root, task, 'comparison.json', comparison())
+  const prior = fs.readdirSync(path.join(root, 'artifacts')).find(id => {
+    const file = path.join(root, 'artifacts', id, 'comparison.json')
+    return id !== task.id && fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).mode === 'venue_full'
+  })
+  writeReview(root, task, 'comparison.json', prior ? {
+    mode: 'venue_delta', manuscript_version: 'paper-v2', target,
+    base_comparison: 'artifacts/' + prior + '/comparison.json', audited_base: true, delta_summary: 'Verified base pool'
+  } : comparison())
   step('compare', {}, index)
   writeReview(root, task, 'result.json', score(task))
   return 'artifacts/' + task.id + '/result.json'
@@ -97,6 +108,9 @@ function create(t) {
   initialize(root, routes)
   fs.mkdirSync(path.join(root,'artifacts'), {recursive:true})
   fs.mkdirSync(path.join(root,'manuscript'))
+  fs.mkdirSync(path.join(root,'src','checks','A.1'), {recursive:true})
+  fs.mkdirSync(path.join(root,'src','eval'), {recursive:true})
+  fs.writeFileSync(path.join(root,'src','eval','comparisons.json'), JSON.stringify({comparisons:[]}))
   for (const name of ['opening.md','draft.md']) fs.writeFileSync(path.join(root,'manuscript',name), '# Example')
   fs.writeFileSync(path.join(root,'artifacts/paired.csv'), 'claim,delta\nC1,-1')
   const step = (action, fields = {}, index = 0) => {
@@ -224,10 +238,11 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
     fs.unlinkSync(path.join(root, 'artifacts', task.id, 'result.json'))
     compare(data)
 
-    // Test venue_delta referencing a saved verified venue_full comparison.
+    // Test venue_delta referencing a saved verified venue_full comparison, and reject a second venue_full for the same target.
     const baseDir = path.join(root, 'artifacts', 't-prev')
     fs.mkdirSync(baseDir, { recursive: true })
     fs.writeFileSync(path.join(baseDir, 'comparison.json'), JSON.stringify(data))
+    assert.throws(() => compare(data), /已有该投稿目标的对照样本/)
     const delta = {
       mode: 'venue_delta',
       manuscript_version: 'paper-v2',
@@ -260,10 +275,10 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
     assert.throws(() => handoff(), /版本/)
     result.data.manuscript_version = data.manuscript_version
     if (role === 'meta_reviewer') {
-      result.data.scoring.response_assessment = ''
+      result.data.response_assessment = ''
       save()
-      assert.throws(() => handoff(), /回应/)
-      result.data.scoring.response_assessment = 'The clarified method resolves R2.'
+      assert.throws(() => handoff(), /response_assessment/)
+      result.data.response_assessment = 'The clarified method resolves R2.'
       result.data.blocking_ids = ['R1']
       result.data.recommendation = 'release'
       save()
@@ -271,12 +286,15 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
       result.data.blocking_ids = []
     } else {
       result.data.recommendation = 'accept'
-      result.data.issues = [{ severity: 'major', category: 'readability' }]
+      result.data.issues = [{ id: 'R1', severity: 'major', category: 'readability', location: 'Sec 2', concern: 'Unclear', resolution_test: 'Define symbols' }]
       save()
       assert.throws(() => handoff(), /可读性/)
       result.data.recommendation = 'revise'
     }
-    save()
+    // Scores are optional: omitting scoring still passes handoff.
+    const withoutScore = structuredClone(result)
+    delete withoutScore.data.scoring
+    writeReview(root, task, 'result.json', withoutScore)
     assert.equal(handoff().next.length, 1)
   })
 }
@@ -837,7 +855,7 @@ test('a plan replaces obsolete instructions, status forgets resolved questions, 
   const handoff = pass('novelty_critic')
   const plan = readPlan(root)
   assert.deepEqual(plan.steps, { [handoff.next[0].id]: 'evaluate' })
-  assert.deepEqual(fs.readdirSync(dir).sort(), ['lessons.jsonl','plan.json','problem.json','state.json'])
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['events.jsonl','lessons.jsonl','plan.json','problem.json','state.json'])
   assert.ok(fs.readFileSync(path.join(dir, 'lessons.jsonl'), 'utf8').startsWith(earlier))
   assert.deepEqual(readLessons(root).map(({kind, observation, takeaway}) => ({kind, observation, takeaway})), [first, second])
   const state = current(root)
@@ -914,4 +932,48 @@ test('parallel role windows are addressable by candidate and recovery retires on
   assert.deepEqual(windows().map(w => w.address), ['term_2'])
   step('cancel')
   assert.deepEqual(windows(), [])
+})
+
+test('experiment_critic must verify a known-answer fixture and comparisons file before scaling or advancing', t => {
+  const { root, step } = create(t)
+  step('claim', { actor: 's1' })
+  step('brief', { actor: 's1', title: 'Check', research_goal: '验证已知答案样例' })
+  step('handoff', { actor: 's1', next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'run subset' }] })
+  step('claim', { actor: 's2' })
+  step('handoff', { actor: 's2', next: [{ role: 'experiment_critic', idea_id: 'A.1', request: 'audit' }] })
+  const task = step('claim', { actor: 's3' }).tasks[0]
+  const write = extra => writeReview(root, task, 'result.json', {
+    task_id: task.id, role: 'experiment_critic', idea_id: 'A.1',
+    data: { control_check: 'fixed', outcome: 'supported', ...extra }
+  })
+  write({})
+  assert.throws(() => step('handoff', { actor: 's3', scale_to_fullset: true,
+    next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'fullset' }] }), /已知答案样例/)
+  write({ known_answer_check: { fixture: 'src/checks/missing', command: 'python run.py',
+    stages: ['load', 'decide', 'report'], rerun: true, passed: true, comparisons: 'src/eval/comparisons.json' } })
+  assert.throws(() => step('handoff', { actor: 's3', scale_to_fullset: true,
+    next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'fullset' }] }), /找不到/)
+  write({ known_answer_check: { fixture: 'src/checks/A.1', command: 'python src/checks/A.1/run.py',
+    stages: ['load', 'decide', 'report'], rerun: true, passed: true, comparisons: 'src/eval/comparisons.json' } })
+  const passed = step('handoff', { actor: 's3', scale_to_fullset: true,
+    next: [{ role: 'experiment_coder', idea_id: 'A.1', request: 'fullset' }] })
+  assert.equal(passed.tasks[0].role, 'experiment_coder')
+})
+
+test('taskPrompt scopes rule files to the assigned role and points to existing rules', t => {
+  const rulesDir = new URL('../', import.meta.url)
+  for (const [role, files] of Object.entries(ROLE_RULES)) {
+    assert.ok(files.length > 0, role)
+    for (const rel of files) {
+      assert.ok(fs.existsSync(new URL(rel, rulesDir)), role + ' missing ' + rel)
+    }
+  }
+  const { root } = create(t)
+  fs.mkdirSync(path.join(root, 'prompts', 'roles'), { recursive: true })
+  fs.mkdirSync(path.join(root, 'skills'), { recursive: true })
+  fs.writeFileSync(path.join(root, 'skills', 'index.json'), JSON.stringify({ skills: [] }))
+  fs.writeFileSync(path.join(root, 'prompts', 'roles', 'experiment_coder.md'), '# Experiment Coder\n')
+  const prompt = taskPrompt(root, { id: 't1-1', role: 'experiment_coder', idea_id: 'A.1', state: 'ready', round: 1 })
+  assert.match(prompt, /rules\/experiments\.md/)
+  assert.doesNotMatch(prompt, /SCORING\.md|rules\/writing\.md/)
 })

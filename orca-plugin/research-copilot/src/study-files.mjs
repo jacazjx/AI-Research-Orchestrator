@@ -10,7 +10,7 @@ export const template = fileURLToPath(new URL('../WORKFLOW.md', import.meta.url)
 export function promptFiles() {
   const root = path.resolve(path.dirname(template), '..', '..')
   const source = path.join(root, 'prompts')
-  if (!fs.existsSync(path.join(root, 'research_copilot', '__init__.py'))) {
+  if (!fs.existsSync(path.join(source, 'common.md'))) {
     return JSON.parse(fs.readFileSync(path.join(path.dirname(template), 'role-prompts.json'), 'utf8'))
   }
   const files = ['common.md', ...Object.keys(WORKFLOW_ROLES).map(id => 'roles/' + id + '.md')]
@@ -23,6 +23,7 @@ export function snapshotWorkflow(root, roles, content, graph) {
   for (const file of ['STATE.md', 'SCORING.md']) {
     fs.copyFileSync(path.join(path.dirname(template), file), path.join(root, file))
   }
+  fs.cpSync(path.join(path.dirname(template), 'rules'), path.join(root, 'rules'), { recursive: true })
   for (const file of ['memory.mjs', 'state.mjs', 'review.mjs', 'decisions.mjs', 'solution.mjs']) {
     fs.copyFileSync(path.join(path.dirname(template), 'src', file), path.join(root, file))
   }

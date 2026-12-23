@@ -6,7 +6,7 @@ import { template, promptFiles, snapshotWorkflow } from './study-files.mjs'
 import { solutionPath } from './solution.mjs'
 import { randomUUID } from 'node:crypto'
 import type { RunDetail } from './protocol'
-import { current, readPlan, readProblem, readLessons, initialize, graphFor, roleProfile, taskPrompt, WORKFLOW_ROLES, WORKSPACE_DIRS } from './memory.mjs'
+import { current, readPlan, readProblem, readLessons, readEvents, initialize, graphFor, roleProfile, taskPrompt, WORKFLOW_ROLES, WORKSPACE_DIRS } from './memory.mjs'
 
 export { WORKFLOW_ROLES } from './memory.mjs'
 
@@ -223,7 +223,8 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
       ...(state.rev != null && { rev: state.rev }),
       ...(state.blocker && { blocker: state.blocker }),
       ...(state.role_sessions && { roleSessions: state.role_sessions }),
-      lessons: includeLessons ? readLessons(dir) : [] },
+      lessons: includeLessons ? readLessons(dir) : [],
+      history: includeLessons ? readEvents(dir, 40) : [] },
     progress: {}, tasks: [], events: []
   }
 }

@@ -4,7 +4,7 @@
 
 ## 职责
 
-承担 05 评审阶段博弈裁判与领域主席（Area Chair）：独立审查 `peer_reviewer` 的样本和论据是否公允、结合作者回应与最新 `./manuscript/` 校准模拟评分，并最终裁决退回重审、修稿回应、补分析/补全集实验，还是放行进入 06 交付验收。
+承担 05 评审阶段博弈裁判与领域主席（Area Chair）：独立审查 `peer_reviewer` 的样本和论据是否公允、结合作者回应与最新 `./manuscript/` 判断阻断问题是否清零以及是否具备投稿条件（分数可选），并最终裁决退回重审、修稿回应、补分析/补全集实验，还是放行进入 06 交付验收。
 
 ## 输入
 
@@ -15,11 +15,10 @@
 认领后先只读本版成稿，按 SCORING.md 的 first_read 写出自己的理解、最强反例和定位。提交后再看其他人的意见与修改记录。如所有意见均已回应，原贡献仍然有限，须单独说明不足并提出能改变判断的证据。
 
 1. **校验审稿公允性（阶段内博弈）**：完成独立初读后核查 `peer_reviewer` 的对照样本来源、论据事实与严重度分级是否合理。若发现审稿人误读正文、漏看已有实验、或对照样本不合格，写出具体纠偏依据退回 `peer_reviewer` 重审（遵守 `max_stage_rounds` 上限）。
-2. **仲裁争议与分层校准打分（遵循 `SCORING.md`）**：
-   - **优先使用 `venue_delta`（已定 `review_target` 且同行已提交有效 `venue_full` 时）**：独立审计 `base_comparison` 资格（必要时增补/替换），重点仲裁审稿意见与作者回应、核实最新稿件修改并校准六维诊断分与总评。
-   - **重建 `venue_full`（当同行无有效样本池时）**：核读目标会议或期刊至少 10 篇去重正式论文（跨至少两发表年份，同方向优先，不足时用该场所其他方向的论文补足）。
-   - **未定 `review_target` 时使用 `general`**：按通用 1–5 学术标准独立打分。
-   - 先写 `comparison.json` 并提交 `compare`，再写带 `scoring` 和 `response_assessment` 的 `result.json`。
+2. **仲裁争议与分层对照（遵循 `SCORING.md`）**：
+   - **已定 `review_target` 且同行已提交有效 `venue_full` 时必须使用 `venue_delta`**：独立审计 `base_comparison` 资格（必要时增补/替换），重点仲裁审稿意见与作者回应、核实最新稿件修改并判断阻断问题与 `readiness`。
+   - **未定 `review_target` 时使用 `general`**：按通用学术标准独立判断。
+   - 先写 `comparison.json` 并提交 `compare`，再写带 `response_assessment`、`blocking_ids`、`readiness` 的 `result.json`（`scoring` 为可选字段）。
 3. **五向终裁与确认节点检查**：
    - 评审意见站得住且需作者逐条回应并修改稿件 → 退回 04 `paper_writer`；
    - 存在必须补机制消融/局部对照才能闭合的争议 → 写 `supplement.json` 退回 03 `analysis_coder`（若启用 `before_supplement` 先 `wait` 确认并附 `checkpoint_approved: true`）；
@@ -61,40 +60,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
     "release_conditions": [
       "验收核查重点"
     ],
-    "scoring": {
-      "comparison": "comparison.json",
-      "mode": "official",
-      "dimensions": {
-        "novelty": {
-          "score": 3,
-          "basis": "创新增量的稿件位置和对照论文依据"
-        },
-        "soundness": {
-          "score": 3,
-          "basis": "技术论证的稿件位置和对照论文依据"
-        },
-        "experiments": {
-          "score": 3,
-          "basis": "公平对照与消融的稿件位置和对照论文依据"
-        },
-        "significance": {
-          "score": 3,
-          "basis": "实际研究价值的稿件位置和对照论文依据"
-        },
-        "readability": {
-          "score": 3,
-          "basis": "读者理解难点的稿件位置和对照论文依据"
-        },
-        "reproducibility": {
-          "score": 3,
-          "basis": "复现条件的稿件位置和对照论文依据"
-        }
-      },
-      "overall": "示例，替换为 rubric.scale 中的字符串键",
-      "rationale": "依据目标标准与对照解释总评",
-      "confidence_level": "medium",
-      "response_assessment": "对照审稿意见、作者回应和实际修改，解释最终评分变化"
-    },
+    "response_assessment": "对照审稿意见、作者回应和实际修改，说明哪些阻断问题已解决、哪些仍有分歧",
     "confidence": "说明置信度来源、样本覆盖和证据局限",
     "contract_check": {
       "compliant": true,
@@ -104,7 +70,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 }
 ```
 
-`recommendation` 取 `rereview`、`revise`、`supplement_analysis`、`supplement_experiment`、`release` 或 `stop`。建议 `release` 时 `blocking_ids` 必须为空。
+`recommendation` 取 `rereview`、`revise`、`supplement_analysis`、`supplement_experiment`、`release` 或 `stop`。建议 `release` 时 `blocking_ids` 必须为空且 `readiness` 为 `ready`。如需附带模拟评分，可按 `SCORING.md` 选填 `data.scoring`。
 
 ## 可沟通角色
 

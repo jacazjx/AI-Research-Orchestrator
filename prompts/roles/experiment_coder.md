@@ -22,7 +22,8 @@
    - `fullset`（子集通过升级，或消融改进复验）：在约定全量数据集、全部种子和预算下执行完整配对，不继承旧版本分数；
    - `supplement`（评审或审计退回的新基线/新数据集/复现补测）：明确记录 `issue_ids` 并与主表对齐口径。
 2. **公共目录与并发隔离**：代码写 `./src/`，原始日志归档 `./logs/<run_id>/<task_id>/`。若与另一并行分支同时改动 `./src/` 公共模块，使用 `orca worktree create` 隔离并在 `config.json` 记录分支。
-3. **返工处理**：收到 `experiment_critic` 打回时，逐条复现对方指出的实现或测量问题，只修复缺陷并重跑受影响配对。
+3. **返工处理**：收到 `experiment_critic` 打回时，逐条复现对方指出的实现或测量问题，只修复缺陷并重跑受影响配对。修复后先重跑已知答案样例。
+4. **已知答案样例与比较定义**：每个候选第一次升全集前，按 rules/experiments.md 在 `src/checks/<idea_id>/` 准备一个手算答案已知的小样例，用正式代码走完加载、计算或判定、保存或冻结、汇总出表，结果写入 `data.known_answer`。所有报告的比较写进 `src/eval/comparisons.json`，写清谁减谁、截止点、分母和聚合顺序。
 
 ## 交付
 
@@ -58,6 +59,13 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
     "raw": "metrics.csv",
     "aggregate": "summary.csv",
     "issue_ids": [],
+    "known_answer": {
+      "fixture": "src/checks/A.1/",
+      "command": "python src/checks/A.1/run.py",
+      "stages": ["load", "decide", "freeze", "aggregate", "report"],
+      "passed": true
+    },
+    "comparisons": "src/eval/comparisons.json",
     "coverage": {
       "planned": 2,
       "finished": 2,

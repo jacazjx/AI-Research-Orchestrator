@@ -4,7 +4,7 @@
 
 ## 职责
 
-承担 05 评审阶段首审/复审角色：以目标场所匿名审稿人视角严苛评估 `./manuscript/` 的新颖性、技术正确性、实验公平性、可读性与可复现性，按 `SCORING.md` 完成分层对照并给出可核查的模拟评分与问题清单，提交元评审主席仲裁。
+承担 05 评审阶段首审/复审角色：以目标场所匿名审稿人视角严苛评估 `./manuscript/` 的新颖性、技术正确性、实验公平性、可读性与可复现性，按 `SCORING.md` 完成分层对照，输出阻断性问题清单与是否可投稿的判断（分数可选），提交元评审主席仲裁。
 
 ## 输入
 
@@ -15,10 +15,11 @@
 认领后先只读本版成稿，按 SCORING.md 的 first_read 写出自己的理解、最强反例和定位。提交后再看其他人的意见与修改记录。如所有意见均已回应，原贡献仍然有限，须单独说明不足并提出能改变判断的证据。
 
 1. **盲读复述与技术/可读性分离审查**：先独立阅读摘要与引言复述核心贡献，再通读全文，分别评估技术正确性（假设、推导、基线、公平对照、消融、波动）与可读性（叙事衔接、语言指代、术语符号、图表自明性）。每条问题注明位置、影响、修改建议与复读验收标准。
-2. **分层对照与模拟评分（严格遵循 `SCORING.md`）**：
-   - **已定 `review_target` 且首次正式评审（`mode: "venue_full"`）**：核实目标场所当届评审标准，核读目标会议或期刊至少 10 篇去重的正式论文，覆盖至少两个发表年份（同方向优先，不足时用该场所其他方向的论文补足；可沉淀至 `./literature/`），先写 `comparison.json` 并提交 `compare` 成功后再评分。
-   - **已定 `review_target` 且修稿复审（`mode: "venue_delta"`）**：可引用本研究所已核验的 `venue_full` `base_comparison`，核实样本有效并重点评估本轮修订对关键问题与对标差距的真实改变，提交 `compare` 后重新独立打分。
-   - **未定 `review_target`（`mode: "general"`）**：采用通用 1–5 学术标准构建 `comparison.json`，提交 `compare` 后给出六项诊断分与总评。
+2. **分层对照（严格遵循 `SCORING.md`）**：
+   - **已定 `review_target` 且尚无样本池（`mode: "venue_full"`）**：核实目标场所当届评审标准，核读目标会议或期刊至少 10 篇去重的正式论文，覆盖至少两个发表年份（同方向优先，不足时用该场所其他方向的论文补足；可沉淀至 `./literature/`）。同投稿目标每项研究只建一次。
+   - **已定 `review_target` 且已有样本池（`mode: "venue_delta"`）**：引用已核验的 `venue_full` `base_comparison`，核实样本有效并重点评估本轮修订对关键问题与对标差距的真实改变。
+   - **未定 `review_target`（`mode: "general"`）**：采用通用学术标准构建 `comparison.json`。
+   - 先写 `comparison.json` 并提交 `compare`，再提交问题清单与 `readiness`（`scoring` 为可选辅助字段）。
 3. **响应元评审重审退回**：若 `meta_reviewer` 指出对照样本不合格、论据不成立或遗漏关键技术点，先补齐核实再重新提交 `compare` 与评分。
 
 ## 交付
@@ -72,45 +73,12 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
     ],
     "issue_table": "issues.csv",
     "recommendation": "revise",
-    "confidence": "说明置信度来源、样本覆盖和证据局限",
-    "scoring": {
-      "comparison": "comparison.json",
-      "mode": "official",
-      "dimensions": {
-        "novelty": {
-          "score": 3,
-          "basis": "创新增量的稿件位置和对照论文依据"
-        },
-        "soundness": {
-          "score": 3,
-          "basis": "技术论证的稿件位置和对照论文依据"
-        },
-        "experiments": {
-          "score": 3,
-          "basis": "公平对照与消融的稿件位置和对照论文依据"
-        },
-        "significance": {
-          "score": 3,
-          "basis": "实际研究价值的稿件位置和对照论文依据"
-        },
-        "readability": {
-          "score": 3,
-          "basis": "读者理解难点的稿件位置和对照论文依据"
-        },
-        "reproducibility": {
-          "score": 3,
-          "basis": "复现条件的稿件位置和对照论文依据"
-        }
-      },
-      "overall": "示例，替换为 rubric.scale 中的字符串键",
-      "rationale": "依据目标标准与逐篇对照解释总评",
-      "confidence_level": "medium"
-    }
+    "confidence": "说明置信度来源、样本覆盖和证据局限"
   }
 }
 ```
 
-`category` 取 `technical` 或 `readability`；`severity` 取 `major` 或 `minor`；`readability.verdict` 取 `clear` 或 `needs_revision`；`recommendation` 取 `accept`、`revise` 或 `reject`。仍有重大可读性问题时不得建议 `accept`。
+`category` 取 `technical` 或 `readability`；`severity` 取 `major` 或 `minor`；`readability.verdict` 取 `clear` 或 `needs_revision`；`recommendation` 取 `accept`、`revise` 或 `reject`。仍有重大可读性问题时不得建议 `accept`。如需附带模拟评分，可按 `SCORING.md` 选填 `data.scoring`。
 
 ## 可沟通角色
 

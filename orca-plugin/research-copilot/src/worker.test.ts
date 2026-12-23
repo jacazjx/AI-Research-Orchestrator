@@ -111,11 +111,7 @@ test('the run picker hides legacy results without deleting them', async () => {
   assert.ok(fs.existsSync(path.join(project, '.research', 'runs', 'r1', 'run.json')))
   assert.equal(listed.problems.length, 1)
   assert.equal(listed.problems[0].id, 'demo')
-
-  const detail: any = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
-  assert.equal(detail.run.title, 'Demo Run')
-  assert.equal(detail.progress.limitations.length, 1)
-  assert.equal(detail.events.length, 1)
+  await assert.rejects(() => worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' }), /run not found/)
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
   fs.rmSync(project, { recursive: true, force: true })
@@ -177,132 +173,6 @@ test('a completed study can open its published solution without changing its fro
     await worker.deactivate()
     fs.rmSync(project,{recursive:true,force:true})
   }
-})
-
-test('control actions update the run record through the Python CLI', async () => {
-  const project = makeProject()
-  const otherProject = makeProject()
-  const results = baseHostResults(project, 'Demo Project')
-  results['workspace.list'].workspaces.push({
-    id: 'w2',
-    path: otherProject,
-    name: 'other',
-    kind: 'worktree',
-    branch: 'main',
-    hostId: 'local',
-    project: 'Other Project',
-    projectId: 'p2'
-  })
-  results['project.list'].projects.push({
-    id: 'p2',
-    name: 'Other Project',
-    kind: 'folder',
-    hostId: 'local',
-    path: otherProject,
-    hidden: false
-  })
-  results['terminal.create'] = { terminalId: 'term-1' }
-  const host = mockHost({ capabilities: CAPS, results })
-  const worker = await mountWorker(main, { host })
-
-  const focusedRun = path.join(project, '.research', 'runs', 'r1', 'run.json')
-  const otherRun = path.join(otherProject, '.research', 'runs', 'r1', 'run.json')
-  const focusedBefore = fs.readFileSync(focusedRun, 'utf-8')
-  const otherBefore = fs.readFileSync(otherRun, 'utf-8')
-  for (const workspaceId of ['w2', 'w1']) {
-    const stale: any = await worker.request('run.control', { runId: 'r1', projectPath: otherProject, workspaceId, action: 'pause' })
-    assert.equal(stale.ok, false)
-    assert.equal(fs.readFileSync(focusedRun, 'utf-8'), focusedBefore)
-    assert.equal(fs.readFileSync(otherRun, 'utf-8'), otherBefore)
-  }
-
-  const paused: any = await worker.request('run.control', { runId: 'r1', projectPath: project, workspaceId: 'w1', action: 'pause' })
-  assert.equal(paused.ok, true, paused.message)
-  assert.equal(paused.detail.run.status, 'paused')
-  const afterPause = JSON.parse(fs.readFileSync(path.join(project, '.research', 'runs', 'r1', 'run.json'), 'utf-8'))
-  assert.equal(afterPause.control.paused, true)
-
-  const resumed: any = await worker.request('run.control', { runId: 'r1', projectPath: project, workspaceId: 'w1', action: 'resume' })
-  assert.equal(resumed.ok, true, resumed.message)
-  assert.equal(resumed.detail.run.status, 'running')
-
-  const reassigned: any = await worker.request('run.control', {
-    runId: 'r1', projectPath: project, workspaceId: 'w1',
-    action: 'reassign',
-    role: 'subset_coding',
-    agent: 'codex'
-  })
-  assert.equal(reassigned.ok, true, reassigned.message)
-  const afterReassign = JSON.parse(fs.readFileSync(path.join(project, '.research', 'runs', 'r1', 'run.json'), 'utf-8'))
-  assert.equal(afterReassign.config.agents.subset_coding.agent, 'codex')
-  assert.equal(afterReassign.config.agent_overrides.subset_coding.agent, 'codex')
-
-  // Batch reassign updates every selected role in one control call.
-  const batchReassigned: any = await worker.request('run.control', {
-    runId: 'r1', projectPath: project, workspaceId: 'w1',
-    action: 'reassign',
-    roles: ['ablation_coding', 'fullset_coding'],
-    agent: 'claude',
-    model: 'claude-opus-5',
-    effort: 'high'
-  })
-  assert.equal(batchReassigned.ok, true, batchReassigned.message)
-  const afterBatch = JSON.parse(fs.readFileSync(path.join(project, '.research', 'runs', 'r1', 'run.json'), 'utf-8'))
-  for (const role of ['ablation_coding', 'fullset_coding']) {
-    assert.equal(afterBatch.config.agents[role].agent, 'claude')
-    assert.equal(afterBatch.config.agents[role].model, 'claude-opus-5')
-    assert.equal(afterBatch.config.agents[role].effort, 'high')
-    assert.equal(afterBatch.config.agent_overrides[role].agent, 'claude')
-  }
-
-  const created: any = await worker.request('run.create', {
-    problemPath: path.join(project, 'examples', 'demo', 'problem.json'),
-    adapter: 'mock',
-    runId: 'r2'
-  })
-  assert.equal(created.ok, true, created.message)
-  assert.equal(created.detail.run.run_id, 'r2')
-  const pool = path.join(project, '.research', 'runs', 'r2', 'skills')
-  const skillIndex = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf-8'))
-  assert.deepEqual(skillIndex.skills.map((skill: any) => skill.id),
-    ['literature-comparison', 'low-budget-experiment', 'evidence-audit', 'manuscript-writing', 'paper-figures-tables', 'revision-closure', 'literature-discovery', 'statistical-analysis', 'submission-preflight', 'reproducibility-handoff', 'paper-architecture-diagram', ...portableSkills, 'good-paper-taste'])
-  assert.ok(fs.existsSync(path.join(pool, 'evidence-audit', 'SKILL.md')))
-
-
-  // Dashboard creates a run in a chosen project (not the focused workspace).
-  const createdOther: any = await worker.request('run.create', {
-    projectPath: otherProject,
-    problemPath: path.join(otherProject, 'examples', 'demo', 'problem.json'),
-    adapter: 'mock',
-    runId: 'r3'
-  })
-  assert.equal(createdOther.ok, true, createdOther.message)
-  assert.equal(createdOther.detail.run.run_id, 'r3')
-  assert.ok(fs.existsSync(path.join(otherProject, '.research', 'runs', 'r3', 'run.json')))
-
-  const engine: any = await worker.request('run.engine', { runId: 'r2' })
-  assert.equal(engine.started, true, engine.message)
-  const engineOther: any = await worker.request('run.engine', {
-    runId: 'r3',
-    projectPath: otherProject,
-    workspaceId: 'w2'
-  })
-  assert.equal(engineOther.started, true, engineOther.message)
-  const termCalls = host.calls.filter((c) => c.method === 'terminal.create')
-  assert.equal(termCalls.length, 2)
-  const params: any = termCalls[0]?.params
-  assert.equal(params.workspaceId, 'w1')
-  assert.ok(String(params.command).includes('research_copilot run r2'))
-  // Plain `python` must not be wrapped in quotes: PowerShell rejects `"python" -m ...`.
-  assert.equal(String(params.command), 'python -m research_copilot run r2')
-  const paramsOther: any = termCalls[1]?.params
-  assert.equal(paramsOther.workspaceId, 'w2')
-  assert.ok(String(paramsOther.title).includes('ResearchCopilot'))
-  assert.ok(String(paramsOther.command).includes('research_copilot run r3'))
-  assert.deepEqual(worker.refusals, [])
-  await worker.deactivate()
-  fs.rmSync(project, { recursive: true, force: true })
-  fs.rmSync(otherProject, { recursive: true, force: true })
 })
 
 test('lists all projects, persists tags and opens a project workspace', async () => {
@@ -498,15 +368,10 @@ test('creates an empty problem pack, launches an agent to fill it and initialize
   assert.ok(fs.readFileSync(path.join(project, 'problem.md'), 'utf-8').includes('Agent 填写指引'))
   assert.ok(!fs.existsSync(path.join(project, 'examples', 'new-problem')))
   assert.ok(!fs.existsSync(path.join(project, 'examples')))
-  assert.ok(fs.existsSync(path.join(project, 'research_copilot', '__init__.py')))
-  assert.ok(fs.existsSync(path.join(project, 'prompts', 'common.md')))
   const template = JSON.parse(fs.readFileSync(problemFile, 'utf-8'))
   assert.equal(template.id, 'new-problem')
   assert.equal(template.title, '')
   assert.equal(template.research_question, '')
-  assert.equal(template.role_agents.subset_coding, 'claude')
-  assert.equal(template.role_agents.baseline_coding, undefined)
-  assert.equal(template.role_agents.validation_filter, undefined)
 
   let listed: any = await worker.request('runs.list', {})
   assert.equal(listed.problems.length, 1)
@@ -516,24 +381,6 @@ test('creates an empty problem pack, launches an agent to fill it and initialize
   const duplicate: any = await worker.request('problems.create', { mode: 'empty' })
   assert.equal(duplicate.ok, false)
   assert.equal(duplicate.problems.length, 1)
-
-  const exampleProject = fs.mkdtempSync(path.join(os.tmpdir(), 'st-plugin-example-'))
-  const example: any = await worker.request('problems.create', { mode: 'example', projectPath: exampleProject })
-  assert.equal(example.ok, true, example.message)
-  assert.ok(fs.existsSync(path.join(exampleProject, 'problem.json')))
-  assert.ok(fs.existsSync(path.join(exampleProject, 'problem.md')))
-  assert.ok(fs.existsSync(path.join(exampleProject, 'examples', 'bandits_fvtg_cp', 'benchmark', 'metrics.py')))
-  assert.ok(fs.existsSync(path.join(exampleProject, 'examples', '__init__.py')))
-  assert.ok(!fs.existsSync(path.join(exampleProject, 'examples', 'bandits_fvtg_cp', 'problem.json')))
-  assert.ok(!fs.existsSync(path.join(exampleProject, 'examples', 'bandits_fvtg_cp', 'problem.md')))
-  const exampleProblem = example.problems.find((p: any) => p.id === 'bandits-fvtg-cp')
-  assert.equal(exampleProblem.ready, true)
-  assert.equal(exampleProblem.relative, 'problem.json')
-  assert.equal(example.problems.length, 1)
-  const exampleAgain: any = await worker.request('problems.create', { mode: 'example', projectPath: exampleProject })
-  assert.equal(exampleAgain.ok, false)
-  assert.equal(exampleAgain.problems.length, 1)
-  fs.rmSync(exampleProject, { recursive: true, force: true })
 
   const fakeCliDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-fake-orca-'))
   const fakeCli = path.join(fakeCliDir, 'fake-orca.mjs')
@@ -694,8 +541,8 @@ test('creates an empty problem pack, launches an agent to fill it and initialize
   fs.rmSync(project, { recursive: true, force: true })
 })
 
-test('new research projects seed the example problem pack at the project root', async () => {
-  const project = makeProject()
+test('new research projects initialize WORKFLOW.md without legacy Python files', async () => {
+  const project = makeProject({ withRun: false })
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'st-plugin-newproj-'))
   const fakeCliDir = fs.mkdtempSync(path.join(os.tmpdir(), 'st-fake-orca-repo-'))
   const fakeCli = path.join(fakeCliDir, 'fake-orca.mjs')
@@ -705,29 +552,12 @@ test('new research projects seed the example problem pack at the project root', 
   try {
     const host = mockHost({ capabilities: CAPS, results: baseHostResults(project, 'Demo Project'), storage: {} })
     const worker = await mountWorker(main, { host })
-    const blank = await worker.request('projects.createResearch', { name: 'Blank Research', projectDir: parent, seedExample: false })
+    const blank = await worker.request('projects.createResearch', { name: 'Blank Research', projectDir: parent })
     assert.equal(blank.ok, true, blank.message)
     assert.ok(!fs.existsSync(path.join(blank.projectDir, 'examples')))
     assert.ok(!fs.existsSync(path.join(blank.projectDir, 'problem.json')))
     assert.ok(fs.existsSync(path.join(blank.projectDir, '.research_copilot', 'WORKFLOW.md')))
     assert.ok(!fs.existsSync(path.join(blank.projectDir, 'research_copilot')))
-
-    const created: any = await worker.request('projects.createResearch', {
-      name: 'My Research',
-      projectDir: parent,
-      seedExample: true
-    })
-    assert.equal(created.ok, true, created.message)
-    const projectDir = created.projectDir
-    assert.equal(projectDir, path.join(parent, 'My Research'))
-    assert.ok(fs.existsSync(path.join(projectDir, 'problem.json')))
-    assert.ok(fs.existsSync(path.join(projectDir, 'problem.md')))
-    assert.ok(fs.existsSync(path.join(projectDir, 'examples', 'bandits_fvtg_cp', 'benchmark', 'metrics.py')))
-    assert.ok(!fs.existsSync(path.join(projectDir, 'examples', 'bandits_fvtg_cp', 'problem.json')))
-    assert.ok(fs.existsSync(path.join(projectDir, 'research_copilot', '__init__.py')))
-    assert.ok(fs.existsSync(path.join(projectDir, 'prompts', 'common.md')))
-    const problem = JSON.parse(fs.readFileSync(path.join(projectDir, 'problem.json'), 'utf-8'))
-    assert.equal(problem.id, 'bandits-fvtg-cp')
     assert.deepEqual(worker.refusals, [])
     await worker.deactivate()
   } finally {
@@ -739,13 +569,13 @@ test('new research projects seed the example problem pack at the project root', 
   }
 })
 
-test('global agent settings apply to projects but project reassignment wins', async () => {
+test('global agent settings persist, reset and can be overridden on a study', async () => {
   try {
     fs.rmSync(TEST_GLOBAL_FILE, { force: true })
   } catch {
     // ignore
   }
-  const project = makeProject()
+  const project = makeProject({ withRun: false })
   const host = mockHost({
     capabilities: CAPS,
     results: baseHostResults(project, 'Demo Project')
@@ -759,7 +589,6 @@ test('global agent settings apply to projects but project reassignment wins', as
   assert.equal(initial.agents.novelty_critic.agent, 'codex')
   assert.equal(initial.agents.release_auditor.agent, 'codex')
 
-  // Global Agent cards allow duplicate Agents with independent model settings.
   const cardsSet: any = await worker.request('global.agentCards.set', {
     cards: [
       { id: 'c1', agent: 'claude', model: 'claude-opus-5' },
@@ -769,45 +598,19 @@ test('global agent settings apply to projects but project reassignment wins', as
   })
   assert.equal(cardsSet.ok, true, cardsSet.message)
   assert.equal(cardsSet.cards.length, 2)
-  assert.equal(cardsSet.cards[1].agent, 'claude')
   assert.equal(cardsSet.agents.meta_reviewer.model, 'claude-opus-5')
-  const withCards: any = await worker.request('global.agents.get', {})
-  assert.equal(withCards.agentCards.length, 2)
-  assert.equal(withCards.agentCards[0].agent, 'claude')
   const auto = await worker.request('global.agentCards.set', {
     cards: cardsSet.cards, roleUpdates: [{ role: 'meta_reviewer', clear: true }]
   })
   assert.equal(auto.overrides.meta_reviewer, undefined)
-  assert.equal(auto.cards.length, 2)
 
   const changed: any = await worker.request('global.agents.set', {
-    role: 'meta_reviewer',
-    agent: 'claude',
-    model: 'claude-opus-5'
+    role: 'meta_reviewer', agent: 'claude', model: 'claude-opus-5'
   })
   assert.equal(changed.ok, true, changed.message)
   assert.equal(changed.agents.meta_reviewer.agent, 'claude')
   assert.equal(changed.agents.meta_reviewer.model, 'claude-opus-5')
 
-  let detail: any = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
-  assert.equal(detail.run.agents.meta_reviewer.agent, 'claude')
-  assert.equal(detail.run.agents.meta_reviewer.model, 'claude-opus-5')
-
-  // Project-level model reassignment overrides the global setting.
-  const reassigned: any = await worker.request('run.control', {
-    runId: 'r1', projectPath: project, workspaceId: 'w1',
-    action: 'reassign',
-    role: 'meta_reviewer',
-    agent: 'codex',
-    model: 'gpt-6.3-astra'
-  })
-  assert.equal(reassigned.ok, true, reassigned.message)
-  await worker.request('global.agents.set', { role: 'meta_reviewer', agent: 'claude', model: 'claude-haiku-5-5' })
-  detail = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
-  assert.equal(detail.run.agents.meta_reviewer.agent, 'codex')
-  assert.equal(detail.run.agents.meta_reviewer.model, 'gpt-6.3-astra')
-
-  // Clearing a role override falls back to the problem-pack default.
   const cleared: any = await worker.request('global.agents.set', { role: 'meta_reviewer', clear: true })
   assert.equal(cleared.ok, true, cleared.message)
   assert.equal(cleared.agents.meta_reviewer.agent, 'antigravity')
@@ -821,22 +624,6 @@ test('global agent settings apply to projects but project reassignment wins', as
   assert.equal(reset.ok, true, reset.message)
   assert.equal(reset.agents.meta_reviewer.agent, 'antigravity')
   assert.equal(reset.agentCards.length, 0)
-  detail = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
-  assert.equal(detail.run.agents.meta_reviewer.agent, 'codex')
-  assert.equal(detail.run.agents.meta_reviewer.model, 'gpt-6.3-astra')
-
-  // Dragging the role to an Agent card clears the project model override.
-  const clearedModel: any = await worker.request('run.control', {
-    runId: 'r1', projectPath: project, workspaceId: 'w1',
-    action: 'reassign',
-    role: 'meta_reviewer',
-    agent: 'codex',
-    clearModel: true
-  })
-  assert.equal(clearedModel.ok, true, clearedModel.message)
-  detail = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
-  assert.equal(detail.run.agents.meta_reviewer.agent, 'codex')
-  assert.equal(detail.run.agents.meta_reviewer.model, undefined)
 
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
@@ -897,54 +684,6 @@ test('dashboard personalization validates, persists and resets', async () => {
   } catch {
     // ignore
   }
-})
-
-test('CLI calls prefer the bundled package over a stale project copy', async () => {
-  const project = makeProject()
-  // Simulate a project that still contains an old research_copilot copy (e.g. one
-  // without newer flags like --effort). `python -m` would otherwise import the
-  // project copy because cwd is first on sys.path.
-  const stale = path.join(project, 'research_copilot')
-  fs.mkdirSync(stale, { recursive: true })
-  fs.writeFileSync(path.join(stale, '__init__.py'), 'raise RuntimeError("stale project copy imported")\n')
-  fs.writeFileSync(
-    path.join(stale, '__main__.py'),
-    'import sys\nprint("error: unrecognized arguments: --effort", file=sys.stderr)\nsys.exit(2)\n'
-  )
-  const host = mockHost({ capabilities: CAPS, results: baseHostResults(project, 'Demo Project') })
-  const worker = await mountWorker(main, { host })
-
-  const listed: any = await worker.request('runs.list', {})
-  assert.equal(listed.projectKey, 'local::p1')
-
-  // Editing an existing card's settings keeps the same card id (in place).
-  const cardsSet: any = await worker.request('projects.agentCards.set', {
-    projectKey: listed.projectKey,
-    cards: [{ id: 'card:claude', agent: 'claude', model: 'claude-opus-5', effort: 'high' }]
-  })
-  assert.equal(cardsSet.ok, true, cardsSet.message)
-  const updated: any = await worker.request('run.control', {
-    runId: 'r1', projectPath: project, workspaceId: 'w1',
-    action: 'reassign',
-    role: 'peer_reviewer',
-    agent: 'claude',
-    model: 'claude-opus-5',
-    effort: 'high'
-  })
-  assert.equal(updated.ok, true, updated.message)
-  const detail: any = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
-  assert.equal(detail.run.agents.peer_reviewer.agent, 'claude')
-  assert.equal(detail.run.agents.peer_reviewer.model, 'claude-opus-5')
-  assert.equal(detail.run.agents.peer_reviewer.effort, 'high')
-  const focused: any = await worker.request('runs.list', {})
-  assert.equal(focused.agentCards.length, 1)
-  assert.equal(focused.agentCards[0].id, 'card:claude')
-  assert.equal(focused.agentCards[0].model, 'claude-opus-5')
-  assert.equal(focused.agentCards[0].effort, 'high')
-
-  assert.deepEqual(worker.refusals, [])
-  await worker.deactivate()
-  fs.rmSync(project, { recursive: true, force: true })
 })
 
 test('manages the skill catalog without touching frozen runs', async () => {
@@ -1096,9 +835,12 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       const example = JSON.parse(profile.sections[4].body.split('```json')[1].split('```')[0])
       assert.equal(example.role, profile.id)
       if (['peer_reviewer', 'meta_reviewer'].includes(profile.id)) {
-        assert.equal(example.data.scoring.comparison, 'comparison.json')
-        assert.equal(Object.keys(example.data.scoring.dimensions).length, 6)
-        assert.match(profile.sections[2].body, /至少 10 篇[\s\S]+同方向优先，不足时用该场所其他方向的论文补足/)
+        assert.ok(example.data.readiness && example.data.scientific_value && example.data.objection_resolution)
+        if (profile.id === 'peer_reviewer') {
+          assert.match(profile.sections[2].body, /至少 10 篇[\s\S]+同方向优先，不足时用该场所其他方向的论文补足/)
+        } else {
+          assert.ok(example.data.response_assessment && Array.isArray(example.data.blocking_ids))
+        }
       }
       assert.ok(Object.keys(example.data).length > 0)
       if (profile.id === 'peer_reviewer') {
@@ -1193,9 +935,10 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     const args = JSON.parse(fs.readFileSync(argsLog, 'utf8'))
     assert.deepEqual(args.slice(0, 8), ['agent','launch','--agent','codex','--model','gpt-test','--effort','high'])
     const prompt = args[args.indexOf('--prompt') + 1]
-    for (const token of [dir, project, 'src/', 'manuscript/', 'literature/', 'logs/', 'WORKFLOW.md', 'STATE.md', 'roles.json', 'state.mjs', 'research_intake']) {
+    for (const token of [dir, project, 'src/', 'manuscript/', 'literature/', 'logs/', 'WORKFLOW.md', 'STATE.md', 'rules/intake.md', 'state.mjs', 'research_intake']) {
       assert.ok(prompt.includes(token), token)
     }
+    assert.ok(fs.existsSync(path.join(dir, 'rules', 'experiments.md')))
     assert.ok(prompt.includes(path.join(dir, 'skills', 'index.json')))
     assert.match(prompt, /首个 Agent 专用.*grill-me/)
     assert.match(prompt, /# 研究需求访谈/)
@@ -1320,9 +1063,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.doesNotMatch(returned, /grill-me|# 研究需求访谈/)
     assert.ok(!JSON.parse(cli('session2', ['skills'])).some(s => s.id === 'grill-me'))
     assert.deepEqual(Object.keys(dashboard.globalAgents).sort(), diagramRoles)
-    assert.equal((await worker.request('run.engine', target)).started, false)
     assert.equal((await worker.request('run.control', { ...target, action: 'resume' })).ok, false)
-    assert.equal((await worker.request('run.create', { adapter: 'orca', problemPath: 'problem.json' })).ok, false)
     assert.equal(host.calls.filter(c => c.method === 'terminal.create').length, 0)
     assert.equal(fs.readFileSync(argsLog, 'utf8').trim().split('\n').length, 1)
     assert.deepEqual(worker.refusals, [])

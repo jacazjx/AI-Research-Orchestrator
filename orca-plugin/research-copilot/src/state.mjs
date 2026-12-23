@@ -1,7 +1,7 @@
 // Study-local controls. All participants call this from their own Orca session.
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { apply, availableSkills, contacts, current, parseChange, readPlan, readProblem, readLessons, repairPlanEncoding, taskPrompt } from './memory.mjs'
+import { apply, availableSkills, contacts, current, parseChange, readPlan, readProblem, readLessons, readEvents, repairPlanEncoding, taskPrompt } from './memory.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const [action, arg, role, rev] = process.argv.slice(2)
@@ -29,6 +29,8 @@ try {
     print(availableSkills(root))
   } else if (action === 'lessons') {
     print(readLessons(root, arg === 'all' ? Infinity : 30))
+  } else if (action === 'events') {
+    print(readEvents(root, arg === 'all' ? Infinity : 50))
   } else if (action === 'prompt') {
     const state = current(root)
     const task = state.tasks.find(t => t.id === arg && t.state === 'ready')
@@ -45,7 +47,7 @@ try {
       terminal_handle: change.action === 'claim' ? process.env.ORCA_TERMINAL_HANDLE : change.terminal_handle
     })
     print({ rev: updated.rev, status: updated.status, next: updated.next })
-  } else throw new Error('node state.mjs problem | plan | show | skills | contacts <role> | lessons [all] | claim <task> <role> <rev> | apply <file|-> | repair-encoding <task> <rev> <handoff.json> | prompt <task>')
+  } else throw new Error('node state.mjs problem | plan | show | skills | contacts <role> | lessons [all] | events [all] | claim <task> <role> <rev> | apply <file|-> | repair-encoding <task> <rev> <handoff.json> | prompt <task>')
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1

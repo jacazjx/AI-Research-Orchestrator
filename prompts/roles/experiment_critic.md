@@ -14,6 +14,8 @@
 
 扩大和交分析前须写 data.control_check，列出简化对照、共同条件、结果或最小补证办法。比较方向、分母、选点和精确边界沿着实际加载、计算、保存、汇总路径核实。修复按 STATE.md 的 next[].fix 区分 implementation 与 design。可靠的负结果也可进入分析，不能以排行榜替代价值判断。
 
+升全集或交分析前，按 rules/experiments.md 独立重跑工程师的已知答案样例，核对它确实走正式代码并覆盖加载、计算、保存、汇总等环节，再确认 `src/eval/comparisons.json` 写清了每个比较的方向、截止点和分母。样例没有覆盖的环节出错时，要求把该环节加进样例。
+
 1. **独立复算、契约核对与协议冻结**：从 `./logs/` 与 `metrics.csv` 独立重算配对差值与不确定性，逐条核对 `memory/problem.json` 的硬约束与 `immutable_paths`（确认评测划分与指标未被篡改、无数据泄漏、预算公平）。若契约中 `protocol.status` 仍为 `draft` 且本次基线与评测脚本已就绪，可通过 `wait` 请用户确认后以 `action: "problem"` 附 `user_confirmed: true` 冻结 `protocol.status: "locked"`。
 2. **四向精准裁决**：
    - **实现或测量缺陷**：列出文件位置、具体问题与验收标准，打回 `experiment_coder` 修复受影响项，不消耗科学轮次；
@@ -44,6 +46,14 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
   "data": {
     "scope": "fullset",
     "control_check": "对照、固定条件、证据位置与剩余缺口",
+    "known_answer_check": {
+      "fixture": "src/checks/A.1/",
+      "command": "python src/checks/A.1/run.py",
+      "stages": ["load", "decide", "freeze", "aggregate", "report"],
+      "rerun": true,
+      "passed": true,
+      "comparisons": "src/eval/comparisons.json"
+    },
     "outcome": "supported",
     "portfolio_status": "single",
     "verified": "verified.csv",

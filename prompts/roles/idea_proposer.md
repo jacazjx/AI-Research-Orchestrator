@@ -67,7 +67,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 判断与交接
 
-完成候选规格后立即提交 `handoff` 给 `novelty_critic` 并立刻拉起其会话；严禁停下等待用户指令。
+完成候选规格后立即提交 `handoff` 给 `novelty_critic`，插件会自动启动其会话；不要停下等待用户指令。
 
 {{workflow.handoffs}}
 

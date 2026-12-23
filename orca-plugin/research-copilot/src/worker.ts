@@ -8,6 +8,10 @@
 //   cross-agent settings shared by every project.
 import { execFile } from 'node:child_process'
 import { recordFirstWindow } from './memory.mjs'
+import { dispatchEnabled, dispatchStudy } from './dispatch.mjs'
+import { manageSkillLibrary } from './skills-library.mjs'
+
+const DISPATCH_INTERVAL_MS = Number(process.env.RESEARCH_COPILOT_DISPATCH_MS) || 20000
 import { describeSessions, desktopClient, openSession } from './session-links.mjs'
 import { WORKFLOW_ROLES, isStudy, prepareStudy, projectWorkflow, reassignStudy, roleProfiles, studyDetail, studySolutions } from './workflow'
 import { solutionPath } from './solution.mjs'
@@ -120,7 +124,7 @@ function detectPackageRoot(): string | null {
     const here = path.dirname(fileURLToPath(import.meta.url))
     // In a repo checkout the worker lives at <repo>/orca-plugin/research-copilot/src.
     const candidate = path.resolve(here, '..', '..', '..')
-    if (fs.existsSync(path.join(candidate, 'research_copilot', '__init__.py'))) {
+    if (fs.existsSync(path.join(candidate, 'prompts', 'common.md'))) {
       return candidate
     }
   } catch {
@@ -798,41 +802,6 @@ function copyDirRecursive(src: string, dest: string): void {
   }
 }
 
-// ---------------------------------------------------------------- CLI / runs
-async function cliSettings(orca: OrcaWorkerApi): Promise<{ python: string; module: string }> {
-  let settings: Record<string, any> = {}
-  try {
-    const res: any = await orca.host.call('settings.get', {})
-    settings = asRecord(res).settings || asRecord(res)
-  } catch {
-    settings = {}
-  }
-  const python = process.env.RESEARCH_COPILOT_PYTHON || String(settings.pythonCommand || 'python')
-  const module = String(settings.cliModule || 'research_copilot')
-  return { python, module }
-}
-
-function commandBinary(raw: string): string {
-  // Build a shell-safe executable token for the terminal command. A plain
-  // command like `python` or `py -3` must stay unquoted (PowerShell parses a
-  // leading quoted string as a value, causing `Unexpected token '-m'`).
-  let text = String(raw || '').trim() || 'python'
-  if (
-    text.length >= 2 &&
-    ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'")))
-  ) {
-    text = text.slice(1, -1).trim() || 'python'
-  }
-  const looksLikePath = /[\\/]/.test(text)
-  if (!looksLikePath || !/\s/.test(text)) return text
-  if (process.platform === 'win32') {
-    // Orca's Windows terminals use PowerShell; quoted executable paths need
-    // the call operator.
-    return `& "${text.replace(/"/g, '`"')}"`
-  }
-  return `'${text.replace(/'/g, `'\\''`)}'`
-}
-
 function pluginSkillPool(): string | undefined {
   try {
     const candidate = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills')
@@ -842,114 +811,13 @@ function pluginSkillPool(): string | undefined {
   }
 }
 
-function cliEnv(projectPath: string, pkgRoot: string | null): NodeJS.ProcessEnv {
-  // Prefer the bundled/development ResearchCopilot package over a possibly older
-  // copy that a user project may have copied into its own root. `python -m`
-  // puts cwd first on sys.path, so runCli also runs from pkgRoot when present.
-  const roots: string[] = []
-  if (pkgRoot) roots.push(pkgRoot)
-  if (projectPath && projectPath !== pkgRoot) roots.push(projectPath)
-  const existing = process.env.PYTHONPATH || ''
-  const skillPool = process.env.RESEARCH_COPILOT_SKILL_POOL || pluginSkillPool()
-  return {
-    ...process.env,
-    ...(skillPool ? { RESEARCH_COPILOT_SKILL_POOL: skillPool } : {}),
-    RESEARCH_COPILOT_RESEARCH_ROOT: path.join(projectPath, '.research'),
-    PYTHONIOENCODING: 'utf-8',
-    PYTHONPATH: [...roots, existing].filter(Boolean).join(path.delimiter)
-  }
-}
-
-async function runCli(
-  orca: OrcaWorkerApi,
-  projectPath: string,
-  args: string[],
-  timeoutMs = 30000
-): Promise<{ ok: boolean; stdout: string; stderr: string }> {
-  const { python, module } = await cliSettings(orca)
-  const pkgRoot = detectPackageRoot()
-  // Run from the package root so `python -m research_copilot` always loads this
-  // plugin's ResearchCopilot package instead of a stale in-project copy (which
-  // would reject newer CLI flags such as --effort / --clear-model).
-  const cwd = pkgRoot || projectPath
+function skillLibrary(
+  action: 'list' | 'save' | 'set-enabled' | 'remove' | 'restore', request?: unknown
+): SkillListResult {
   try {
-    const { stdout, stderr } = await execFileAsync(python, ['-m', module, ...args], {
-      cwd,
-      env: cliEnv(projectPath, pkgRoot),
-      timeout: timeoutMs,
-      maxBuffer: 8 * 1024 * 1024,
-      windowsHide: true
-    })
-    return { ok: true, stdout: String(stdout || ''), stderr: String(stderr || '') }
-  } catch (error: any) {
-    return {
-      ok: false,
-      stdout: String(error?.stdout || ''),
-      stderr: String(error?.stderr || error?.message || String(error))
-    }
-  }
-}
-
-async function skillLibrary(
-  orca: OrcaWorkerApi, action: 'list' | 'save' | 'set-enabled' | 'remove' | 'restore', request?: unknown
-): Promise<SkillListResult> {
-  let temp: string | undefined
-  try {
-    const args = ['skill-library', action]
-    if (action !== 'list') {
-      const payload = JSON.stringify(request)
-      if (!payload || Buffer.byteLength(payload, 'utf-8') > 128 * 1024) {
-        return { ok: false, message: '技能内容过大或请求无效' }
-      }
-      temp = fs.mkdtempSync(path.join(os.tmpdir(), 'researchcopilot-skills-'))
-      const requestFile = path.join(temp, 'request.json')
-      fs.writeFileSync(requestFile, payload, { encoding: 'utf-8', mode: 0o600 })
-      args.push('--request', requestFile)
-    }
-    const root = detectPackageRoot() || (await requireProject(orca)).projectPath || os.homedir()
-    const result = await runCli(orca, root, args)
-    if (result.stdout.trim()) {
-      const data = JSON.parse(result.stdout)
-      if (data.ok === true && result.ok && Array.isArray(data.skills)) return data
-      if (data.ok === false && typeof data.message === 'string') return data
-    }
-    return { ok: false, message: result.stderr.trim().slice(0, 240) || '无法读取或保存技能库' }
+    return manageSkillLibrary(action, request)
   } catch (error) {
     return { ok: false, message: errorText(error) }
-  } finally {
-    if (temp) fs.rmSync(temp, { recursive: true, force: true })
-  }
-}
-
-function summarizeRun(run: Record<string, any>): RunSummary {
-  const state = asRecord(run.state)
-  const drafting = asRecord(state.drafting)
-  const integrity = asRecord(state.integrity)
-  const report = asRecord(integrity.report)
-  const best = asRecord(state.best_idea)
-  const control = asRecord(run.control)
-  return {
-    run_id: String(run.run_id || ''),
-    problem_id: run.problem_id ?? null,
-    title: run.title ?? null,
-    domain: run.domain ?? null,
-    phase: String(run.phase || 'limitations'),
-    status: String(run.status || 'initialized'),
-    outcome: run.outcome ?? null,
-    created_at: run.created_at ?? null,
-    updated_at: run.updated_at ?? null,
-    adapter: asRecord(run.config).adapter ?? null,
-    active_tasks: Array.isArray(run.active_tasks) ? run.active_tasks.length : 0,
-    pending_gate: control.pending_gate ?? null,
-    best_idea: best.title ?? null,
-    limitations: Array.isArray(state.limitations) ? state.limitations.length : 0,
-    ideas: Array.isArray(state.ideas) ? state.ideas.length : 0,
-    successful_ideas: Array.isArray(state.successful_ideas) ? state.successful_ideas.length : 0,
-    round: typeof state.round === 'number' ? state.round : 0,
-    review_score: typeof drafting.last_score === 'number' ? drafting.last_score : null,
-    meta_decision: asRecord(drafting.meta).decision ?? null,
-    integrity_passed: typeof report.passed === 'boolean' ? report.passed : null,
-    error: run.error ?? null
   }
 }
 
@@ -1006,26 +874,6 @@ function listProblemsFromDisk(projectPath: string): ProblemInfo[] {
   return out
 }
 
-function ensureWorkspaceScaffold(projectPath: string): string[] {
-  const initialized: string[] = []
-  const pkgRoot = detectPackageRoot()
-  if (pkgRoot && !samePath(pkgRoot, projectPath)) {
-    const pkgSrc = path.join(pkgRoot, 'research_copilot')
-    const pkgDest = path.join(projectPath, 'research_copilot')
-    if (existingDir(pkgSrc) && !existingDir(pkgDest)) {
-      copyDirRecursive(pkgSrc, pkgDest)
-      initialized.push('research_copilot/')
-    }
-    const promptsSrc = path.join(pkgRoot, 'prompts')
-    const promptsDest = path.join(projectPath, 'prompts')
-    if (existingDir(promptsSrc) && !existingDir(promptsDest)) {
-      copyDirRecursive(promptsSrc, promptsDest)
-      initialized.push('prompts/')
-    }
-  }
-  return initialized
-}
-
 function buildEmptyProblemMarkdown(): string {
   return [
     '# （待填写）研究问题标题',
@@ -1044,9 +892,6 @@ function buildEmptyProblemMarkdown(): string {
     '6. `metrics`：评价指标列表（字符串数组）',
     '7. `constraints`：约束条件列表（字符串数组）',
     '8. `deliverables` 与 `acceptance`：交付物与验收标准',
-    '9. `role_agents`、`role_models`、`budgets`：按需调整角色代理与预算',
-    '',
-    '补全至少非空的 `title` 与 `research_question` 后，ResearchCopilot 侧边栏会自动出现“开始研究运行”。',
     '',
     '## Research question',
     '',
@@ -1071,64 +916,8 @@ function buildEmptyProblemMarkdown(): string {
     '## Deliverables',
     '',
     '（待填写）',
-    '',
-    'See the bundled Bandits (FVTG-CP) example pack for a complete reference.',
     ''
   ].join('\n')
-}
-
-function isDevRepoProject(projectPath: string): boolean {
-  const pkgRoot = detectPackageRoot()
-  return Boolean(pkgRoot && samePath(pkgRoot, projectPath))
-}
-
-function seedExampleProblemPack(projectPath: string): { ok: boolean; message: string; problemFile?: string } {
-  const pkgRoot = detectPackageRoot()
-  const exampleSrc = pkgRoot ? path.join(pkgRoot, 'examples', 'bandits_fvtg_cp') : ''
-  if (!exampleSrc || !fs.existsSync(path.join(exampleSrc, 'problem.json'))) {
-    return { ok: false, message: '未找到内置示例问题包（examples/bandits_fvtg_cp）' }
-  }
-  if (isDevRepoProject(projectPath)) {
-    // The ResearchCopilot development repo keeps example packs under examples/.
-    const destDir = path.join(projectPath, 'examples', 'bandits_fvtg_cp')
-    const destFile = path.join(destDir, 'problem.json')
-    const existed = fs.existsSync(destFile)
-    if (!existed) copyDirRecursive(exampleSrc, destDir)
-    return {
-      ok: true,
-      message: existed ? '示例问题包已存在于项目中，已刷新问题包列表' : '已复制示例问题包并初始化工作区',
-      problemFile: destFile
-    }
-  }
-  // User projects keep ./problem.json and ./problem.md at the project root; the
-  // example's supporting benchmark/adapter files stay under examples/ so the
-  // paths referenced inside problem.json keep working.
-  const rootProblem = path.join(projectPath, 'problem.json')
-  const rootMarkdown = path.join(projectPath, 'problem.md')
-  if (fs.existsSync(rootProblem)) {
-    return {
-      ok: false,
-      message: '项目根目录已存在 problem.json，无法复制示例问题包；请先移除或重命名现有问题包',
-      problemFile: rootProblem
-    }
-  }
-  const examplesDir = path.join(projectPath, 'examples')
-  const supportDir = path.join(examplesDir, 'bandits_fvtg_cp')
-  copyDirRecursive(exampleSrc, supportDir)
-  const examplesInit = path.join(examplesDir, '__init__.py')
-  if (!fs.existsSync(examplesInit)) fs.writeFileSync(examplesInit, '', { encoding: 'utf-8', flag: 'wx' })
-  fs.rmSync(path.join(supportDir, 'problem.json'), { force: true })
-  fs.rmSync(path.join(supportDir, 'problem.md'), { force: true })
-  fs.copyFileSync(path.join(exampleSrc, 'problem.json'), rootProblem)
-  const markdown = fs
-    .readFileSync(path.join(exampleSrc, 'problem.md'), 'utf-8')
-    .replaceAll('examples/bandits_fvtg_cp/problem.json', 'problem.json')
-  fs.writeFileSync(rootMarkdown, markdown, 'utf-8')
-  return {
-    ok: true,
-    message: '已在项目根目录创建 problem.json / problem.md，并复制示例基准到 examples/bandits_fvtg_cp/',
-    problemFile: rootProblem
-  }
 }
 
 function listRunsFromDisk(projectPath: string): RunSummary[] {
@@ -1143,7 +932,6 @@ function listRunsFromDisk(projectPath: string): RunSummary[] {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
     const dir = path.join(runsDir, entry.name)
-    // Only 0.3 studies belong in the project picker and Dashboard totals.
     if (!fs.existsSync(path.join(dir, 'memory', 'state.json'))) continue
     const study = studyDetail(dir, false)
     if (study) rows.push(study.summary)
@@ -1152,100 +940,8 @@ function listRunsFromDisk(projectPath: string): RunSummary[] {
   return rows
 }
 
-function readEvents(file: string, tail: number): EventRow[] {
-  try {
-    const lines = fs.readFileSync(file, 'utf-8').split(/\r?\n/).filter((l) => l.trim())
-    const slice = tail > 0 ? lines.slice(-tail) : lines
-    const rows: EventRow[] = []
-    for (const line of slice) {
-      try {
-        rows.push(JSON.parse(line))
-      } catch {
-        // ignore malformed line
-      }
-    }
-    return rows
-  } catch {
-    return []
-  }
-}
-
 function readDetailFromDisk(projectPath: string, runId: string): RunDetail | null {
-  const runDir = path.join(projectPath, '.research', 'runs', runId)
-  const study = studyDetail(runDir)
-  if (study) return study
-  const run = asRecord(readJsonFile(path.join(runDir, 'run.json')))
-  if (!run.run_id) return null
-  const tasks: TaskRow[] = []
-  try {
-    const taskDir = path.join(runDir, 'tasks')
-    for (const file of fs.readdirSync(taskDir)) {
-      if (!file.endsWith('.json')) continue
-      const t = asRecord(readJsonFile(path.join(taskDir, file)))
-      if (!t.id) continue
-      tasks.push({
-        id: String(t.id),
-        role: String(t.role || ''),
-        title: String(t.title || t.role || ''),
-        agent: String(t.agent || ''),
-        model: t.model ?? null,
-        kind: asRecord(t.role_spec).kind,
-        status: String(t.status || ''),
-        isolated: Boolean(t.isolated),
-        workspace: t.workspace ?? null,
-        created_at: t.created_at,
-        started_at: t.started_at,
-        finished_at: t.finished_at,
-        attempts: t.attempts,
-        error: t.error ?? null,
-        summary: asRecord(t.result).summary ?? null,
-        artifacts: Array.isArray(t.artifacts) ? t.artifacts : [],
-        orca: t.orca ?? null
-      })
-    }
-  } catch {
-    // no tasks yet
-  }
-  tasks.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
-  const state = asRecord(run.state)
-  const config = asRecord(run.config)
-  return {
-    summary: summarizeRun(run),
-    run: {
-      run_id: String(run.run_id),
-      title: run.title ?? null,
-      research_question: run.research_question ?? null,
-      phase: String(run.phase || ''),
-      status: String(run.status || ''),
-      outcome: run.outcome ?? null,
-      error: run.error ?? null,
-      control: run.control ?? {},
-      gates: Array.isArray(config.gates) ? config.gates : [],
-      budgets: config.budgets ?? {},
-      // Effective assignments: project-run base -> Dashboard global defaults ->
-      // explicit project/run reassignment overrides.
-      agents: effectiveRunAgents(config.agents, config.agent_overrides),
-      adapter: config.adapter ?? null,
-      project_root: config.project_root ?? projectPath,
-      created_at: run.created_at,
-      updated_at: run.updated_at
-    },
-    progress: {
-      limitations: Array.isArray(state.limitations) ? state.limitations : [],
-      limitations_sufficient: Boolean(state.limitations_sufficient),
-      ideas: Array.isArray(state.ideas) ? state.ideas : [],
-      round: state.round ?? 0,
-      successful_ideas: Array.isArray(state.successful_ideas) ? state.successful_ideas : [],
-      baseline: state.baseline ?? null,
-      best_idea: state.best_idea ?? null,
-      ablation: state.ablation ?? null,
-      drafting: state.drafting ?? null,
-      integrity: state.integrity ?? null,
-      final: state.final ?? null
-    },
-    tasks,
-    events: readEvents(path.join(runDir, 'events.jsonl'), 30)
-  }
+  return studyDetail(path.join(projectPath, '.research', 'runs', runId))
 }
 
 async function requireProject(orca: OrcaWorkerApi): Promise<{ projectPath: string | null; workspaceId: string | null }> {
@@ -1530,7 +1226,8 @@ async function launchProblemAgentViaCli(
   targetPath: string,
   prompt: string,
   model?: string,
-  effort?: string
+  effort?: string,
+  focus = true
 ): Promise<ProblemAgentCliResult> {
   // The plugin host's `agent.launch` always forces `surface: 'terminal'` in current
   // Orca builds. The Orca CLI's `agent launch` without `--surface` follows the
@@ -1545,7 +1242,7 @@ async function launchProblemAgentViaCli(
   args.push(
     '--worktree', `path:${path.resolve(targetPath)}`,
     '--prompt', prompt,
-    '--focus',
+    ...(focus ? ['--focus'] : []),
     '--json'
   )
   const invocation = orcaCliInvocation(args)
@@ -1607,6 +1304,54 @@ async function launchProblemAgentViaCli(
 
 const launchingStudies = new Set<string>()
 
+async function sendToSession(sessionId: string, text: string): Promise<boolean> {
+  const invocation = orcaCliInvocation(['agent', 'send', sessionId, text, '--json'])
+  try {
+    const { stdout } = await execFileAsync(invocation.command, invocation.args, { timeout: 30000, maxBuffer: 4 * 1024 * 1024, windowsHide: true })
+    return parseCliJsonOutput(String(stdout || ''))?.ok !== false
+  } catch {
+    return false
+  }
+}
+
+// Scan every open workspace for studies whose handed-off tasks still need a session.
+let dispatching = false
+async function dispatchTick(orca: OrcaWorkerApi): Promise<void> {
+  if (dispatching) return
+  dispatching = true
+  try {
+    const { workspaces } = await fetchProjectsAndWorkspaces(orca)
+    const projects = new Set(workspaces.map(ws => typeof ws.path === 'string' ? path.resolve(ws.path) : '').filter(Boolean))
+    const io = {
+      launch: ({ project, agent, model, effort, prompt }: any) => launchProblemAgentViaCli(agent, project, prompt, model, effort, false),
+      send: sendToSession,
+      notify: (title: string, body: string) => { void safeHostCall(orca, 'notifications.show', { title, body }) }
+    }
+    for (const project of projects) {
+      const runs = path.join(project, '.research', 'runs')
+      if (!existingDir(runs)) continue
+      for (const id of fs.readdirSync(runs)) {
+        const root = path.join(runs, id)
+        if (!dispatchEnabled(root)) continue
+        try {
+          const done = await dispatchStudy(root, io)
+          if (done.length) orca.panels.post('runs.changed', { runId: id, reason: 'dispatch' })
+        } catch (error) {
+          orca.log('dispatch ' + id + ': ' + errorText(error))
+        }
+      }
+    }
+  } finally {
+    dispatching = false
+  }
+}
+
+let dispatchTimer: ReturnType<typeof setInterval> | null = null
+export function deactivate(): void {
+  if (dispatchTimer) clearInterval(dispatchTimer)
+  dispatchTimer = null
+}
+
 async function beginStudy(orca: OrcaWorkerApi, input: any) {
   const { workspaceId } = input
   const project = await resolveRunWorkspace(orca, input.projectPath, workspaceId, true)
@@ -1645,6 +1390,8 @@ async function beginStudy(orca: OrcaWorkerApi, input: any) {
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
+  dispatchTimer = setInterval(() => { void dispatchTick(orca) }, DISPATCH_INTERVAL_MS)
+  dispatchTimer.unref?.()
   orca.panels.handle('research.begin', (input) => beginStudy(orca, input))
   orca.panels.handle('roles.list', async input => {
     const { projectPath, workspaceId } = input ?? {}
@@ -1709,11 +1456,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
-  orca.panels.handle('skills.list', () => skillLibrary(orca, 'list'))
-  orca.panels.handle('skills.save', (input) => skillLibrary(orca, 'save', input))
-  orca.panels.handle('skills.setEnabled', (input) => skillLibrary(orca, 'set-enabled', input))
-  orca.panels.handle('skills.remove', (input) => skillLibrary(orca, 'remove', input))
-  orca.panels.handle('skills.restore', (input) => skillLibrary(orca, 'restore', input))
+  orca.panels.handle('skills.list', () => skillLibrary('list'))
+  orca.panels.handle('skills.save', (input) => skillLibrary('save', input))
+  orca.panels.handle('skills.setEnabled', (input) => skillLibrary('set-enabled', input))
+  orca.panels.handle('skills.remove', (input) => skillLibrary('remove', input))
+  orca.panels.handle('skills.restore', (input) => skillLibrary('restore', input))
 
   orca.panels.handle('run.detail', async ({ runId, projectPath: expectedPath, workspaceId }) => {
     if (!validRunId(runId)) throw new Error('invalid run id')
@@ -1748,74 +1495,20 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
-  orca.panels.handle('run.control', async ({ runId, action, projectPath: expectedPath, workspaceId, expectedGate, role, roles, agent, model, effort, clearModel, note }) => {
+  orca.panels.handle('run.control', async ({ runId, action, projectPath: expectedPath, workspaceId, role, roles, agent, model, effort, clearModel }) => {
     if (!validRunId(runId)) return { ok: false, message: '运行 ID 无效' }
     const projectPath = await resolveRunWorkspace(orca, expectedPath, workspaceId, true)
     if (!projectPath) return { ok: false, message: 'Orca 工作区已切换，请刷新后重试' }
     const dir = path.join(projectPath, '.research', 'runs', runId)
-    if (isStudy(dir)) {
-      if (action !== 'reassign') return { ok: false, message: '请在当前角色的对话中更新共享状态。' }
-      try {
-        reassignStudy(dir, role ? [role] : roles || [], agent, clearModel ? undefined : model, effort)
-        orca.panels.post('runs.changed', { runId, reason: 'control.reassign' })
-        return { ok: true, message: '角色分工已更新，下次交接生效。', detail: studyDetail(dir) }
-      } catch (error) {
-        return { ok: false, message: errorText(error) }
-      }
-    }
-    const args = ['control', runId, action as ControlAction]
-    if (action === 'approve' || action === 'reject') {
-      if (!expectedGate?.id || !expectedGate.createdAt) return { ok: false, message: '审批项已失效，请刷新研究记录' }
-      args.push('--expected-gate-id', expectedGate.id, '--expected-gate-created-at', expectedGate.createdAt)
-    }
-    if (role) args.push('--role', role)
-    const roleList = Array.isArray(roles) ? roles.map((item) => String(item || '').trim()).filter(Boolean) : []
-    if (roleList.length) args.push('--roles', roleList.join(','))
-    if (agent) args.push('--agent', agent)
-    if (clearModel === true) args.push('--clear-model')
-    else if (model) args.push('--model', model)
-    if (effort) args.push('--effort', effort)
-    if (note) args.push('--note', note)
-    args.push('--json')
-    const res = await runCli(orca, projectPath, args)
-    if (!res.ok) {
-      return { ok: false, message: (res.stderr || res.stdout || 'CLI 调用失败').trim().slice(0, 600) }
-    }
-    const detail = readDetailFromDisk(projectPath, runId)
-    orca.panels.post('runs.changed', { runId, reason: `control.${action}` })
-    return { ok: true, message: `已执行：${action}`, detail }
-  })
-
-  orca.panels.handle('run.create', async ({ problemPath, adapter, runId, projectPath }) => {
-    if (adapter !== 'demo' && adapter !== 'mock') return { ok: false, message: '请通过“开始研究”打开局限提取对话。' }
-    let targetPath: string | null = null
-    if (projectPath) {
-      targetPath = path.resolve(String(projectPath))
-      if (!existingDir(targetPath)) return { ok: false, message: `项目目录不存在：${targetPath}` }
-    } else {
-      const focused = await requireProject(orca)
-      targetPath = focused.projectPath
-    }
-    if (!targetPath) return { ok: false, message: '没有可用的 Orca 工作区' }
-    const absProblem = path.isAbsolute(problemPath) ? problemPath : path.resolve(targetPath, problemPath)
-    const args = ['init', '--problem', absProblem, '--adapter', adapter, '--project-root', targetPath]
-    if (runId && runId.trim()) args.push('--run-id', runId.trim())
-    args.push('--json')
-    const res = await runCli(orca, targetPath, args)
-    if (!res.ok) {
-      return { ok: false, message: (res.stderr || res.stdout || '创建运行失败').trim().slice(0, 600) }
-    }
-    let createdId = runId && runId.trim() ? runId.trim() : ''
+    if (!isStudy(dir)) return { ok: false, message: '未找到共享记忆研究记录。' }
+    if (action !== 'reassign') return { ok: false, message: '请在当前角色的对话中更新共享状态。' }
     try {
-      const parsed = JSON.parse(res.stdout)
-      createdId = String(parsed.run_id || createdId)
-    } catch {
-      // fall back to disk listing
+      reassignStudy(dir, role ? [role] : roles || [], agent, clearModel ? undefined : model, effort)
+      orca.panels.post('runs.changed', { runId, reason: 'control.reassign' })
+      return { ok: true, message: '角色分工已更新，下次交接生效。', detail: studyDetail(dir) }
+    } catch (error) {
+      return { ok: false, message: errorText(error) }
     }
-    const detail = createdId ? readDetailFromDisk(targetPath, createdId) : null
-    orca.panels.post('runs.changed', { runId: createdId || undefined, reason: 'run.create' })
-    orca.panels.post('projects.changed', { reason: 'run.create', projectPath: targetPath })
-    return { ok: true, message: `已创建研究运行${createdId ? '：' + createdId : ''}`, detail }
   })
 
   orca.panels.handle('problems.create', async (input) => {
@@ -1829,30 +1522,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       targetPath = focused.projectPath
     }
     if (!targetPath) return { ok: false, message: '没有可用的 Orca 工作区' }
-    const mode = String(req.mode || 'empty')
     try {
       const pkgRoot = detectPackageRoot()
-      if (mode === 'example') {
-        ensureWorkspaceScaffold(targetPath)
-        const seeded = seedExampleProblemPack(targetPath)
-        if (!seeded.ok) {
-          const problems = listProblemsFromDisk(targetPath)
-          const problem = problems.find((item) => samePath(item.path, seeded.problemFile || ''))
-          return { ok: false, message: seeded.message, problem, problems }
-        }
-        const problems = listProblemsFromDisk(targetPath)
-        const problem = problems.find((item) => samePath(item.path, seeded.problemFile || ''))
-        orca.panels.post('projects.changed', { reason: 'problems.create', projectPath: targetPath })
-        orca.panels.post('runs.changed', { reason: 'problems.create' })
-        return {
-          ok: true,
-          message: seeded.message,
-          problem,
-          problems
-        }
-      }
-
-      ensureWorkspaceScaffold(targetPath)
       const devRepo = Boolean(pkgRoot && samePath(pkgRoot, targetPath))
       let problemDir: string
       let problemFile: string
@@ -1998,33 +1669,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
-  orca.panels.handle('run.engine', async ({ runId, projectPath, workspaceId }) => {
-    if (!validRunId(runId)) return { started: false, message: '运行 ID 无效' }
-    let expectedPath = projectPath
-    let targetWorkspaceId = workspaceId
-    const useFocused = projectPath === undefined && workspaceId === undefined
-    if (useFocused) {
-      const focused = await requireProject(orca)
-      expectedPath = focused.projectPath || undefined
-      targetWorkspaceId = focused.workspaceId || undefined
-    }
-    const targetPath = await resolveRunWorkspace(orca, expectedPath, targetWorkspaceId, useFocused)
-    if (!targetPath || !targetWorkspaceId) return { started: false, message: 'Orca 工作区与项目不匹配，请刷新后重试' }
-    if (isStudy(path.join(targetPath, '.research', 'runs', runId))) return { started: false, message: '角色通过工作区共享状态交接，无需启动 Python 引擎。' }
-    const { python, module } = await cliSettings(orca)
-    const command = `${commandBinary(python)} -m ${module} run ${runId}`
-    try {
-      await orca.host.call('terminal.create', {
-        workspaceId: targetWorkspaceId,
-        title: `ResearchCopilot: ${runId}`,
-        command
-      })
-      return { started: true, command, message: '已在 Orca 终端启动运行；关闭终端不会丢失研究记录。' }
-    } catch (error: any) {
-      return { started: false, command, message: `无法启动终端：${error?.message || error}` }
-    }
-  })
-
   // ------------------------------------------------------------ Dashboard panel
   orca.panels.handle('projects.list', async () => {
     const { projects, workspaces } = await fetchProjectsAndWorkspaces(orca)
@@ -2159,13 +1803,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         'utf-8'
       )
       fs.writeFileSync(path.join(projectDir, '.gitignore'), '.research/\n.research_copilot/\n__pycache__/\n*.pyc\n', 'utf-8')
-      const pkgRoot = detectPackageRoot()
       projectWorkflow(projectDir)
-      if (seedExample === true) {
-        ensureWorkspaceScaffold(projectDir)
-        const exampleSrc = pkgRoot ? path.join(pkgRoot, 'examples', 'bandits_fvtg_cp') : ''
-        if (exampleSrc && existingDir(exampleSrc)) seedExampleProblemPack(projectDir)
-      }
     } catch (error) {
       return { ok: false, message: `创建项目目录失败：${errorText(error)}` }
     }

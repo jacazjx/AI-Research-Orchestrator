@@ -77,10 +77,10 @@ flowchart TB
 
 ## 自主迭代与双 Agent 博弈护栏
 
-1. **立项与执行彻底解耦（不半路停下问用户）**：只有 `research_intake` 在立项阶段与用户多轮对齐目标与 `memory/problem.json`。一旦任务交入 01–06 自主流水线，所有 12 个角色均以**“持续自主迭代直到 `deliver`”**为默认契约：常规研究决策（怎么改方案、怎么修 bug、负结果后怎么演化、怎么补实验、怎么改论文）一律由角色依据 `problem.json` 和实测证据自主推进并立即派发下一角色，**禁止停下来向用户请示下一步**。仅当遇到物理不可解的外部阻碍（缺凭据/私有数据、触达硬算力上限、用户显式启用的 `checkpoints`，或确实需要用户确认放宽 `problem.json` 红线）时才可使用 `wait`。
+1. **立项与执行彻底解耦（不半路停下问用户）**：只有 `research_intake` 在立项阶段与用户多轮对齐目标与 `memory/problem.json`。一旦任务交入 01–06 自主流水线，所有 12 个角色均以**“持续自主迭代直到 `deliver`”**为默认契约：常规研究决策（怎么改方案、怎么修 bug、负结果后怎么演化、怎么补实验、怎么改论文）一律由角色依据 `problem.json` 和实测证据自主推进，**不要停下来向用户请示下一步**。仅当遇到物理不可解的外部阻碍（缺凭据/私有数据、触达硬算力上限、用户显式启用的 `checkpoints`，或确实需要用户确认放宽 `problem.json` 红线）时才可使用 `wait`。
 2. **只读契约与裁判合规门禁**：`memory/problem.json` 对 01–06 所有角色只读（仅 `user_confirmed: true` 可改）。存在 `constraints` 或 `protocol.immutable_paths` 时，六个反方裁判放行到下一阶段或 `deliver` 前必须在 `result.json` 中填写 `data.contract_check`（`compliant: true`）。
 3. **按原因返工**：科学方案达轮次上限时重新选择假设，01 换新 idea_id。实现错误、分析计算错误、局部勘误和打包缺件只修受影响部分，按 STATE.md 指定 fix 和验收条件。交付后发现的局部勘误须保留原放行依据，经作者、编辑、打包和审计；若改变科学内容，重新评审。
-4. **交接必达**：每次 `handoff` 后发出者必须立即通过 `orca agent send` 或 `orca agent launch` 拉起接手角色并确认命令返回成功（若旧会话不可达立即改为 `launch` 新会话），确保流水线不断链。
+4. **自动派发交接**：提交 `handoff` 后即可结束本轮，插件会自动按 `roles.json` 启动接手角色并在超时无人认领时重试和通知用户。角色不要自己运行 `orca agent send` 或 `orca agent launch`。
 
 ## 阶段职责概览
 

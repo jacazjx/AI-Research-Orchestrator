@@ -1,42 +1,42 @@
 # AGENTS.md — ResearchCopilot (Orca)
 
-This repository implements a ResearchCopilot autonomous research loop adapted to the Orca
-multi-agent platform.
+This repository implements ResearchCopilot on the Orca multi-agent platform: an Orca plugin
+(`orca-plugin/research-copilot/`) with shared-memory multi-agent workflow rules, an automatic
+handoff dispatcher, append-only handoff history, and bundled research skills.
 
 ## Commands agents should know
 
-```bash
-python -m research_copilot doctor
-python -m research_copilot init --problem examples/bandits_fvtg_cp/problem.json --adapter demo --run-id <id>
-python -m research_copilot run <id>
-python -m research_copilot status <id> --json
-python -m research_copilot control <id> pause|resume|approve|reject|cancel|reassign|set-budget ...
-python -m unittest discover -s tests -v
-```
-
-Orca plugin (sidebar console): `orca-plugin/research-copilot/`
+Orca plugin and shared-memory tests:
 
 ```bash
 cd orca-plugin/research-copilot
+node --test src/
 orca plugin validate . --json
 orca plugin test . --json
 orca plugin check . --json
 npx tsc -p . --noEmit
 ```
 
+Regenerate bundled standalone role prompts after editing `prompts/common.md` or `prompts/roles/*.md`:
+
+```bash
+python scripts/gen_prompts.py
+```
+
+Per-study shared-memory CLI (inside `.research/runs/<run_id>/`):
+
+```bash
+node state.mjs problem
+node state.mjs plan
+node state.mjs show
+node state.mjs events
+node state.mjs lessons
+node state.mjs skills
+node state.mjs contacts <role>
+```
+
 ## Rules when working in this repo
 
 - When adding, changing, or removing a bundled skill, follow [the skill contribution guide](orca-plugin/research-copilot/skills/CONTRIBUTING.md).
-
-- Do **not** modify `examples/bandits_fvtg_cp/benchmark/streams.py` or `metrics.py` when running
-  an actual ResearchCopilot experiment: the protocol hash (`protocol_hash()`) is part of the CoE
-  specification-compliance audit. Protocol changes invalidate comparisons and should be a
-  deliberate, documented benchmark revision.
-- Every research run is recorded under `.research/runs/<run_id>/`. Do not hand-edit run state
-  except through `research_copilot` CLI/controls; keep artifacts and result JSON valid.
-- The `demo` adapter is a scripted reference path for offline verification; use `--adapter orca`
-  for real multi-agent discovery through Orca worktrees and agents.
-- When using Orca primitives, prefer `orca worktree create` / `orca agent launch` (agent
-  backend) or `orca orchestration worker-start` (orchestration backend) through
-  `research_copilot/adapters/orca.py`; do not weaken isolation or add evaluation tampering.
-- Run the Python test suite and the Orca plugin test/check commands after changes.
+- Every research run is recorded under `.research/runs/<run_id>/`. Do not hand-edit `memory/state.json`, `memory/plan.json`, or `memory/problem.json`; mutate them through `node state.mjs` so `memory/events.jsonl` stays accurate.
+- After changing `prompts/` or `orca-plugin/research-copilot/src/`, run `python scripts/gen_prompts.py` (when prompts changed), `npx tsc -p . --noEmit`, `orca plugin validate . --json`, `orca plugin test . --json`, and `orca plugin check . --json`.

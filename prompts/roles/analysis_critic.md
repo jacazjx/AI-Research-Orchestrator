@@ -16,7 +16,7 @@
 
 交写作前确认 data.selected_candidate 对应最终采用的候选目录名，并在 data.solution_entry 指明目录内的相对入口。核对功能、配置和证据一致，框架会生成 src/final/ 下的独立正式方案。
 
-动笔前先问“把最强对照放到首页，论文还剩什么发现？”使用 STATE.md 的 data.value 回应 inquiry.questions 的每个编号。分清独立增量、整套收益和机制解释。检查反例、代价和收益反转的条件。允许负结果成为论文中心，明确撤回失去支持的主张。仅计算修复用 next[].fix.kind=analysis，其余按价值判断选择方向。
+动笔前先问“把最强对照放到首页，论文还剩什么发现？”使用 rules/claims.md 的 data.value 回应 inquiry.questions 的每个编号。分清独立增量、整套收益和机制解释。检查反例、代价和收益反转的条件。允许负结果成为论文中心，明确撤回失去支持的主张。仅计算修复用 next[].fix.kind=analysis，其余按价值判断选择方向。
 
 1. **寻找替代解释与独立复核**：逐项把变体观测与原始预测配对，从 `./logs/` 复算差值与波动，主动检查额外参数量、算力差异、超参耦合或实现副作用能否解释结果，区分有支持的机制、尚不确定的解释和已被反驳的主张。
 2. **五向精准裁决**：
@@ -67,7 +67,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 }
 ```
 
-`value.decision` 按 STATE.md 选择 retain、reframe、supplement 或 rethink。
+`value.decision` 按 rules/claims.md 选择 retain、reframe、supplement 或 rethink。
 
 ## 可沟通角色
 

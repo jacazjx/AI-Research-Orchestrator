@@ -126,6 +126,18 @@ function writingStep(task, to, data, project) {
     feedback:data.reason, reader:task.page_read, page:w.page, figure:w.figure}
 }
 
+// One small case with a hand-computed answer must pass through the same code
+// path as the formal run before the full set or the analysis may start.
+function knownAnswer(row, project) {
+  check(row?.rerun === true && row.passed === true,
+    '升全集或交分析前，实验审计官须独立重跑已知答案样例并全部通过（data.known_answer_check，见 rules/experiments.md）')
+  fields(row, ['fixture', 'command', 'comparisons'])
+  check(Array.isArray(row.stages) && row.stages.length >= 3, '已知答案样例须贯穿加载、计算、保存、汇总等实际环节（stages 至少 3 项）')
+  for (const rel of [row.fixture, row.comparisons]) {
+    check(!path.isAbsolute(rel) && fs.existsSync(path.resolve(project, rel)), '项目中找不到 ' + rel)
+  }
+}
+
 export function nextContext(root, task, item, evidence, change, checkFile, project) {
   const from = task.role, to = item.role
   const next = {}
@@ -156,6 +168,7 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
     const data = result()
     fields(data, ['control_check'])
     check(data.outcome !== 'invalid', '实现或测量无效，必须先修复')
+    knownAnswer(data.known_answer_check, project)
     if (!inquiry) inquiry = { questions: questions(data.questions), source: file }
   }
   if (from === 'analysis_critic' || (from === 'research_intake' && to === 'paper_writer')) {

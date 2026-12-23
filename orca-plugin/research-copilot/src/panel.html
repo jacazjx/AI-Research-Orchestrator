@@ -2339,8 +2339,24 @@
               '<div class="event-msg">' + esc(item.observation) + '</div>' +
               '<div class="event-msg">依据 · ' + esc(item.evidence) + '</div></div>';
           }).join('');
+          var actionNames = { start: '创建', launch: '启动', dispatch: '自动派发', stalled: '派发未认领', claim: '认领', handoff: '交接',
+            deliver: '交付', stop: '结束', wait: '等待回复', answer: '回复', recover: '回收', learn: '记录经验', pause: '暂停', resume: '恢复', cancel: '取消' };
+          var history = (flow.history || []).slice().reverse().map(function (item) {
+            var decision = item.decision ? Object.keys(item.decision).map(function (k) { return k + '=' + item.decision[k]; }).join(' · ') : '';
+            var next = (item.next || []).map(function (t) { return t.id + ' → ' + label(t.role) + (t.fix ? '（修复 ' + t.fix + '）' : ''); }).join('；');
+            return '<div class="event-main"><div class="event-head">' + badge(actionNames[item.action] || item.action, 'neutral') +
+              '<span class="event-name">' + esc((item.task || '') + (item.role ? ' · ' + label(item.role) : '')) + '</span>' +
+              '<time class="event-time">' + esc(fmtTaskTime(item.ts)) + '</time></div>' +
+              (decision ? '<div class="small">' + esc(decision) + '</div>' : '') +
+              (next ? '<div class="event-msg">' + esc(next) + '</div>' : '') +
+              (item.message ? '<div class="event-msg">' + esc(item.message) + '</div>' : '') +
+              (item.evidence ? '<div class="event-msg">依据 · ' + esc(item.evidence) + '</div>' : '') +
+              (item.actor || item.session ? '<code class="path">' + esc(item.actor || item.session) + '</code>' : '') + '</div>';
+          }).join('');
           return card('study-plan', '当前计划', plan.title, planned) +
             card('study-status', '当前状态', '第 ' + flow.rev + ' 版', live) +
+            card('study-history', '交接记录', history ? '最近 40 条，按时间倒序，完整记录见 memory/events.jsonl' : '',
+              '<div class="stack">' + (history || '<div class="small muted">本研究创建于交接记录启用之前。</div>') + '</div>') +
             card('study-lessons', '经验与教训', lessons ? '最近 30 条，按时间倒序' : '',
               '<div class="stack">' + (lessons || '<div class="small muted">暂无经验或教训。</div>') + '</div>');
         }

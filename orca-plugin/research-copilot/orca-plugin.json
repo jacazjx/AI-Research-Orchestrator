@@ -26,22 +26,6 @@
         "entry": "src/dashboard.html",
         "ui": "html"
       }
-    ],
-    "settings": [
-      {
-        "key": "pythonCommand",
-        "title": "Python 命令",
-        "description": "运行 research-copilot CLI 的 Python 可执行文件（需能 import research_copilot，或在项目根目录执行）。",
-        "type": "string",
-        "default": "python"
-      },
-      {
-        "key": "cliModule",
-        "title": "CLI 模块名",
-        "description": "以 python -m <模块> 方式调用的 ResearchCopilot 模块。",
-        "type": "string",
-        "default": "research_copilot"
-      }
     ]
   },
   "capabilities": [

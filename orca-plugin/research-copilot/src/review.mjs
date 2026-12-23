@@ -95,6 +95,19 @@ function validateVenueFull(record, target) {
   return { ...record, mode: 'venue_full', effectiveRubric: rubric }
 }
 
+// A venue sample is built once per study and target, then reused by every later review.
+function existingPool(root, task, target) {
+  const dir = path.join(root, 'artifacts')
+  for (const id of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    const file = path.join(dir, id, 'comparison.json')
+    if (id === task.id || !fs.existsSync(file)) continue
+    const record = JSON.parse(fs.readFileSync(file, 'utf8'))
+    const same = record.target && ['venue', 'edition', 'direction'].every(key => record.target[key] === target[key])
+    if ((record.mode || 'venue_full') === 'venue_full' && same) return 'artifacts/' + id + '/comparison.json'
+  }
+  return null
+}
+
 export function checkComparison(root, task, target) {
   check(isReviewer(task.role), '只有同行评审和元评审可以提交评分前比较')
   const record = readArtifact(root, task, 'comparison.json')
@@ -117,7 +130,11 @@ export function checkComparison(root, task, target) {
   }
 
   check(target, '评分前请先与研究者确认投稿目标 review_target，或未定投稿目标时使用 general 模式')
-  if (mode === 'venue_full') return validateVenueFull(record, target)
+  if (mode === 'venue_full') {
+    const pool = existingPool(root, task, target)
+    check(!pool, '本研究已有该投稿目标的对照样本 ' + pool + '，请用 venue_delta 引用它')
+    return validateVenueFull(record, target)
+  }
 
   // venue_delta: incremental re-review or meta-review auditing a verified venue_full pool.
   const actual = reviewTarget(record.target)
@@ -149,31 +166,41 @@ export function checkReviewHandoff(root, task, target, change) {
   check(change.evidence === evidence && change.next.every(item => !item.evidence || item.evidence === evidence),
     '评审交接必须引用本任务的 ' + evidence)
   const result = readArtifact(root, task, 'result.json')
-  const { scoring, manuscript_version, confidence, recommendation } = result.data || {}
+  const data = result.data || {}
+  const { scoring, manuscript_version, confidence, recommendation } = data
   check(result.role === task.role && result.task_id === task.id && result.idea_id === task.idea_id &&
     manuscript_version === task.compared_version && manuscript_version === comparison.manuscript_version,
-    '评分与任务、候选或已比较的稿件版本不符')
-  check(scoring?.comparison === 'comparison.json' && scoring.mode === rubric.mode &&
-    filled(scoring.overall) && Object.hasOwn(rubric.scale, scoring.overall), '总分必须使用本次比较确认的评分量表')
-  check(filled(scoring.rationale) && filled(confidence) && ['low', 'medium', 'high'].includes(scoring.confidence_level),
-    '请提供总分理由与评分置信度依据')
-  check(filled(result.data.scientific_value) && filled(result.data.objection_resolution) &&
-    ['ready', 'revise', 'more_evidence', 'rethink'].includes(result.data.readiness),
-    '须分别判断科学价值、初读反例和交付准备度')
-  for (const key of dimensions) {
-    const item = scoring.dimensions?.[key]
-    check(Number.isInteger(item?.score) && item.score >= 1 && item.score <= 5 && filled(item.basis),
-      '请填写 ' + key + ' 的 1–5 分及对照依据')
+    '结果与任务、候选或已比较的稿件版本不符')
+  check(filled(data.scientific_value) && filled(data.objection_resolution) && filled(confidence) &&
+    ['ready', 'revise', 'more_evidence', 'rethink'].includes(data.readiness),
+    '须分别判断科学价值、初读反例、交付准备度和置信度来源')
+  check(Array.isArray(data.issues ?? []), 'issues 须为数组')
+  for (const issue of data.issues ?? []) {
+    check(['id', 'location', 'concern', 'resolution_test'].every(key => filled(issue?.[key])) &&
+      ['technical', 'readability'].includes(issue.category) && ['major', 'minor'].includes(issue.severity),
+      '每条问题须写 id、category、severity、location、concern 和 resolution_test')
+  }
+  // Scores are optional. When given, they must use the scale recorded in the comparison.
+  if (scoring !== undefined) {
+    check(scoring?.comparison === 'comparison.json' && scoring.mode === rubric.mode &&
+      filled(scoring.overall) && Object.hasOwn(rubric.scale, scoring.overall), '总分必须使用本次比较确认的评分量表')
+    check(filled(scoring.rationale) && ['low', 'medium', 'high'].includes(scoring.confidence_level), '请提供总分理由与评分置信度')
+    for (const key of dimensions) {
+      const item = scoring.dimensions?.[key]
+      if (item === undefined) continue
+      check(Number.isInteger(item.score) && item.score >= 1 && item.score <= 5 && filled(item.basis),
+        '请填写 ' + key + ' 的 1–5 分及对照依据')
+    }
   }
   if (task.role === 'peer_reviewer') {
+    check(Array.isArray(data.issues), '同行评审须提交问题清单 issues（可为空数组）')
     check(['accept', 'revise', 'reject'].includes(recommendation), '请给出同行评审建议')
-    check(recommendation !== 'accept' || !result.data.issues?.some(i => i.category === 'readability' && i.severity === 'major'),
+    check(recommendation !== 'accept' || !data.issues.some(i => i.category === 'readability' && i.severity === 'major'),
       '重大可读性问题未解决，不能建议接受')
   } else {
     check(['release', 'rereview', 'revise', 'supplement_analysis', 'supplement_experiment', 'stop', 'supplement'].includes(recommendation) &&
-      filled(scoring.response_assessment),
-      '元评审需说明回应和修改对最终评分的影响并给出建议')
-    check(recommendation !== 'release' || (Array.isArray(result.data.blocking_ids) && result.data.blocking_ids.length === 0),
-      '仍有阻断问题，不能建议交付')
+      filled(data.response_assessment) && Array.isArray(data.blocking_ids),
+      '元评审需给出建议、response_assessment 和 blocking_ids')
+    check(recommendation !== 'release' || data.blocking_ids.length === 0, '仍有阻断问题，不能建议交付')
   }
 }
