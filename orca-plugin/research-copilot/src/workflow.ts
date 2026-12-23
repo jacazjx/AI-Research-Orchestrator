@@ -6,7 +6,7 @@ import { template, promptFiles, snapshotWorkflow } from './study-files.mjs'
 import { solutionPath } from './solution.mjs'
 import { randomUUID } from 'node:crypto'
 import type { RunDetail } from './protocol'
-import { current, readPlan, readProblem, readLessons, readEvents, initialize, graphFor, roleProfile, taskPrompt, WORKFLOW_ROLES, WORKSPACE_DIRS } from './memory.mjs'
+import { current, readPlan, readProblem, readLessons, readEvents, initialize, graphFor, workflowNodes, workflowLabels, roleIds, roleProfile, taskPrompt, WORKFLOW_ROLES, WORKSPACE_DIRS } from './memory.mjs'
 
 export { WORKFLOW_ROLES } from './memory.mjs'
 
@@ -16,6 +16,7 @@ const LEGACY_ENTRY = /^\s*human\s*-->\s*(?:limitation_extractor|idea_proposer)\b
 // and never rewrite a project's editable file or a running study on read.
 function forNewStudy(file: string) {
   let content = fs.readFileSync(file, 'utf8')
+  if (workflowNodes(content)) return content
   const review = 'paper_editor -->|清晰可读且证据对齐，送审| peer_reviewer'
   if (content.includes(review) && !graphFor(content).routes.paper_editor.includes('analysis_coder')) {
     const back = fs.readFileSync(template, 'utf8').split('\n').find(line => line.includes('paper_editor -->|缺乏值得成文'))
@@ -33,16 +34,77 @@ function forNewStudy(file: string) {
   return updated.replace('paper_editor -->|清晰可读且证据对齐，送审| peer_reviewer', '$&\n' + shortcut)
 }
 
-export function roleProfiles(project?: string) {
+function defaultFile() {
+  return path.join(path.dirname(process.env.RESEARCH_COPILOT_GLOBAL_AGENTS ||
+    path.join(os.homedir(), '.researchcopilot', 'global-agents.json')), 'WORKFLOW.md')
+}
+
+function workflowSource(project?: string) {
   const local = project && path.join(project, '.research_copilot', 'WORKFLOW.md')
   const useLocal = local && fs.existsSync(local) && !LEGACY_ENTRY.test(fs.readFileSync(local, 'utf8'))
-  const source = useLocal ? local : template
+  return useLocal ? local : fs.existsSync(defaultFile()) ? defaultFile() : template
+}
+
+export function currentLabels(project?: string) {
+  return workflowLabels(workflowNodes(fs.readFileSync(workflowSource(project), 'utf8')))
+}
+
+const origins = {
+  research_intake: [228,118],
+  idea_proposer: [408,118], novelty_critic: [408,224],
+  experiment_coder: [588,118], experiment_critic: [588,224],
+  analysis_coder: [768,118], analysis_critic: [768,224],
+  paper_writer: [948,118], paper_editor: [948,224],
+  peer_reviewer: [1128,118], meta_reviewer: [1128,224],
+  release_packager: [1308,118], release_auditor: [1308,224]
+}
+
+export function readWorkflow(project?: string) {
+  const source = workflowSource(project)
+  const file = project ? path.join(project, '.research_copilot', 'WORKFLOW.md') : defaultFile()
+  const { routes, conditions, layout } = graphFor(forNewStudy(source))
+  const builtin = Object.fromEntries(Object.entries(origins).map(([id, [x,y]]) =>
+    [id, { x, y, label: WORKFLOW_ROLES[id] }]))
+  return { file, modified: fs.statSync(source).mtimeMs, builtin, nodes: layout || structuredClone(builtin), routes, conditions }
+}
+
+export function saveWorkflow(project, draft) {
+  const source = workflowSource(project)
+  if (draft.modified !== fs.statSync(source).mtimeMs) throw new Error('文件已更新，请关闭画布并重新载入流程')
+  const { nodes, routes, conditions } = draft
+  // Only the diagram belongs to the editor. Keep all surrounding project notes intact.
+  const diagram = ['flowchart LR', '  %% rc-nodes ' + JSON.stringify(nodes).replaceAll('`', '\\u0060')]
+  const labels = { human: '研究目标', ...workflowLabels(nodes), outputs: '交付成果' }
+  for (const [id, label] of Object.entries(labels)) {
+    if (/["\r\n`]|-->/.test(label)) throw new Error('角色名称不能包含双引号、反引号、换行或箭头')
+    diagram.push('  ' + id + '["' + label + '"]')
+  }
+  for (const [from, targets] of Object.entries(routes)) {
+    for (const to of targets) {
+      const condition = conditions[from + '>' + to]?.trim()
+      if (condition && /[|\r\n`]/.test(condition)) throw new Error('交接条件不能包含竖线、反引号或换行')
+      diagram.push('  ' + from + ' -->' + (condition ? '|' + condition + '|' : '') + ' ' + to)
+    }
+  }
+  const content = fs.readFileSync(source, 'utf8').replace(/```mermaid[\s\S]*?```/, () =>
+    '```mermaid\n' + diagram.join('\n') + '\n```')
+  graphFor(content)
+  const file = project ? projectWorkflow(project) : defaultFile()
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  const temp = file + '.' + randomUUID() + '.tmp'
+  fs.writeFileSync(temp, content)
+  fs.renameSync(temp, file)
+  return readWorkflow(project)
+}
+
+export function roleProfiles(project?: string) {
+  const source = workflowSource(project)
   const files = promptFiles()
   const graph = graphFor(forNewStudy(source))
   const library = process.env.RESEARCH_COPILOT_SKILL_LIBRARY || path.join(os.homedir(), '.researchcopilot', 'skills-library.json')
   const pool = process.env.RESEARCH_COPILOT_SKILL_POOL || path.join(path.dirname(template), 'skills')
   const enabled = new Set(activeSkills(pool, library).map(skill => skill.id))
-  return Object.keys(WORKFLOW_ROLES).map(id => roleProfile(files['roles/' + id + '.md'], id, graph, enabled).profile)
+  return roleIds(graph.routes).map(id => roleProfile(files['roles/' + id + '.md'], id, graph, enabled).profile)
 }
 
 export function projectWorkflow(project: string): string {
@@ -53,11 +115,11 @@ export function projectWorkflow(project: string): string {
   }
   const file = path.join(home, 'WORKFLOW.md')
   if (!fs.existsSync(file)) {
-    fs.copyFileSync(template, file, fs.constants.COPYFILE_EXCL)
+    fs.copyFileSync(workflowSource(), file, fs.constants.COPYFILE_EXCL)
   } else if (LEGACY_ENTRY.test(fs.readFileSync(file, 'utf8'))) {
     const backup = path.join(home, 'WORKFLOW.legacy.md')
     if (!fs.existsSync(backup)) fs.copyFileSync(file, backup)
-    fs.copyFileSync(template, file)
+    fs.copyFileSync(workflowSource(), file)
   }
   return file
 }
@@ -149,7 +211,7 @@ function readRoster(dir: string) {
 // Apply only to subsequent handoffs. Never change the owner of a live task.
 export function reassignStudy(dir: string, roles: string[], agent: string, model?: string, effort?: string) {
   const roster = readRoster(dir)
-  if (!agent || !roles.length || roles.some(id => !Object.hasOwn(WORKFLOW_ROLES, id) || !Object.hasOwn(roster, id))) throw new Error('请选择研究中的角色与 Agent')
+  if (!agent || !roles.length || roles.some(id => !Object.hasOwn(roster, id))) throw new Error('请选择研究中的角色与 Agent')
   for (const role of roles) {
     const entry = roster[role]
     delete entry.agent
@@ -196,9 +258,10 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
   const graphFile = path.join(dir, 'WORKFLOW.md')
   const roster = includeLessons && fs.existsSync(path.join(dir, 'roles.json')) ? readRoster(dir) : null
   // Studies created before intake keep their original twelve roles and entry.
-  const roleLabels = { ...WORKFLOW_ROLES }
+  let roleLabels = { ...WORKFLOW_ROLES }
   if (roster?.idea_proposer && !roster.research_intake) delete roleLabels.research_intake
   const graph = includeLessons && fs.existsSync(graphFile) ? graphFor(fs.readFileSync(graphFile, 'utf8'), roleLabels) : null
+  if (graph?.layout) roleLabels = workflowLabels(graph.layout)
   const agents = roster && Object.fromEntries(Object.entries(roleLabels).map(([role, label]) => {
     const entry = roster[role] || {}
     return [role, { agent: entry.agent || '', model: entry.model || null, effort: entry.effort || null, label }]

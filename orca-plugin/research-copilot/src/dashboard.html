@@ -613,7 +613,14 @@
         min-width: 0; position: relative; overflow: hidden; padding: 15px 15px 13px; border-radius: 15px;
         border: 1px solid var(--rc-home-line); background: var(--rc-home-surface); box-shadow: 0 4px 12px rgba(0,0,0,.08);
       }
-      .rc-metric::before { content: ""; position: absolute; inset: 0 auto auto 0; width: 100%; height: 2px; background: linear-gradient(90deg, var(--tone, var(--rc-home-accent)), transparent 78%); }
+      .rc-metric::before {
+        content: ""; position: absolute; top: 0; left: 0; width: 100%; height: 2px;
+        background: linear-gradient(90deg, transparent 4%, var(--tone) 28%, white 33%, var(--tone) 39%, transparent 96%);
+        filter: drop-shadow(0 1px 3px var(--tone));
+        animation: metric-sweep 3.4s linear infinite;
+      }
+      @keyframes metric-sweep { from { transform: translateX(100%); } to { transform: translateX(-100%); } }
+      @media (prefers-reduced-motion: reduce) { .rc-metric::before { animation: none; } }
       .rc-metric-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 650; font-size: 12px; }
       .rc-metric-icon { width: 27px; height: 27px; display: grid; place-items: center; flex: none; border-radius: 8px; color: var(--tone, var(--rc-home-accent)); background: var(--tone-soft); }
       .rc-metric-icon svg { width: 15px; height: 15px; }
@@ -695,6 +702,69 @@
           animation: status-dim 2.6s ease-in-out infinite !important;
         }
         @keyframes status-dim { 0%, 100% { opacity: .4; } 50% { opacity: 1; } }
+      }
+
+      body {
+        min-height: 100vh;
+        background-image:
+          radial-gradient(ellipse at 6% 0%, color-mix(in srgb, var(--orca-primary, #60a5fa) 18%, transparent), transparent 58%),
+          radial-gradient(ellipse at 96% 45%, rgba(144,109,246,.11), transparent 59%),
+          radial-gradient(ellipse at 10% 100%, rgba(22,194,173,.1), transparent 49%);
+        background-attachment: fixed;
+        --glass: color-mix(in srgb, var(--rc-card-bg, var(--orca-card, #1b2029)) 69%, transparent);
+        --rim: color-mix(in srgb, var(--orca-foreground, #fff) 14%, transparent);
+      }
+      .card, .project-card, .rc-metric, .rc-home-panel, .rc-dashboard-home .rc-home-head,
+      .dashboard-modal, .rc-modal-box, .flow-editor {
+        background: linear-gradient(145deg, #ffffff0d, transparent 68%), var(--glass);
+        backdrop-filter: blur(24px) saturate(150%);
+        border: 1px solid var(--rim);
+        border-radius: 18px;
+        box-shadow: inset 0 1px #ffffff1c, 0 8px 24px #07163312;
+      }
+      .dashboard-modal, .rc-modal-box, .flow-editor {
+        --glass: color-mix(in srgb, var(--rc-card-bg, var(--orca-card, #1b2029)) 89%, transparent);
+        border-radius: 22px;
+        box-shadow: inset 0 1px #ffffff29, 0 24px 70px #0004;
+      }
+      .btn, .icon-btn { border-radius: 11px; }
+      .btn.primary { box-shadow: inset 0 1px #ffffff4d, 0 3px 10px var(--tone-accent-soft); }
+      input[type="text"], select, textarea { border-radius: 10px; }
+      :focus-visible { outline: 2px solid var(--tone-accent); outline-offset: 2px; }
+      .project-start { background: var(--tone-accent-soft); padding: 14px; border-radius: 14px; font-size: 12px; line-height: 1.65; }
+      .project-start b { color: var(--tone-accent); }
+      .project-start div { margin-top: 5px; }
+      .flow-bar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+      .flow-bar select { width:auto; max-width:100%; }
+      .flow-bar .path { margin-right:auto; min-width:0; overflow-wrap:anywhere; }
+      .flow-bar [role=status] { flex:1; min-width:120px; font-size:12px; color:var(--tone-accent); }
+      .flow-scroll {
+        min-width:0; min-height:0; overflow:auto; border-radius:14px; margin:10px 0; border:1px solid var(--rim);
+        background:radial-gradient(circle, var(--rim) .85px, transparent 1px) 0 0 / 16px 16px;
+        scrollbar-width: thin;
+      }
+      .flow-board { display:block; min-width:1100px; user-select:none; }
+      .flow-tile rect { fill:var(--orca-card,#202531); stroke:var(--rim); stroke-width:2; }
+      .flow-tile text { fill:currentColor; font-weight:600; font-size:14px; }
+      .flow-tile:hover rect, .flow-tile.picked rect { stroke:var(--tone-accent); fill:color-mix(in srgb,var(--orca-card,#202531),var(--tone-accent) 20%); }
+      .flow-wire:hover path:last-child { stroke-width:3; opacity:1; }
+      .flow-editor { width:min(96vw,1580px); height:min(90vh,850px); color:inherit; padding:20px; }
+      .flow-editor[open] { display:flex; flex-direction:column; gap:14px; }
+      .flow-editor::backdrop { background:#050d244d; backdrop-filter:blur(9px); }
+      .flow-editor strong { font-size:16px; }
+      .flow-work { display:grid; flex:1; min-height:200px; grid-template-columns:minmax(0,1fr) 225px; gap:16px; grid-template-rows:minmax(0,1fr); }
+      .flow-editor .flow-scroll { margin:0; display:grid; align-items:center; grid-template-columns:max-content; }
+      .flow-editor .flow-board { min-width:0; }
+      .flow-editor aside { overflow:auto; padding:5px; overflow-wrap:anywhere; }
+      .flow-editor .flow-tile { cursor:grab; touch-action:none; }
+      .flow-editor .flow-wire { cursor:pointer; }
+      .flow-editor .danger { color:var(--tone-danger); }
+      .flow-editor textarea { resize:vertical; font:inherit; color:inherit; background:var(--glass); padding:8px; border:1px solid var(--rim); }
+      @media (max-width:780px) {
+        .flow-work { grid-template-columns:1fr; grid-template-rows:minmax(170px,1fr) minmax(120px,.8fr); }
+        .flow-editor { padding:12px; height:96vh; gap:8px; }
+        .flow-editor .path { display:none; }
+        .folder-picker-row { flex-wrap:wrap; }
       }
     </style>
   </head>
@@ -853,7 +923,6 @@
           newProjectOpen: false,
           newProjectName: '',
           newProjectDir: '',
-          newProjectSeed: false,
           cardOpen: readCardOpen()
         };
         var loadInFlight = false;
@@ -1207,14 +1276,14 @@
         function folderPlan(dir, name) {
           var cleanDir = String(dir || '').trim().replace(/[\\/]+$/, '');
           var cleanName = String(name || '').trim();
-          if (!cleanDir) return { label: '尚未选择项目文件夹；可点击“浏览文件夹…”拉起系统文件夹选择器，或直接输入路径。' };
+          if (!cleanDir) return { label: '填写名称会创建同名子文件夹，留空会直接使用所选目录。' };
           if (cleanName) {
             var sep = cleanDir.indexOf('\\') >= 0 && cleanDir.indexOf('/') < 0 ? '\\' : '/';
-            return { label: '将在所选文件夹内创建子文件夹「' + cleanName + '」并作为项目目录：' + cleanDir + sep + cleanName };
+            return { label: '项目将保存到 ' + cleanDir + sep + cleanName };
           }
           var base = folderBaseName(cleanDir);
           if (!base) return { label: '无法从所选路径推断文件夹名，请填写项目名称。' };
-          return { label: '未填写项目名称：将直接使用所选文件夹，并以文件夹名作为项目名「' + base + '」。' };
+          return { label: '将直接使用所选文件夹，项目名为「' + base + '」。' };
         }
 
         function updateFolderPlanLabel() {
@@ -1539,7 +1608,7 @@
           render();
           var refreshed = false;
           try {
-            var payload = { projectDir: dir, seedExample: state.newProjectSeed };
+            var payload = { projectDir: dir };
             if (name) payload.name = name;
             var res = await orca.plugin.request('projects.createResearch', payload);
             if (!res.ok) {
@@ -2589,6 +2658,256 @@
           return card('personalization', '页面个性化', '自定义 Dashboard 页面的背景色、强调色与卡片不透明度，修改后立即生效。', body);
         }
 
+        let workflow, workflowKey = '', workflowError = '';
+        async function loadWorkflow(key) {
+          workflowKey = key;
+          workflow = null;
+          workflowError = '';
+          render();
+          try {
+            const data = await orca.plugin.request('workflow.read', { projectKey: key });
+            if (key === workflowKey) workflow = data;
+          } catch (e) {
+            if (key === workflowKey) workflowError = errText(e);
+          }
+          if (state.view === 'settings') render();
+        }
+
+        function graphPoints(draft) {
+          return { human: { x:72, y:118, label:'研究目标' }, ...draft.nodes,
+            outputs: { x:1472, y:224, label:'交付成果' } };
+        }
+
+        function workflowSvg(draft, selected, zoom) {
+          const points = graphPoints(draft);
+          const width = Math.max(1560, ...Object.values(points).map(n => n.x + 90));
+          const height = Math.max(354, ...Object.values(points).map(n => n.y + 82));
+          const prefix = zoom ? 'edit' : 'preview';
+          const colors = { next:'var(--tone-accent)', back:'var(--tone-warning)', chosen:'var(--tone-success)' };
+          let svg = '<svg class="flow-board" viewBox="0 0 ' + width + ' ' + height + '" style="width:' +
+            (zoom ? width * zoom + 'px' : '100%') + '" aria-label="研究流程图"><defs>';
+          for (const [key, color] of Object.entries(colors)) {
+            svg += '<marker id="' + prefix + key + '" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path fill="' +
+              color + '" d="M0 0L6 3L0 6Z"/></marker>';
+          }
+          svg += '</defs>';
+          let upper = 0, lower = 0;
+          for (const [a, targets] of Object.entries(draft.routes)) {
+            for (const b of targets) {
+              const edge = a + '>' + b, from = points[a], to = points[b];
+              const dx = to.x - from.x, dy = to.y - from.y;
+              const dir = Math.sign(dx) || 1, back = dx < 0 || (!dx && dy < 0);
+              const focus = edge === selected || a === selected;
+              const tone = focus ? 'chosen' : back ? 'back' : 'next';
+              const offset = draft.routes[b].includes(a) ? 8 : 0;
+              const x1 = from.x + dir * 64, x2 = to.x - dir * 66;
+              const y1 = from.y - dir * offset, y2 = to.y - dir * offset;
+              let path;
+              if (a === b) {
+                path = 'M' + from.x + ' ' + (from.y-21) + 'c0 -42 50 -42 50 -2';
+              } else if (Math.abs(dx) < 135) {
+                const sign = Math.sign(dy) || 1;
+                path = 'M' + (from.x + sign*offset) + ' ' + (from.y+sign*21) + 'L' + (to.x+sign*offset) + ' ' + (to.y-sign*23);
+              } else if (Math.abs(dx) < 235) {
+                path = 'M' + x1 + ' ' + y1 + 'H' + ((x1+x2)/2-dir*offset) + 'V' + y2 + 'H' + x2;
+              } else {
+                const lane = back ? height - 14 - (lower++ % 6)*12 : 16 + (upper++ % 6)*12;
+                path = 'M' + x1 + ' ' + y1 + 'h' + dir*17 + 'V' + lane + 'H' + (x2-dir*17) + 'V' + y2 + 'H' + x2;
+              }
+              const title = from.label + ' → ' + to.label + '  ' + (draft.conditions[edge] || '');
+              svg += '<g class="flow-wire" data-edge="' + esc(edge) + '"><title>' + esc(title) +
+                '</title><path fill="none" stroke="transparent" stroke-width="13" d="' + path +
+                '"/><path fill="none" stroke="' + colors[tone] + '" stroke-linejoin="round" opacity="' + (focus ? 1 : .74) +
+                '" stroke-width="' + (focus ? 2.8 : 1.8) + '" ' + (back ? 'stroke-dasharray="5 4"' : '') +
+                ' marker-end="url(#' + prefix + tone + ')" d="' + path + '"/></g>';
+            }
+          }
+          for (const [id,n] of Object.entries(points)) {
+            const terminal = !draft.nodes[id];
+            svg += '<g data-node="' + id + '" class="flow-tile' + (id === selected ? ' picked' : '') +
+              '" transform="translate(' + n.x + ' ' + n.y + ')"><title>' + esc(n.label) + '</title>' +
+              '<rect x="-64" y="-21" width="128" height="42" rx="' + (terminal ? 21 : 12) + '"/>' +
+              '<text text-anchor="middle" y="5">' + esc(n.label.length > 8 ? n.label.slice(0,7) + '…' : n.label) + '</text></g>';
+          }
+          return svg + '</svg>';
+        }
+
+        function renderWorkflow() {
+          const options = state.projects.filter(p => p.local && p.tag === 'research').map(p =>
+            '<option value="' + esc(p.key) + '"' + (p.key === workflowKey ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('');
+          return card('workflow-preview', '研究流程', '默认流程用于新项目。项目流程只影响该项目之后启动的研究。',
+            '<div class="flow-bar"><select aria-label="工作流范围" data-field="workflowKey"><option value="">全局默认流程</option>' +
+            options + '</select><button class="btn" data-action="reload-flow">重新载入</button>' +
+            '<button class="btn primary" data-action="edit-flow"' + (workflow ? '' : ' disabled') + '>修改工作流文件</button></div>' +
+            (workflow ? '<div class="flow-scroll">' + workflowSvg(workflow) + '</div><div class="flow-bar small muted">' +
+              '<span>实线推进　虚线反馈　·　' + Object.keys(workflow.nodes).length + ' 个角色</span><code class="path">' +
+              esc(workflow.file) + '</code></div>' : esc(workflowError || '正在读取工作流…')));
+        }
+
+        // Use a separate dialog so background dashboard refreshes cannot replace the draft.
+        function openWorkflowEditor() {
+          const draft = structuredClone(workflow);
+          const projectKey = workflowKey;
+          const dialog = document.createElement('dialog');
+          dialog.className = 'flow-editor';
+          dialog.setAttribute('aria-label', '修改工作流文件');
+          dialog.innerHTML = '<div class="flow-bar"><strong>修改工作流</strong><code class="path">' + esc(draft.file) + '</code></div>' +
+            '<div class="flow-bar"><button class="btn" data-tool="add">＋ 添加角色</button><select data-restore aria-label="恢复内置角色"></select>' +
+            '<button class="btn" data-tool="out">缩小</button><button class="btn" data-tool="in">放大</button><button class="btn" data-tool="fit">全图</button></div>' +
+            '<div class="flow-work"><div class="flow-scroll"></div><aside class="stack"></aside></div>' +
+            '<div class="flow-bar"><span role="status"></span><button class="btn" data-tool="cancel">取消</button>' +
+            '<button class="btn primary" data-tool="save">保存工作流</button></div>';
+          document.body.appendChild(dialog);
+          dialog.showModal();
+          const board = dialog.querySelector('.flow-scroll'), inspector = dialog.querySelector('aside');
+          const status = dialog.querySelector('[role=status]'), restore = dialog.querySelector('[data-restore]');
+          let selected = 'research_intake', linking = '', zoom = 1, drag, saving = false;
+          const draw = () => { board.innerHTML = workflowSvg(draft, selected, zoom); };
+          function fit(minimum = 0) {
+            const box = board.querySelector('svg').viewBox.baseVal;
+            zoom = Math.max(minimum, Math.min(board.clientWidth/box.width, board.clientHeight/box.height));
+            draw();
+          }
+          function unlink(a,b) {
+            draft.routes[a] = draft.routes[a].filter(id => id !== b);
+            delete draft.conditions[a + '>' + b];
+          }
+          function select(id) {
+            selected = id;
+            const points = graphPoints(draft), node = draft.nodes[id];
+            const missing = Object.keys(draft.builtin).filter(key => !draft.nodes[key]);
+            restore.hidden = !missing.length;
+            restore.innerHTML = '<option value="">恢复内置角色…</option>' + missing.map(key =>
+              '<option value="' + key + '">' + esc(draft.builtin[key].label) + '</option>').join('');
+            status.textContent = linking ? '点击目标角色完成连线' : '拖动角色调整位置。点击连线可插入角色或修改交接条件。';
+            let html = '';
+            if (node) {
+              html = '<strong>' + esc(node.label) + '</strong>';
+              if (['research_intake','release_auditor'].includes(id)) html += '<div class="small muted">固定角色，负责' +
+                (id === 'research_intake' ? '启动研究' : '最终交付') + '。</div>';
+              if (!draft.builtin[id]) html += '<label class="field">角色名<input type="text" maxlength="24" data-prop="label" value="' +
+                esc(node.label) + '"></label><label class="field">职责<textarea rows="4" placeholder="说明要做什么、交付什么" data-prop="duty">' + esc(node.duty) + '</textarea></label>';
+              html += '<button class="btn" data-tool="link">' + (linking ? '取消连线' : '连接到…') + '</button>';
+              html += '<div class="small muted">交接给</div>' + draft.routes[id].map(to =>
+                '<button class="btn" data-edge="' + esc(id + '>' + to) + '">→ ' + esc(points[to].label) + '</button>').join('');
+              if (!['research_intake','release_auditor'].includes(id)) html += '<button class="btn danger" data-tool="remove">删除角色及连线</button>';
+            } else if (id.includes('>')) {
+              const [a,b] = id.split('>');
+              html = '<strong>' + esc(points[a].label + ' → ' + points[b].label) + '</strong>';
+              if (a !== 'human' && b !== 'outputs') {
+                html += '<label class="field">交接条件<input type="text" data-prop="condition" value="' + esc(draft.conditions[id] || '') +
+                  '"></label><button class="btn" data-tool="insert">在线上插入角色</button><button class="btn danger" data-tool="unlink">删除连线</button>';
+              } else html += '固定的入口或交付路径';
+            } else html = '选中角色后点击「连接到…」，再选择下一个角色。';
+            inspector.innerHTML = html;
+            draw();
+          }
+          function add(id, insert) {
+            const [a,b] = selected.split('>');
+            const origin = draft.nodes[a] || draft.nodes.research_intake;
+            draft.nodes[id] = draft.builtin[id] ? { ...draft.builtin[id] } :
+              { x:origin.x, y:origin.y + 106, label:'新角色', duty:'' };
+            const n = draft.nodes[id];
+            while (Object.entries(draft.nodes).some(([key,p]) => key !== id && Math.abs(p.x-n.x)<134 && Math.abs(p.y-n.y)<52)) n.y += 106;
+            draft.routes[id] = [];
+            if (insert) {
+              const condition = draft.conditions[selected];
+              unlink(a,b);
+              draft.routes[a].push(id);
+              draft.routes[id].push(b);
+              if (condition) draft.conditions[a + '>' + id] = condition;
+            }
+            linking = '';
+            select(id);
+            board.querySelector('[data-node="' + id + '"]').scrollIntoView({ block:'nearest', inline:'nearest' });
+            inspector.querySelector('input')?.select();
+          }
+          restore.onchange = () => { if (restore.value) add(restore.value); };
+          inspector.oninput = e => {
+            const prop = e.target.dataset.prop;
+            if (prop === 'condition') draft.conditions[selected] = e.target.value;
+            else if (prop) {
+              draft.nodes[selected][prop] = e.target.value;
+              if (prop === 'label') inspector.querySelector('strong').textContent = e.target.value;
+            }
+            draw();
+          };
+          board.onpointerdown = e => {
+            if (saving || e.button !== 0) return;
+            const id = e.target.closest('[data-node]')?.dataset.node;
+            if (!draft.nodes[id]) return;
+            e.preventDefault();
+            if (linking) {
+              if (id === 'research_intake' || id === linking) { status.textContent = '请选择其他下游角色，不能返回立项官'; return; }
+              if (!draft.routes[linking].includes(id)) draft.routes[linking].push(id);
+              const edge = linking + '>' + id;
+              linking = '';
+              select(edge);
+              return;
+            }
+            select(id);
+            drag = { x:e.clientX, y:e.clientY, startX:draft.nodes[id].x, startY:draft.nodes[id].y, id };
+            board.setPointerCapture(e.pointerId);
+          };
+          board.onpointermove = e => {
+            if (!drag) return;
+            const n = draft.nodes[drag.id];
+            n.x = Math.max(72, Math.round(drag.startX + (e.clientX-drag.x)/zoom));
+            n.y = Math.max(32, Math.round(drag.startY + (e.clientY-drag.y)/zoom));
+            draw();
+          };
+          board.onlostpointercapture = board.onpointercancel = board.onpointerup = () => { drag = null; };
+          dialog.oncancel = e => { if (saving) e.preventDefault(); };
+          dialog.onclose = () => dialog.remove();
+          dialog.onclick = async e => {
+            if (saving) return;
+            const edge = e.target.closest('[data-edge]')?.dataset.edge;
+            if (edge) { linking = ''; select(edge); return; }
+            const tool = e.target.closest('[data-tool]')?.dataset.tool;
+            if (!tool) return;
+            if (tool === 'cancel') { dialog.close(); return; }
+            if (tool === 'fit') { fit(); return; }
+            if (tool === 'in' || tool === 'out') {
+              zoom = Math.min(2, Math.max(.2, zoom * (tool === 'in' ? 1.2 : 1/1.2)));
+              draw();
+              return;
+            }
+            if (tool === 'add' || tool === 'insert') { add('custom_' + Date.now(), tool === 'insert'); return; }
+            if (tool === 'link') { linking = linking ? '' : selected; select(selected); return; }
+            linking = '';
+            if (tool === 'remove') {
+              Object.keys(draft.routes).forEach(a => unlink(a, selected));
+              draft.routes[selected].forEach(b => unlink(selected,b));
+              delete draft.routes[selected];
+              delete draft.nodes[selected];
+              select('');
+            }
+            if (tool === 'unlink') {
+              const [a,b] = selected.split('>');
+              unlink(a,b);
+              select(a);
+            }
+            if (tool === 'save') {
+              saving = true;
+              status.textContent = '正在保存…';
+              inspector.inert = restore.disabled = true;
+              try {
+                workflow = await orca.plugin.request('workflow.save', { projectKey, draft });
+                dialog.close();
+                state.notice = '工作流已保存。已启动的研究保持原有流程。';
+                if (!projectKey) { void loadRoleProfiles(); void refreshProjects(true); }
+                render();
+              } catch (err) {
+                status.textContent = errText(err).replace(/\b[a-z][a-z0-9_]+\b/g, key => draft.nodes[key]?.label || key);
+              } finally {
+                inspector.inert = restore.disabled = saving = false;
+              }
+            }
+          };
+          select(selected);
+          fit(.82);
+        }
+
         function renderNewProjectModal() {
           var dir = String(state.newProjectDir || '');
           var name = String(state.newProjectName || '');
@@ -2608,18 +2927,18 @@
                   '<input type="text" data-field="newProjectDir" value="' + esc(dir) + '" placeholder="选择或输入项目文件夹路径，例如 D:\\workspaces\\my-project"' + (state.busy ? ' disabled' : '') + ' />' +
                   '<button type="button" class="btn" data-action="browse-project-dir"' + (state.pickingFolder || state.busy ? ' disabled' : '') + '>' + FOLDER_ICON + ' ' + (state.pickingFolder ? '选择中…' : '浏览文件夹…') + '</button>' +
                 '</div>' +
-                '<div class="modal-hint">点击“浏览文件夹…”可拉起系统文件选择器自行选择；也可以直接输入或粘贴路径。</div>' +
+                '<div class="modal-hint">目录须为空或尚未创建。创建后会注册到 Orca 并标记为科研项目。</div>' +
               '</div>' +
               '<label class="field">' +
                 '<span>项目名称（可选）</span>' +
                 '<input type="text" data-field="newProjectName" value="' + esc(name) + '" placeholder="' + esc(base ? '留空则使用文件夹名：' + base : '留空则默认使用文件夹名') + '"' + (state.busy ? ' disabled' : '') + ' />' +
               '</label>' +
               '<div class="modal-hint" data-folder-plan>' + esc(plan.label) + '</div>' +
-              '<label class="checkbox-row"><input type="checkbox" data-field="newProjectSeed"' + (state.newProjectSeed ? ' checked' : '') + (state.busy ? ' disabled' : '') + ' /> 用内置 Bandits 示例演练（可选）</label>' +
-              '<div class="row" style="margin-top:4px">' +
-                '<button type="button" class="btn primary" data-action="create-project"' + (state.busy || state.pickingFolder ? ' disabled' : '') + '>' + (state.busy === 'create-project' ? '正在创建…' : '创建科研项目') + '</button>' +
+              '<div class="project-start"><b>研究工作流</b><div>创建时会复制全局默认流程到 <code>.research_copilot/WORKFLOW.md</code>，可在设置中单独修改。</div>' +
+              '<div>打开项目后，在右侧选择立项官使用的 Agent，点击「开始研究」确认研究目标和约束。</div></div>' +
+              '<div class="row" style="justify-content:flex-end;margin-top:4px">' +
                 '<button type="button" class="btn ghost" data-action="cancel-new-project"' + (state.busy ? ' disabled' : '') + '>取消</button>' +
-                '<span class="small muted">创建后作为文件夹（工作区）项目注册到 Orca，并自动标记为科研项目。</span>' +
+                '<button type="button" class="btn primary" data-action="create-project"' + (state.busy || state.pickingFolder ? ' disabled' : '') + '>' + (state.busy === 'create-project' ? '正在创建…' : '创建科研项目') + '</button>' +
               '</div>' +
             '</div>' +
             '</div>' +
@@ -2715,14 +3034,14 @@
           }
 
           if (state.view === 'settings') {
-            html.push('<div class="settings-head"><span class="settings-title">全局设置</span></div>');
+            html.push(renderWorkflow());
             html.push('<div class="settings-grid-row">');
             html.push(renderGlobalReassignCard());
             html.push(renderRoleGuide());
             html.push('</div>');
             html.push(renderSkillManager());
             html.push(renderPersonalizationCard());
-            html.push('<div class="card"><div class="card-body" style="padding:10px 12px"><div class="small muted">全局跨代理分工保存在 <code class="path">' + esc(state.globalPath || '—') + '</code>，对所有项目生效；用户项目内部的分工设置优先级更高。页面个性化设置保存在 <code class="path">' + esc(state.personalizationPath || '—') + '</code>。插件级设置（Python 命令、CLI 模块名）可在 Orca「设置 → 插件 → ResearchCopilot」中修改。</div></div></div>');
+            html.push('<div class="card"><div class="card-body" style="padding:10px 12px"><div class="small muted">全局跨代理分工保存在 <code class="path">' + esc(state.globalPath || '—') + '</code>，对所有项目生效；用户项目内部的分工设置优先级更高。页面个性化设置保存在 <code class="path">' + esc(state.personalizationPath || '—') + '</code>。</div></div></div>');
             app.className = state.animateNext ? 'rc-animate' : '';
             state.animateNext = false;
             app.innerHTML = html.join('');
@@ -2895,9 +3214,15 @@
           var actionBtn = target.closest('[data-action]');
           if (actionBtn && !actionBtn.disabled) {
             var action = actionBtn.getAttribute('data-action');
-            if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; state.newProjectOpen = false; state.animateNext = true; state.error = null; state.notice = null; if (state.view === 'settings') { void loadRoleProfiles(); void ensureModelCatalog(false); void ensureInstalledAgents(false); void skillRequest('skills.list', {}); } render(); window.scrollTo(0, 0); return; }
+            if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; state.newProjectOpen = false; state.animateNext = true; state.error = null; state.notice = null; if (state.view === 'settings') { void loadWorkflow(''); void loadRoleProfiles(); void ensureModelCatalog(false); void ensureInstalledAgents(false); void skillRequest('skills.list', {}); } render(); window.scrollTo(0, 0); return; }
             if (action && action.indexOf('skill-pool-') === 0 && state.view === 'settings') { handleSkillAction(action, actionBtn.getAttribute('data-skill-id')); return; }
-            if (action === 'refresh') { void refreshProjects(false); return; }
+            if (action === 'edit-flow') { openWorkflowEditor(); return; }
+            if (action === 'reload-flow') { void loadWorkflow(workflowKey); return; }
+            if (action === 'refresh') {
+              if (state.view === 'settings') { void loadWorkflow(workflowKey); void loadRoleProfiles(); }
+              void refreshProjects(false);
+              return;
+            }
             if (action === 'toggle-new-project') {
               if (state.newProjectOpen) { closeNewProjectModal(); return; }
               state.newProjectOpen = true;
@@ -3008,6 +3333,7 @@
         });
 
         document.addEventListener('change', function (event) {
+          if (event.target.dataset?.field === 'workflowKey') { void loadWorkflow(event.target.value); return; }
           var target = event.target;
           if (!target || !target.getAttribute) return;
           var groupKey = target.getAttribute('data-group-key');
@@ -3034,10 +3360,7 @@
             render();
             return;
           }
-          if (field === 'newProjectSeed') {
-            state.newProjectSeed = Boolean(target.checked);
-            try { target.blur(); } catch (e) {}
-          } else if (field === 'bgColor') {
+          if (field === 'bgColor') {
             try { target.blur(); } catch (e) {}
             var bgVal = /^#[0-9a-fA-F]{6}$/.test(target.value) ? target.value.toLowerCase() : '';
             state.personalization.background = bgVal;

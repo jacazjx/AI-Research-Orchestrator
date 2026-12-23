@@ -237,15 +237,38 @@ function projectRootOf(studyRoot) {
   return resolved
 }
 
+// Editor metadata travels with the Mermaid diagram, including frozen studies.
+export function workflowNodes(markdown) {
+  const line = markdown.split('```mermaid')[1]?.split('```')[0]?.match(/^\s*%% rc-nodes (.+)$/m)
+  if (!line) return null
+  const nodes = JSON.parse(line[1])
+  for (const [id, node] of Object.entries(nodes)) {
+    requireValue(Object.hasOwn(WORKFLOW_ROLES, id) || /^custom_[a-z0-9_]+$/.test(id), '角色标识无效 ' + id)
+    requireValue(Number.isFinite(node.x) && Number.isFinite(node.y), '角色位置无效 ' + id)
+    if (!WORKFLOW_ROLES[id]) {
+      requireValue(node.label?.trim() && node.duty?.trim(), '请填写新角色名称与职责')
+    }
+  }
+  requireValue(nodes.research_intake && nodes.release_auditor, '请保留立项官和一致性审计官')
+  return nodes
+}
+
+export function workflowLabels(nodes) {
+  return nodes ? Object.fromEntries(Object.entries(nodes).map(([id, node]) =>
+    [id, WORKFLOW_ROLES[id] || node.label])) : WORKFLOW_ROLES
+}
+
 // Parse only the documented one-edge-per-line subset of Mermaid.
-export function graphFor(markdown, roles = WORKFLOW_ROLES) {
+export function graphFor(markdown, roles) {
+  const layout = workflowNodes(markdown)
+  if (layout || !roles) roles = workflowLabels(layout)
   const conditions = {}
   const graph = markdown.split('```mermaid')[1]?.split('```')[0]
   requireValue(graph, 'WORKFLOW.md 缺少 Mermaid 协作图')
   const nodes = ['human', ...Object.keys(roles), 'outputs']
   const routes = Object.fromEntries(nodes.map(id => [id, []]))
   for (const line of graph.split(/\r?\n/)) {
-    if (!line.includes('-->')) continue
+    if (!line.includes('-->') || line.trimStart().startsWith('%%')) continue
     const edge = line.match(/^\s*(\w+)(?:\[.*?\])?\s*-->\s*(?:\|([^|]+)\|\s*)?(\w+)(?:\[.*\])?\s*$/)
     requireValue(edge && nodes.includes(edge[1]) && nodes.includes(edge[3]), '无法识别交接路径 ' + line.trim())
     const [, from, condition, to] = edge
@@ -262,18 +285,29 @@ export function graphFor(markdown, roles = WORKFLOW_ROLES) {
   for (const node of Object.keys(roles)) requireValue(reached.has(node), '从入口无法到达 ' + node)
   for (const node of nodes) requireValue(exits.has(node), '无法通向交付 ' + node)
   requireValue(reached.has('outputs'), '从入口无法到达 outputs')
-  return { routes, conditions }
+  if (layout) {
+    for (const [from, destinations] of Object.entries(routes)) {
+      requireValue(from === 'human' || !destinations.includes('research_intake'), '交接不能返回立项官')
+      requireValue(from === 'release_auditor' || !destinations.includes('outputs'), '只有一致性审计官可以交付')
+    }
+  }
+  return { routes, conditions, ...(layout && { layout }) }
 }
 
 export function routesFor(markdown, roles) {
   return graphFor(markdown, roles).routes
 }
 
+export function roleIds(routes) {
+  return Object.keys(routes).filter(id => id !== 'human' && id !== 'outputs')
+}
+
 // A directed edge permits a handoff in one direction and a conversation in both.
 export function neighborsFor(routes, role) {
-  requireValue(Object.hasOwn(WORKFLOW_ROLES, role), '请指定自己的角色标识')
+  const ids = roleIds(routes)
+  requireValue(ids.includes(role), '请指定自己的角色标识')
   const neighbors = []
-  for (const id of Object.keys(WORKFLOW_ROLES)) {
+  for (const id of ids) {
     if (id === role) continue
     const upstream = routes[id].includes(role)
     const downstream = routes[role].includes(id)
@@ -291,6 +325,11 @@ function studyGraph(root) {
 }
 
 export function roleProfile(source, role, graph, enabled) {
+  const label = WORKFLOW_ROLES[role] || graph.layout[role].label
+  if (!source) {
+    source = '# ' + label + ' · ' + role + '\n\n阶段 · 自定义\n\n## 职责\n\n' +
+      graph.layout[role].duty.replace(/^## /gm, '### ') + '\n\n## 协作角色\n\n{{workflow.contacts}}\n\n## 交接\n\n{{workflow.handoffs}}'
+  }
   const contacts = neighborsFor(graph.routes, role)
   const entries = contacts.map(peer => '- `' + peer.role + '` ' + peer.purpose)
   const transfers = graph.routes[role].map(to => {
@@ -308,7 +347,7 @@ export function roleProfile(source, role, graph, enabled) {
     const [title, ...lines] = part.trim().split(/\r?\n/)
     return { title, body: lines.join('\n').trim() }
   })
-  const profile = { id: role, label: WORKFLOW_ROLES[role], english: name.split(' · ')[1],
+  const profile = { id: role, label, english: name.split(' · ')[1],
     group: group.split(' · ')[1], prompt: 'prompts/roles/' + role + '.md', contacts, sections }
   return { profile, markdown }
 }
@@ -404,8 +443,8 @@ export function writeMemory(root, update) {
   }
 }
 
-function emptyDirectory() {
-  return Object.fromEntries(Object.keys(WORKFLOW_ROLES).map(id => [id, []]))
+function emptyDirectory(routes) {
+  return Object.fromEntries(roleIds(routes).map(id => [id, []]))
 }
 
 function setContact(s, task, sessionId, terminalHandle) {
@@ -460,8 +499,10 @@ export function recordFirstWindow(root, launch) {
 
 export function contacts(root, role) {
   const directory = current(root).role_sessions
-  return neighborsFor(studyGraph(root).routes, role).map(({ role: id, ...info }) => ({
-    role: id, ...info, label: WORKFLOW_ROLES[id],
+  const graph = studyGraph(root)
+  const labels = workflowLabels(graph.layout)
+  return neighborsFor(graph.routes, role).map(({ role: id, ...info }) => ({
+    role: id, ...info, label: labels[id],
     windows: (directory[id] || []).map(w => ({
       ...w, address: w.terminal_handle || 'orca_session_id:' + w.session_id
     }))
@@ -474,7 +515,7 @@ export function initialize(root, routes) {
   const state = {
     schema: 2, run: path.basename(root), rev: 0, created_at: now, updated_at: now,
     status: 'initialized', tasks: [{ id: 't0', role: routes.human[0], idea_id: 'seed', state: 'ready', round: 1 }],
-    role_sessions: emptyDirectory(), outputs: {},
+    role_sessions: emptyDirectory(routes), outputs: {},
     // The plugin worker launches every handed-off task; agents do not relay.
     dispatcher: 'plugin'
   }
@@ -593,7 +634,7 @@ export function taskPrompt(root, task) {
     '认领会自动登记你的窗口，系统会自动拦截同候选跨跳自审。咨询前运行 node state.mjs contacts ' + task.role + '，仅联系名单中的直接相邻角色。上游可回问，只有下游可接手任务。其他信息从共享材料获取。',
     '请阅读 prompts/common.md 和本次角色文件 ' + file + '。只执行已分配的职责。',
     task.writing?.phase === 'read' ? '先读 rules/writing.md 中的试读说明。认领前用 node state.mjs show 查版本号。'
-      : '先读 STATE.md（所有角色必读）和本角色的专项规则：' + ROLE_RULES[task.role].join('、') + '。其他规则文件与你无关，不必阅读。用 node state.mjs problem、plan、show 读契约、计划和状态，按需用 lessons 查阅经验。',
+      : '先读 STATE.md（所有角色必读）和本角色的专项规则：' + (ROLE_RULES[task.role] || ['WORKFLOW.md']).join('、') + '。其他规则文件与你无关，不必阅读。用 node state.mjs problem、plan、show 读契约、计划和状态，按需用 lessons 查阅经验。',
     '按 STATE.md 认领任务，未成功认领不得开始。评审先提交 first_read，再查看上游证据。',
     '技能从共享研究目录的 skills/<id>/ 读取。若有 ORCA.md 先读跨平台说明，再读完整 SKILL.md 和所需参考资料。文件内相对路径从引用文件所在目录解析。未授权时不要安装依赖、执行脚本或保存凭据。',
     '可选技能目录：' + path.join(root, 'skills', 'index.json'),
@@ -742,7 +783,7 @@ function updateMemory(root, change) {
     requireValue(action !== 'resume' || s.status === 'paused', '研究未暂停')
     if (action === 'cancel') {
       s.tasks = []
-      s.role_sessions = emptyDirectory()
+      s.role_sessions = emptyDirectory(routes())
     }
     if (action === 'pause') s.blocker = text(change.message, 'message')
     else delete s.blocker

@@ -13,7 +13,7 @@ import { manageSkillLibrary } from './skills-library.mjs'
 
 const DISPATCH_INTERVAL_MS = Number(process.env.RESEARCH_COPILOT_DISPATCH_MS) || 20000
 import { describeSessions, desktopClient, openSession } from './session-links.mjs'
-import { WORKFLOW_ROLES, isStudy, prepareStudy, projectWorkflow, reassignStudy, roleProfiles, studyDetail, studySolutions } from './workflow'
+import { currentLabels, readWorkflow, saveWorkflow, WORKFLOW_ROLES, isStudy, prepareStudy, projectWorkflow, reassignStudy, roleProfiles, studyDetail, studySolutions } from './workflow'
 import { solutionPath } from './solution.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -194,7 +194,8 @@ function normalizeOverrideMap(raw: unknown): Record<string, Record<string, any>>
     ? asRecord(record.agents)
     : record
   const out: Record<string, Record<string, any>> = {}
-  for (const role of workflowRoleIds) {
+  for (const role of Object.keys(source)) {
+    if (!workflowRoleIds.includes(role) && !/^custom_[a-z0-9_]+$/.test(role)) continue
     const value = source[role]
     let entry: Record<string, any> | null = null
     if (typeof value === 'string' && value.trim()) {
@@ -299,8 +300,8 @@ function effectiveGlobalAgents(): Record<string, Record<string, any>> {
   const base = baseAgentMap()
   const overrides = readGlobalAgentOverrides()
   const out: Record<string, Record<string, any>> = {}
-  for (const role of workflowRoleIds) {
-    out[role] = { label: WORKFLOW_ROLES[role], ...mergeAgentEntry(base[role], overrides[role], {}) }
+  for (const [role, label] of Object.entries(currentLabels())) {
+    out[role] = { label, ...mergeAgentEntry(base[role], overrides[role], {}) }
   }
   return out
 }
@@ -349,7 +350,7 @@ async function projectDefaults(orca: OrcaWorkerApi, project: string) {
   const projects = asRecord('value' in stored ? stored.value : stored)
   const local = asRecord(projects[project])
   const defaults = readGlobalAgentOverrides()
-  for (const role of workflowRoleIds) {
+  for (const role of Object.keys(currentLabels(project))) {
     if (local[role] === null) delete defaults[role]
     else if (local[role]) defaults[role] = local[role]
   }
@@ -1400,6 +1401,19 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!project) throw new Error('Orca 工作区已切换，请刷新后重试')
     return roleProfiles(project)
   })
+  async function workflowProject(key?: string) {
+    if (!key) return undefined
+    const { projects } = await fetchProjectsAndWorkspaces(orca)
+    const project = projects.find(p => projectKeyOf(p) === key)
+    if (!project?.path || !existingDir(project.path)) throw new Error('项目目录不可用，请刷新项目列表')
+    return project.path
+  }
+  orca.panels.handle('workflow.read', async ({ projectKey }) => readWorkflow(await workflowProject(projectKey)))
+  orca.panels.handle('workflow.save', async ({ projectKey, draft }) => {
+    const result = saveWorkflow(await workflowProject(projectKey), draft)
+    orca.panels.post('projects.changed', { reason: 'workflow.save', projectKey })
+    return result
+  })
   orca.panels.handle('workflow.open', async ({ projectPath, workspaceId }) => {
     const project = await resolveRunWorkspace(orca, projectPath, workspaceId, true)
     if (!project) throw new Error('Orca 工作区已切换，请刷新后重试')
@@ -1481,11 +1495,11 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('study.openSession', async ({ runId, projectPath, workspaceId, role, ideaId, sessionId, terminalHandle }) => {
     const project = await resolveRunWorkspace(orca, projectPath, workspaceId, true)
-    if (!project || !validRunId(runId) || !Object.hasOwn(WORKFLOW_ROLES, role)) {
+    if (!project || !validRunId(runId) || !/^[a-z][a-z0-9_]+$/.test(role)) {
       return { ok: false, message: '工作区或研究已切换，请刷新。' }
     }
     const directory = studyDetail(path.join(project, '.research', 'runs', runId), false)?.workflow?.roleSessions
-    const slot = directory?.[role]?.find(row => row.idea_id === ideaId &&
+    const slot = directory && Object.hasOwn(directory, role) && directory[role].find(row => row.idea_id === ideaId &&
       (row.session_id || '') === sessionId && (row.terminal_handle || '') === terminalHandle)
     if (!slot) return { ok: false, message: '该角色的会话已更换，请刷新。' }
     try {
@@ -1758,7 +1772,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
-  orca.panels.handle('projects.createResearch', async ({ name, parentDir, projectDir: targetFolder, seedExample }) => {
+  orca.panels.handle('projects.createResearch', async ({ name, parentDir, projectDir: targetFolder }) => {
     const fallbackParent = await defaultParentDir(orca)
     let rawName = String(name || '').trim().replace(/[. ]+$/g, '')
     const providedFolder = targetFolder && String(targetFolder).trim() ? String(targetFolder).trim() : ''
@@ -2082,8 +2096,9 @@ export default function activate(orca: OrcaWorkerApi): void {
         const { projects, local } = await projectDefaults(orca, project)
         const { roles, agent, model, effort } = assignment
         const next = { agent, ...(model && { model }), ...(model && effort && { effort }) }
+        const labels = currentLabels(project)
         for (const role of roles) {
-          if (!workflowRoleIds.includes(role)) throw new Error('请选择当前工作流中的角色')
+          if (!Object.hasOwn(labels, role)) throw new Error('请选择当前工作流中的角色')
           local[role] = agent === '__auto__' ? null : next
         }
         projects[project] = local
@@ -2103,11 +2118,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     const normalized = normalizeAgentCards(cards)
     const overrides = readGlobalAgentOverrides()
     if (Array.isArray(roleUpdates)) {
+      const labels = currentLabels()
       for (const update of roleUpdates) {
         if (!update || typeof update !== 'object') continue
         const roleId = String((update as any).role || '').trim()
         const agentId = String((update as any).agent || '').trim()
-        if (!workflowRoleIds.includes(roleId)) continue
+        if (!Object.hasOwn(labels, roleId)) continue
         if (update.clear === true) {
           delete overrides[roleId]
           continue
@@ -2157,7 +2173,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.panels.handle('global.agents.set', async ({ role, agent, model, effort, clear }) => {
     const roleId = String(role || '').trim()
-    if (!workflowRoleIds.includes(roleId)) return { ok: false, message: '请选择工作流中的角色' }
+    if (!Object.hasOwn(currentLabels(), roleId)) return { ok: false, message: '请选择工作流中的角色' }
     const modelId = String(model || '').trim()
     let agentId = String(agent || '').trim()
     try {

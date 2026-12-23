@@ -1075,3 +1075,59 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     fs.rmSync(fixture, { recursive: true, force: true })
   }
 })
+
+test('the canvas saves real project routes and custom roles while earlier studies keep their own graph', async () => {
+  const project = makeProject({ withRun: false })
+  const host = mockHost({ capabilities: CAPS, results: baseHostResults(project), storage: {} })
+  const worker = await mountWorker(main, { host })
+  const scope = { projectPath: project, workspaceId: 'w1' }
+  const projectKey = 'local::p1'
+  const pool = fileURLToPath(new URL('../skills/', import.meta.url))
+  const library = path.join(project, 'overrides.json')
+  const global = await worker.request('workflow.read', {})
+  try {
+    global.nodes.idea_proposer.x = 425
+    const defaults = await worker.request('workflow.save', { draft: global })
+    const draft = await worker.request('workflow.read', { projectKey })
+    assert.equal(draft.nodes.idea_proposer.x, 425)
+    const { nodes, routes, conditions } = draft
+    nodes.custom_check = { label: '核查员', duty: '核查 `论文` 与数据来源', x: 224, y: 280 }
+    routes.custom_check = ['idea_proposer']
+    routes.research_intake = ['custom_check']
+    conditions['research_intake>custom_check'] = '先核查来源'
+    const saved = await worker.request('workflow.save', { projectKey, draft })
+    assert.equal(saved.nodes.custom_check.duty, nodes.custom_check.duty)
+    assert.match(fs.readFileSync(saved.file, 'utf8'), /研究目标|立项官/)
+    assert.ok(!fs.readFileSync(defaults.file, 'utf8').includes('custom_check'))
+    const profiles = await worker.request('roles.list', scope)
+    const profile = profiles.find(p => p.id === 'custom_check')
+    assert.equal(profile.label, '核查员')
+    assert.equal(profile.contacts.length, 2)
+    const { root, id } = prepareStudy(project, { research_intake:{ agent:'codex' } }, pool, library)
+    const cli = (actor, args, input?) => execFileSync(process.execPath, ['state.mjs', ...args], {
+      cwd: root, encoding:'utf8', input: JSON.stringify(input),
+      env: { ...process.env, ORCA_AGENT_SESSION_ID:actor, ORCA_TERMINAL_HANDLE:'' }
+    })
+    cli('first', ['claim','t0','research_intake','0'])
+    cli('first', ['apply','-'], { action:'brief', task:'t0', rev:1, title:'资料核查', research_goal:'核对来源' })
+    fs.writeFileSync(path.join(root,'artifacts/t0/result.json'), '{}')
+    cli('first', ['apply','-'], { action:'handoff', task:'t0', rev:2, evidence:'artifacts/t0/result.json',
+      next:[{ role:'custom_check', idea_id:'A', request:'核对数据' }] })
+    assert.match(cli('second',['prompt','t3-1']), /核查 `论文` 与数据来源/)
+    cli('second',['claim','t3-1','custom_check','3'])
+    assert.equal(JSON.parse(cli('second',['contacts','research_intake']))[0].label, '核查员')
+    saved.routes.research_intake = ['idea_proposer']
+    await assert.rejects(() => worker.request('workflow.save', { projectKey, draft:saved }), /无法到达/)
+    delete saved.routes.custom_check
+    delete saved.nodes.custom_check
+    await worker.request('workflow.save', { projectKey, draft:saved })
+    assert.ok(!(await worker.request('roles.list', scope)).some(p => p.id === 'custom_check'))
+    const detail = await worker.request('run.detail', { ...scope, runId:id })
+    assert.equal(detail.workflow.roleLabels.custom_check, '核查员')
+    assert.equal(detail.workflow.graph.layout.custom_check.y, 280)
+    assert.deepEqual(detail.workflow.graph.routes.research_intake, ['custom_check'])
+  } finally {
+    fs.rmSync(global.file, { force:true })
+    fs.rmSync(project, { recursive:true, force:true })
+  }
+})

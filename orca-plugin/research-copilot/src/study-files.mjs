@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { roleProfile, WORKFLOW_ROLES } from './memory.mjs'
+import { roleIds, roleProfile, WORKFLOW_ROLES } from './memory.mjs'
 
 export const template = fileURLToPath(new URL('../WORKFLOW.md', import.meta.url))
 
@@ -35,7 +35,7 @@ export function snapshotWorkflow(root, roles, content, graph) {
   const enabled = fs.existsSync(catalog)
     ? new Set(JSON.parse(fs.readFileSync(catalog, 'utf8')).skills.map(skill => skill.id)) : undefined
   const roster = {}
-  for (const id of Object.keys(WORKFLOW_ROLES)) {
+  for (const id of roleIds(graph.routes)) {
     const { profile, markdown } = roleProfile(files['roles/' + id + '.md'], id, graph, enabled)
     const { label, group, prompt, contacts } = profile
     fs.writeFileSync(path.join(root, prompt), markdown)

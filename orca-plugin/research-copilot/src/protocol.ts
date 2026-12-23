@@ -81,6 +81,16 @@ export type ProjectRow = {
   problems: ProblemInfo[]
 }
 
+type WorkflowNode = { x: number; y: number; label: string; duty?: string }
+type WorkflowDraft = {
+  file: string
+  modified: number
+  builtin: Record<string, WorkflowNode>
+  nodes: Record<string, WorkflowNode>
+  routes: Record<string, string[]>
+  conditions: Record<string, string>
+}
+
 export type RoleProfile = {
   id: string
   label: string
@@ -134,7 +144,7 @@ export type RunDetail = {
     solutions?: Record<string, { idea: string; directory: string; entry: string | null; source: string | null }>
     blocker?: string
     outputs: Record<string, string>
-    graph?: { routes: Record<string, string[]>; conditions: Record<string, string> }
+    graph?: { layout?: Record<string, WorkflowNode>; routes: Record<string, string[]>; conditions: Record<string, string> }
     roleLabels: Record<string, string>
     sessionError?: string
     roleSessions?: Record<string, Array<{
@@ -284,6 +294,8 @@ declare module 'orca' {
       input: { projectPath: string; workspaceId: string; agent: string; model?: string; effort?: string }
       output: { started: boolean; message: string; runId?: string }
     }
+    'workflow.read': { input: { projectKey?: string }; output: WorkflowDraft }
+    'workflow.save': { input: { projectKey?: string; draft: WorkflowDraft }; output: WorkflowDraft }
     'workflow.open': {
       input: { projectPath: string; workspaceId: string }
       output: { opened: boolean }
@@ -381,9 +393,9 @@ declare module 'orca' {
       input: { projectKey?: string; workspaceId?: string }
       output: { ok: boolean; message: string; workspaceId?: string }
     }
-    /** Create a folder project in the dashboard, seed the example pack and tag it research. */
+    /** Create a folder project in the dashboard, initialize its workflow and tag it research. */
     'projects.createResearch': {
-      input: { name?: string; parentDir?: string; projectDir?: string; seedExample?: boolean }
+      input: { name?: string; parentDir?: string; projectDir?: string }
       output: { ok: boolean; message: string; projectDir?: string; projectKey?: string | null }
     }
     /** Save Dashboard project layout: card order, per-group pinning, custom groups and archive. */

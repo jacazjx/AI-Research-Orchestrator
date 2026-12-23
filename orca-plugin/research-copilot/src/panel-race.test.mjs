@@ -233,12 +233,13 @@ test('workflow map uses the run graph, marks all branches and follows the active
   assert.match(map, /experiment_coder" class="wf-node[^"]*current active/)
   assert.match(map, /idea_proposer" class="wf-node[^"]*current waiting/)
   assert.match(map, /wf-edge moving/)
+  assert.match(map, /wf-edge optional" data-to="experiment_critic"/)
   assert.equal((map.match(/class="wf-stream"/g) || []).length, 1)
   assert.match(map, /class="wf-comet"/)
   assert.match(map, /class="wf-flight"/)
   assert.match(map, /class="wf-ring"/)
   d.run.status = 'paused'
-  assert.doesNotMatch(panel.flowDiagram(d), /wf-stream|wf-comet|wf-ring/)
+  assert.doesNotMatch(panel.flowDiagram(d), /wf-stream|wf-comet|wf-ring|wf-edge optional/)
   d.run.status = 'running'
   assert.match(panel.renderFlowCard(d), /全图/)
   const view = {clientWidth:350,clientHeight:360}

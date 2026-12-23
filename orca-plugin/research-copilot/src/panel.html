@@ -680,7 +680,7 @@
         background-size: 16px 16px;
       }
       .wf-view:active { cursor: grabbing; }
-      .wf-view.overview { height: auto; aspect-ratio: 1560 / 348; min-height: 116px; }
+      .wf-view.overview { height: auto; aspect-ratio: var(--map-ratio, 1560 / 348); min-height: 116px; }
       .wf-node.long text { font-size: 12px; }
       .wf-node.current .symbol { opacity: 1; }
       .wf-stage { position: absolute; top: 0; left: 0; transform-origin: 0 0; display: block; max-width: none; }
@@ -689,6 +689,7 @@
       .wf-edge { fill: none; stroke: var(--wf-line); stroke-width: 1.65; stroke-linejoin: round; }
       .wf-edge.return { stroke-dasharray: 5 4; }
       .wf-view { --wf-line: color-mix(in srgb, var(--orca-foreground, #ddd) 46%, transparent); }
+      .wf-edge.optional { stroke: var(--tone-accent); stroke-width: 2.25; opacity: .84; }
       .wf-edge.moving { stroke: var(--tone-accent); stroke-width: 2.6; }
       .wf-stream, .wf-comet {
         pointer-events: none; fill: none; stroke: var(--tone-accent); stroke-linecap: round;
@@ -718,6 +719,7 @@
       .wf-node.active .wf-beacon { stroke: var(--orca-card, #1d2026); stroke-width: 1.25; }
       .wf-legend { justify-content: space-between; padding-top: 8px; font-size: 11px; color: var(--orca-muted-foreground, #a9afbb); }
       .wf-legend i { width: 13px; border-top: 1.5px solid currentColor; display: inline-block; margin: 0 4px 3px 0; }
+      .wf-legend i.choice { border-color: var(--tone-accent); border-width: 2px; }
       .wf-legend i.back { border-top-style: dashed; }
       .wf-node.active .tile, .wf-stream, .wf-comet { animation-delay: var(--wf-clock, 0ms); }
       @keyframes wf-trace { from { stroke-dashoffset: 16; } to { stroke-dashoffset: -104; } }
@@ -772,6 +774,39 @@
         .rc-session-info { grid-template-columns: minmax(226px, .9fr) minmax(0, 1fr); align-items: center; column-gap: 22px; }
         .rc-session-id { grid-column: 1 / -1; }
       }
+
+      body {
+        min-height: 100vh;
+        background-image:
+          radial-gradient(ellipse at 6% 0%, color-mix(in srgb, var(--orca-primary, #60a5fa) 18%, transparent), transparent 58%),
+          radial-gradient(ellipse at 96% 45%, rgba(144,109,246,.11), transparent 59%),
+          radial-gradient(ellipse at 10% 100%, rgba(22,194,173,.1), transparent 49%);
+        background-attachment: fixed;
+        --glass: color-mix(in srgb, var(--rc-card-bg, var(--orca-card, #1b2029)) 69%, transparent);
+        --rim: color-mix(in srgb, var(--orca-foreground, #fff) 14%, transparent);
+      }
+      .card, .rc-modal-box {
+        background: linear-gradient(145deg, #ffffff0d, transparent 68%), var(--glass);
+        backdrop-filter: blur(24px) saturate(150%);
+        border: 1px solid var(--rim);
+        border-radius: 18px;
+        box-shadow: inset 0 1px #ffffff1c, 0 8px 24px #07163312;
+      }
+      .rc-modal-box {
+        --glass: color-mix(in srgb, var(--rc-card-bg, var(--orca-card, #1b2029)) 89%, transparent);
+        border-radius: 22px;
+        box-shadow: inset 0 1px #ffffff29, 0 24px 70px #0004;
+      }
+      .btn, .icon-btn, .wf-tools button { border-radius: 11px; }
+      .btn.primary { box-shadow: inset 0 1px #ffffff4d, 0 3px 10px var(--tone-accent-soft); }
+      input[type="text"], select, textarea { border-radius: 10px; }
+      :focus-visible { outline: 2px solid var(--tone-accent); outline-offset: 2px; }
+      .wf-view { border-radius: 15px; background-color: color-mix(in srgb, var(--orca-background,#111) 44%, transparent); }
+      .wf-legend { flex-wrap:wrap; gap:5px 10px; }
+      .wf-buttons { border-radius:13px; padding:3px; background:color-mix(in srgb,currentColor 5%, transparent); }
+      .wf-buttons button { border-color:transparent; background:transparent; }
+      .wf-buttons button[aria-pressed=true] { background:var(--tone-accent-soft); color:var(--tone-accent); }
+      .wf-tools { row-gap:7px; }
     </style>
   </head>
   <body>
@@ -841,7 +876,7 @@
         }
         function formatRole(role) {
           var profile = (state.profiles || []).find(function (item) { return item.id === role; });
-          return profile ? profile.label : capitalizeWords(role);
+          return currentDetail()?.workflow?.roleLabels?.[role] || profile?.label || capitalizeWords(role);
         }
 
         var state = {
@@ -1781,7 +1816,7 @@
 
         // Layout only. The run's copy of WORKFLOW.md supplies every actual edge.
         var mapW = 1560, mapH = 348;
-        var mapNodes = {
+        var originalNodes = {
           human: [72, 118, 'person'],
           research_intake: [228, 118, 'search'],
           idea_proposer: [408, 118, 'idea'], novelty_critic: [408, 224, 'check'],
@@ -1792,6 +1827,19 @@
           release_packager: [1308, 118, 'list'], release_auditor: [1308, 224, 'check'],
           outputs: [1472, 224, 'flag']
         };
+        var mapNodes = originalNodes;
+        function useLayout(graph) {
+          mapNodes = { ...originalNodes };
+          mapW = 1560;
+          mapH = 348;
+          for (const [id,node] of Object.entries(graph.layout || {})) {
+            const base = originalNodes[id];
+            if (base && base[0] === node.x && base[1] === node.y) continue;
+            mapNodes[id] = [node.x, node.y, base ? base[2] : 'person'];
+            mapW = Math.max(mapW, node.x + 90);
+            mapH = Math.max(mapH, node.y + 70);
+          }
+        }
         var mapSymbols = {
           person: 'M12 4a3 3 0 1 0 .01 0M5 20v-2a7 5 0 0 1 14 0v2',
           search: 'M10 3a7 7 0 1 0 .01 0M15 15l6 6',
@@ -1834,15 +1882,17 @@
         function workflowPath(a, b, routes) {
           var from = mapNodes[a], to = mapNodes[b];
           var x = from[0], y = from[1], u = to[0], v = to[1];
-          if (a === routes.human[0] && shortcutY[b]) {
+          const fixed = from === originalNodes[a] && to === originalNodes[b];
+          if (fixed && a === routes.human[0] && shortcutY[b]) {
             var top = shortcutY[b];
             return 'M' + x + ' 99 V' + (top+10) + ' q0 -10 10 -10 H' + (u-10) + ' q10 0 10 10 V97';
           }
           var detour = mapDetours[a + '>' + b];
-          if (detour) return detour;
+          if (fixed && detour) return detour;
           var dx = Math.sign(u - x), dy = Math.sign(v - y);
           var offset = (routes[b] || []).includes(a) ? 7 : 0;
           if (a === b) return 'M' + (x + 34) + ' ' + (y-19) + 'c0 -26 46 -20 32 5';
+          if (!fixed && Math.abs(x-u) < 132 && dy) return 'M' + (x+dy*offset) + ' ' + (y+dy*19) + 'L' + (u+dy*offset) + ' ' + (v-dy*21);
           if (!dy && Math.abs(x-u) < 200) return 'M' + (x + dx*64) + ' ' + (y - dx*offset) + 'H' + (u - dx*66);
           if (!dx && Math.abs(v-y) < 110) return 'M' + (x+dy*offset) + ' ' + (y+dy*19) + 'V' + (v-dy*21);
           // Additional user-defined links use the gaps between the stage columns.
@@ -1870,6 +1920,7 @@
 
         function flowDiagram(d, previous) {
           var graph = d.workflow.graph, labels = flowLabels(d), active = flowSelection(d);
+          useLayout(graph);
           var svg = '<svg class="wf-stage" width="' + mapW + '" height="' + mapH + '" viewBox="0 0 ' + mapW + ' ' + mapH +
             '" xmlns="http://www.w3.org/2000/svg" aria-label="研究流程图"><defs>';
           ['line','live'].forEach(function (id) {
@@ -1878,7 +1929,8 @@
           });
           svg += '</defs>';
           var bands = graph.routes.research_intake ? mapBands : mapBands.slice(1);
-          bands.forEach(function (band) {
+          bands.filter(band => Object.keys(graph.routes).some(id =>
+            mapNodes[id] === originalNodes[id] && mapNodes[id][0] === band[0])).forEach(function (band) {
             svg += '<rect class="wf-band" x="' + (band[0]-79) + '" y="17" width="158" height="254" rx="15"/>' +
               '<text class="wf-caption" text-anchor="middle" x="' + band[0] + '" y="42">' + band[1] + '</text>';
           });
@@ -1889,7 +1941,7 @@
               var back = mapNodes[b][0] < mapNodes[a][0] || (mapNodes[b][0] === mapNodes[a][0] && mapNodes[b][1] < mapNodes[a][1]);
               var title = labels[a] + ' → ' + labels[b] + (graph.conditions[edge] ? ' · ' + graph.conditions[edge] : '');
               var line = workflowPath(a, b, graph.routes);
-              svg += '<path class="wf-edge' + (back ? ' return' : '') + (live ? ' moving' : '') + '" data-to="' + b + '" d="' +
+              svg += '<path class="wf-edge' + (back ? ' return' : '') + (live ? ' moving' : active[a] === 'active' ? ' optional' : '') + '" data-to="' + b + '" d="' +
                 line + '" marker-end="url(#wf-' + (live || active[a] === 'active' ? 'live' : 'line') + ')"><title>' + esc(title) + '</title></path>';
               if (active[a] === 'active') {
                 svg += '<path class="wf-stream" pathLength="100" d="' + line + '"/>' +
@@ -1904,7 +1956,7 @@
               '" transform="translate(' + p[0] + ' ' + p[1] + ')"><title>' + esc(labels[id]) + '</title>' +
               '<rect class="tile" x="-64" y="-19" rx="' + (id === 'human' || id === 'outputs' ? 19 : 9) + '" width="128" height="38"/>' +
               '<path class="symbol" transform="translate(-54 -9) scale(.75)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none" d="' + mapSymbols[p[2]] + '"/>' +
-              '<text x="9" y="5" text-anchor="middle">' + esc(labels[id]) + '</text>' +
+              '<text x="9" y="5" text-anchor="middle">' + esc(labels[id].length > 8 ? labels[id].slice(0,7)+'…' : labels[id]) + '</text>' +
               (current === 'active' ? '<circle class="wf-ring" cx="59" cy="-15" r="8" opacity=".25"/>' : '') +
               (current ? '<circle class="wf-beacon" cx="59" cy="-15" r="4"/>' : '') + '</g>';
           });
@@ -1922,7 +1974,7 @@
             (tools || badge(STATUS_LABELS[d.run.status] || d.run.status, 'neutral')) + '</div>' +
             '<div class="wf-buttons"><button data-map-action="out" aria-label="缩小">−</button><button data-map-action="in" aria-label="放大">＋</button>' +
             '<button data-map-action="fit">全图</button><button data-map-action="follow">跟随</button></div></div>' +
-            '<div class="wf-view" data-flow-view></div><div class="wf-legend"><span><i></i>推进　<i class="back"></i>反馈</span><span>蓝色光点表示可选路径</span></div>');
+            '<div class="wf-view" data-flow-view></div><div class="wf-legend"><span><i></i>推进　<i class="back"></i>反馈</span><span><i class="choice"></i>可选路径</span><span>Shift + 滚轮横移</span></div>');
         }
 
         // Keep the viewport stable across the panel's periodic DOM refresh.
@@ -1980,7 +2032,7 @@
             camera.mode = 'free';
             camera.cx = (view.clientWidth / 2 - pose.x) / pose.scale;
             camera.cy = (view.clientHeight / 2 - pose.y) / pose.scale;
-            camera.zoom = Math.min(2.5, Math.max(Math.min(w / mapW, h / mapH), pose.scale * (action === 'in' ? 1.22 : 1/1.22)));
+            camera.zoom = Math.min(2.5, Math.max(Math.min(view.clientWidth / mapW, view.clientHeight / mapH), pose.scale * (action === 'in' ? 1.22 : 1/1.22)));
           }
           moveMap(view, true);
         }
@@ -2049,11 +2101,36 @@
           pulse(performance.now());
         }
 
+        document.addEventListener('wheel', function (event) {
+          if (!event.shiftKey || event.ctrlKey || !event.cancelable) return;
+          const view = event.target.closest('[data-flow-view]');
+          const delta = (event.deltaX || event.deltaY) * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? window.innerWidth : 1);
+          if (view && camera?.pose && camera.pose.scale * mapW > view.clientWidth + 1) {
+            event.preventDefault();
+            stopFlight(view);
+            const pose = camera.pose;
+            camera.mode = 'free';
+            camera.zoom = pose.scale;
+            camera.cx = (view.clientWidth/2 - pose.x + delta) / pose.scale;
+            camera.cy = (view.clientHeight/2 - pose.y) / pose.scale;
+            moveMap(view, false);
+            return;
+          }
+          for (let el = event.target; el; el = el.parentElement) {
+            if (el.scrollWidth <= el.clientWidth || !/auto|scroll/.test(getComputedStyle(el).overflowX)) continue;
+            event.preventDefault();
+            el.scrollLeft += delta;
+            return;
+          }
+        }, { passive:false });
+
         function mountFlow(d) {
           var view = app.querySelector('[data-flow-view]');
           if (breathFrame) window.cancelAnimationFrame(breathFrame);
           if (flowObserver) flowObserver.disconnect();
           if (!view || !d || !d.workflow) return;
+          useLayout(d.workflow.graph);
+          view.style.setProperty('--map-ratio', mapW + ' / ' + mapH);
           var key = d.workflow.directory;
           var active = flowSelection(d);
           var fresh = !camera || camera.key !== key;
