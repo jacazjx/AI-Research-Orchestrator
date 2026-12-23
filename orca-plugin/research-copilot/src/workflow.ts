@@ -17,6 +17,14 @@ const LEGACY_ENTRY = /^\s*human\s*-->\s*(?:limitation_extractor|idea_proposer)\b
 function forNewStudy(file: string) {
   let content = fs.readFileSync(file, 'utf8')
   if (workflowNodes(content)) return content
+  // Previous 13-role project templates link peer directly to meta. Only upgrade
+  // the new snapshot. The project's source and frozen runs stay untouched.
+  const peer = /^(\s*)peer_reviewer(?:\[.*?\])?\s*-->(?:\|[^|]+\|)?\s*meta_reviewer(?:\[.*?\])?\s*$/m
+  if (!content.includes('blind_ranker') && peer.test(content)) {
+    const links = fs.readFileSync(template, 'utf8').split(/\r?\n/).filter(line =>
+      /^\s*(?:peer_reviewer\[|blind_ranker -->)/.test(line))
+    content = content.replace(peer, () => links.join('\n'))
+  }
   const review = 'paper_editor -->|清晰可读且证据对齐，送审| peer_reviewer'
   if (content.includes(review) && !graphFor(content).routes.paper_editor.includes('analysis_coder')) {
     const back = fs.readFileSync(template, 'utf8').split('\n').find(line => line.includes('paper_editor -->|缺乏值得成文'))
@@ -55,7 +63,7 @@ const origins = {
   experiment_coder: [588,118], experiment_critic: [588,224],
   analysis_coder: [768,118], analysis_critic: [768,224],
   paper_writer: [948,118], paper_editor: [948,224],
-  peer_reviewer: [1128,118], meta_reviewer: [1128,224],
+  peer_reviewer: [1128,118], blind_ranker: [1128,178], meta_reviewer: [1128,238],
   release_packager: [1308,118], release_auditor: [1308,224]
 }
 
@@ -231,7 +239,7 @@ function studyPhase(role: string) {
   if (role?.startsWith('experiment_')) return 'experimentation'
   if (role?.startsWith('analysis_')) return 'ablation'
   if (role?.startsWith('paper_')) return 'drafting'
-  if (role === 'peer_reviewer') return 'review'
+  if (role === 'peer_reviewer' || role === 'blind_ranker') return 'review'
   if (role === 'meta_reviewer') return 'meta_review'
   if (role?.startsWith('release_')) return 'integrity'
   return 'ideas'
@@ -257,9 +265,10 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
   const state = current(dir), plan = readPlan(dir), problem = readProblem(dir)
   const graphFile = path.join(dir, 'WORKFLOW.md')
   const roster = includeLessons && fs.existsSync(path.join(dir, 'roles.json')) ? readRoster(dir) : null
-  // Studies created before intake keep their original twelve roles and entry.
+  // Studies created before intake or blind_ranker keep their original role roster.
   let roleLabels = { ...WORKFLOW_ROLES }
   if (roster?.idea_proposer && !roster.research_intake) delete roleLabels.research_intake
+  if (roster?.idea_proposer && !roster.blind_ranker) delete roleLabels.blind_ranker
   const graph = includeLessons && fs.existsSync(graphFile) ? graphFor(fs.readFileSync(graphFile, 'utf8'), roleLabels) : null
   if (graph?.layout) roleLabels = workflowLabels(graph.layout)
   const agents = roster && Object.fromEntries(Object.entries(roleLabels).map(([role, label]) => {

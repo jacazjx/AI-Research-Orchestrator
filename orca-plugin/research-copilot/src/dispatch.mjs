@@ -1,6 +1,6 @@
 // Starts the role named by every handoff. Agents make the research decisions;
 // this module only guarantees that a handed-off task reaches a live session.
-import { readsManuscript } from './review.mjs'
+import { isBlindRanker, readsManuscript } from './review.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -27,7 +27,7 @@ function writeLedger(root, ledger) {
 // Independent readers always start clean. Other roles continue the idle chat
 // that already worked on this branch, which keeps its context.
 function reusableSession(state, task) {
-  if (readsManuscript(task) || task.writing?.phase === 'read') return null
+  if (readsManuscript(task) || isBlindRanker(task.role) || task.writing?.phase === 'read') return null
   const row = (state.role_sessions?.[task.role] || []).find(r => r.idea_id === task.idea_id && !r.task_id && r.session_id)
   return row ? 'orca_session_id:' + row.session_id : null
 }

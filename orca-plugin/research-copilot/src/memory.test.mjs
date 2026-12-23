@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
+import { finalizeBlindRanking, checkComparison } from './review.mjs'
 import { dispatchStudy } from './dispatch.mjs'
 import { snapshotWorkflow } from './study-files.mjs'
 import { promisify } from 'node:util'
@@ -12,15 +13,25 @@ import { apply, contacts, current, readPlan, readProblem, readLessons, initializ
 
 const workflow = fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8')
 
+const makeDossier = tag => ({
+  problem: 'Handles ' + tag + ' under constrained latency and memory budgets across heterogeneous workloads.',
+  contribution: 'Introduces a lightweight scheduling policy for ' + tag + ' without retraining the backbone model.',
+  method: 'Tracks queue depth and estimates per-request cost to adjust batch formation dynamically for ' + tag + '.',
+  experiments: 'Evaluated on three public benchmarks with matched compute budgets and three random seeds for ' + tag + '.',
+  limitations: 'Performance degrades when request arrival variance is negligible or device overhead dominates ' + tag + '.'
+})
 const target = { venue: 'Venue A', edition: '2026 main', direction: 'few-shot classification' }
 const comparison = () => ({
   mode: 'venue_full',
   manuscript_version: 'paper-v2', target,
   rubric: { mode: 'official', source_url: 'https://example.org/guide', locator: 'Section 3',
     criteria: 'Empirical and technical contribution', scale: { 2:'weak', 4:'fair', 7:'strong' } },
+  candidate_dossier: makeDossier('dynamic batching'),
   papers: Array.from({ length: 10 }, (_, i) => ({
     title: 'Reference ' + i, url: 'https://example.org/paper/' + i, doi: '10.9999/' + i,
     venue: target.venue, direction: target.direction, year: 2023 + i % 3, published: true,
+    tier: i < 2 ? 'oral' : i < 4 ? 'spotlight' : 'regular',
+    dossier: makeDossier('baseline-' + i),
     match: 'Same task', locator: 'Table 3', comparison: 'Stronger baselines than the current draft'
   })),
   synthesis: 'Recent work includes more matched baselines.'
@@ -80,11 +91,43 @@ function score(task, overrides = {}) {
     scoring: { comparison: 'comparison.json', mode: 'official', overall: '4',
       rationale: 'Missing matched controls', dimensions, confidence_level: 'medium' }
   }
-  return { task_id: task.id, role: task.role, idea_id: task.idea_id, data: { ...base, ...overrides } }
+  const data = { ...base, ...overrides }
+  if (!('readiness' in overrides)) data.readiness = {revise:'revise', reject:'rethink', stop:'rethink',
+    supplement_analysis:'more_evidence', supplement_experiment:'more_evidence', supplement:'more_evidence'}[data.recommendation] || 'ready'
+  return { task_id: task.id, role: task.role, idea_id: task.idea_id, data }
 }
 function finishEvidence(root, task, step, index = 0, to) {
   if (task.writing?.phase === 'read') step('page_read', pageRead, index)
   if (task.role === 'paper_editor' && task.story) step('first_read', {...firstRead, manuscript_version:task.manuscript_version}, index)
+  if (task.role === 'blind_ranker') {
+    const packet = JSON.parse(fs.readFileSync(path.join(root, task.blind_packet), 'utf8'))
+    let ranking
+    if (packet.skipped) {
+      ranking = { skipped: true, reason: packet.reason }
+    } else {
+      const key = JSON.parse(fs.readFileSync(path.join(root, 'memory/blind', task.id + '.json'), 'utf8'))
+      // Order higher tiers first so happy-path fixtures pass concordance checks.
+      const sorted = packet.passes[0].slice().sort((a, b) => (key.items[b].tier_rank ?? 0) - (key.items[a].tier_rank ?? 0))
+      ranking = {
+        skipped: false,
+        passes: packet.passes.map((_, idx) => ({
+          pass: idx + 1,
+          value: sorted,
+          credibility: sorted,
+          rationale: 'Pass ' + (idx + 1) + ' compares value and empirical support across all anonymized cards.'
+        })),
+        suspected_leaks: []
+      }
+    }
+    writeReview(root, task, 'ranking.json', ranking)
+    writeReview(root, task, 'result.json', {
+      task_id: task.id, role: 'blind_ranker', idea_id: task.idea_id, summary: 'ranked',
+      inputs: [task.blind_packet],
+      data: { skipped: packet.skipped, blind_packet: task.blind_packet, ranking: 'artifacts/' + task.id + '/ranking.json',
+        passes_completed: packet.skipped ? 0 : packet.passes.length, suspected_leaks: [] }
+    })
+    return 'artifacts/' + task.id + '/result.json'
+  }
   if (!['peer_reviewer', 'meta_reviewer'].includes(task.role)) {
     const rel = 'artifacts/' + task.id + '/result.json'
     const data = taskData(task, to)
@@ -101,7 +144,9 @@ function finishEvidence(root, task, step, index = 0, to) {
   })
   writeReview(root, task, 'comparison.json', prior ? {
     mode: 'venue_delta', manuscript_version: version, target,
-    base_comparison: 'artifacts/' + prior + '/comparison.json', audited_base: true, delta_summary: 'Verified base pool'
+    base_comparison: 'artifacts/' + prior + '/comparison.json', audited_base: true,
+    candidate_dossier: makeDossier('revised dynamic batching'),
+    delta_summary: 'Verified base pool and audited v2 revisions against anchors.'
   } : {...comparison(), manuscript_version:version})
   step('compare', {}, index)
   writeReview(root, task, 'result.json', score(task, {manuscript_version:version}))
@@ -141,8 +186,8 @@ function create(t) {
   return { root, step, pass, routes }
 }
 
-test('all 13 roles (intake + 6x2 adversarial) have a path from the user to delivery, with zero loops back to intake', () => {
-  assert.equal(Object.keys(roles).length, 13)
+test('all 14 roles (intake + 6x2 adversarial + blind_ranker) have a path from the user to delivery, with zero loops back to intake', () => {
+  assert.equal(Object.keys(roles).length, 14)
   const routes = routesFor(workflow, roles)
   assert.deepEqual(routes.human, ['research_intake'])
   // No downstream role may ever route back to research_intake.
@@ -191,9 +236,9 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
     step('brief', { title: 'Paper', research_goal: 'Classify tables' })
     pass(role)
     const task = step('claim').tasks[0]
-    const nextTarget = role === 'peer_reviewer' ? 'meta_reviewer' : 'release_packager'
+    const nextTarget = role === 'peer_reviewer' ? 'blind_ranker' : 'release_packager'
     const handoff = (to = nextTarget) => step('handoff', { evidence: 'artifacts/' + task.id + '/result.json',
-      next: [{ role: to, idea_id: 'A', request: 'Check' }] })
+      next: [{ role: to, idea_id: task.idea_id, request: 'Check' }] })
     const compare = data => {
       writeReview(root, task, 'comparison.json', data)
       return step('compare')
@@ -257,6 +302,7 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
       target,
       base_comparison: 'artifacts/t-prev/comparison.json',
       audited_base: true,
+      candidate_dossier: makeDossier('updated dynamic batching'),
       delta_summary: 'Verified base pool and audited v2 revisions against anchors.'
     }
     compare(delta)
@@ -298,6 +344,7 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
       result.data.issues[0].severity = 'minor'
     } else {
       result.data.recommendation = 'accept'
+      result.data.readiness = 'ready'
       result.data.issues = [{ id: 'R1', severity: 'major', category: 'readability', location: 'Sec 2', concern: 'Unclear', resolution_test: 'Define symbols' }]
       save()
       assert.throws(() => handoff(), /可读性/)
@@ -384,10 +431,19 @@ test('cross-hop independence blocks author, coder, or prior reviewer sessions on
   assert.throws(() => step('claim', { actor: 's-writer' }), /paper_writer/)
   const pr = step('claim', { actor: 's-peer' }).tasks[0]
   const prEv = finishEvidence(root, pr, (a, f) => step(a, { actor: 's-peer', ...f }))
-  step('handoff', { actor: 's-peer', evidence: prEv, next: [{ role: 'meta_reviewer', idea_id: 'A.1', request: 'meta' }] })
-  // Cross-hop: writer and editor cannot claim meta_reviewer.
+  step('handoff', { actor: 's-peer', evidence: prEv, next: [{ role: 'blind_ranker', idea_id: 'A.1', request: 'rank' }] })
+  // Cross-hop: writer, editor and peer reviewer cannot claim blind_ranker.
   assert.throws(() => step('claim', { actor: 's-writer' }), /paper_writer/)
   assert.throws(() => step('claim', { actor: 's-editor' }), /paper_editor/)
+  assert.throws(() => step('claim', { actor: 's-peer' }), /不同会话|peer_reviewer/)
+  const br = step('claim', { actor: 's-ranker' }).tasks[0]
+  const brEv = finishEvidence(root, br, (a, f) => step(a, { actor: 's-ranker', ...f }))
+  step('handoff', { actor: 's-ranker', evidence: brEv, next: [{ role: 'meta_reviewer', idea_id: 'A.1', request: 'meta' }] })
+  // Cross-hop: writer, editor, peer reviewer and blind ranker cannot claim meta_reviewer.
+  assert.throws(() => step('claim', { actor: 's-writer' }), /paper_writer/)
+  assert.throws(() => step('claim', { actor: 's-editor' }), /paper_editor/)
+  assert.throws(() => step('claim', { actor: 's-peer' }), /不同会话|peer_reviewer/)
+  assert.throws(() => step('claim', { actor: 's-ranker' }), /不同会话|blind_ranker/)
   const mr = step('claim', { actor: 's-meta' }).tasks[0]
   const mrEv = finishEvidence(root, mr, (a, f) => step(a, { actor: 's-meta', ...f }))
   step('handoff', { actor: 's-meta', evidence: mrEv, next: [{ role: 'release_packager', idea_id: 'A.1', request: 'pack' }] })
@@ -465,11 +521,11 @@ test('every adversarial loop and transition rejoins the study and a parallel can
   walk('idea_proposer novelty_critic experiment_coder experiment_critic analysis_coder analysis_critic analysis_coder analysis_critic')
   walk('idea_proposer novelty_critic experiment_coder experiment_critic analysis_coder analysis_critic experiment_coder experiment_critic analysis_coder analysis_critic')
   walk('paper_writer paper_editor analysis_coder analysis_critic')
-  walk('paper_writer ' + storySteps + ' paper_editor paper_writer paper_editor peer_reviewer meta_reviewer peer_reviewer meta_reviewer')
-  walk('paper_writer paper_editor peer_reviewer meta_reviewer analysis_coder analysis_critic paper_writer ' + storySteps + ' paper_editor')
-  walk('peer_reviewer meta_reviewer experiment_coder experiment_critic analysis_coder analysis_critic paper_writer ' + storySteps + ' paper_editor')
-  walk('peer_reviewer meta_reviewer release_packager release_auditor release_packager release_auditor paper_writer paper_editor')
-  walk('peer_reviewer meta_reviewer release_packager release_auditor experiment_coder experiment_critic')
+  walk('paper_writer ' + storySteps + ' paper_editor paper_writer paper_editor peer_reviewer blind_ranker meta_reviewer peer_reviewer blind_ranker meta_reviewer')
+  walk('paper_writer paper_editor peer_reviewer blind_ranker meta_reviewer analysis_coder analysis_critic paper_writer ' + storySteps + ' paper_editor')
+  walk('peer_reviewer blind_ranker meta_reviewer experiment_coder experiment_critic analysis_coder analysis_critic paper_writer ' + storySteps + ' paper_editor')
+  walk('peer_reviewer blind_ranker meta_reviewer release_packager release_auditor release_packager release_auditor paper_writer paper_editor')
+  walk('peer_reviewer blind_ranker meta_reviewer release_packager release_auditor experiment_coder experiment_critic')
   // Verify the other one-way mid-stream shortcuts from research_intake exist on the graph:
   for (const shortcut of ['novelty_critic', 'experiment_coder', 'analysis_coder', 'paper_writer']) {
     visited.add('research_intake>' + shortcut)
@@ -493,7 +549,7 @@ test('every adversarial loop and transition rejoins the study and a parallel can
   step('claim', { actor: aOwner }, 0)
   const aEv = finishEvidence(root, current(root).tasks[0], (a, f, idx) => step(a, { actor: aOwner, ...f }, idx), 0)
   step('handoff', { actor: aOwner, evidence: aEv, next: [{ role: 'analysis_critic', request: 'check', idea_id: 'A' }] }, 0)
-  const main = ('analysis_critic paper_writer ' + storySteps + ' paper_editor peer_reviewer meta_reviewer release_packager release_auditor').split(' ')
+  const main = ('analysis_critic paper_writer ' + storySteps + ' paper_editor peer_reviewer blind_ranker meta_reviewer release_packager release_auditor').split(' ')
   for (const [i, role] of main.entries()) {
     aOwner = actorFor(role)
     const s = step('claim', { actor: aOwner }, 1)
@@ -718,13 +774,13 @@ test('only a released manuscript with two confirmations can use the local correc
     if (role === 'peer_reviewer') step('first_read',firstRead)
     moveStudy(root,step,role)
   }
-  for (const role of ['meta_reviewer','release_packager']) {
+  for (const role of ['blind_ranker','meta_reviewer','release_packager']) {
     const task = current(root).tasks[0]
     const evidence = finishEvidence(root,task,step)
     const send = () => step('handoff',{evidence,next:[{role,idea_id:'A',request:'Read'}]})
     if (role === 'release_packager') {
       writeReview(root,task,'result.json',score(task,{readiness:'more_evidence'}))
-      assert.throws(send,/交付条件/)
+      assert.throws(send,/readiness 只能是 ready/)
       writeReview(root,task,'result.json',score(task))
     }
     send()
@@ -1056,4 +1112,348 @@ test('taskPrompt scopes rule files to the assigned role and points to existing r
   const prompt = taskPrompt(root, { id: 't1-1', role: 'experiment_coder', idea_id: 'A.1', state: 'ready', round: 1 })
   assert.match(prompt, /rules\/experiments\.md/)
   assert.doesNotMatch(prompt, /SCORING\.md|rules\/writing\.md/)
+})
+
+test('a major issue raised by the peer reviewer needs an explicit outcome from the meta reviewer', t => {
+  const { root, step, pass } = create(t)
+  const wf = workflow.replace('human --> research_intake',
+    'human --> research_intake\n  research_intake --> peer_reviewer')
+  snapshotWorkflow(root, { research_intake: { agent: 'codex' } }, wf, { routes: routesFor(wf), conditions: {} })
+  step('claim')
+  step('brief', { title: 'Paper', research_goal: 'Classify tables', review_target: target })
+  pass('peer_reviewer')
+  let task = step('claim').tasks[0]
+  const send = to => step('handoff', { evidence: 'artifacts/' + task.id + '/result.json',
+    next: [{ role: to, idea_id: task.idea_id, request: 'Check' }] })
+  const save = overrides => writeReview(root, task, 'result.json', score(task, overrides))
+  const issue = { id: 'R1', category: 'technical', severity: 'major', location: 'Table 2',
+    concern: 'No matched baseline', resolution_test: 'Table 2 reports a matched baseline' }
+  finishEvidence(root, task, step)
+  save({ issues: [issue], readiness: 'ready' })
+  assert.throws(() => send('meta_reviewer'), /readiness 不能为 ready/)
+  save({ recommendation: 'reject', readiness: 'ready' })
+  assert.throws(() => send('meta_reviewer'), /readiness 只能是/)
+  save({ recommendation: 'accept', readability: { verdict: 'needs_revision' } })
+  assert.throws(() => send('meta_reviewer'), /可读性仍需修改/)
+  save({ issues: [issue] })
+  send('blind_ranker')
+
+  task = step('claim').tasks[0]
+  assert.equal(task.role, 'blind_ranker')
+  assert.equal(task.open_majors, undefined)
+  const brEv = finishEvidence(root, task, step)
+  step('handoff', { evidence: brEv, next: [{ role: 'meta_reviewer', idea_id: task.idea_id, request: 'Check' }] })
+
+  task = step('claim').tasks[0]
+  assert.deepEqual(task.open_majors.map(row => row.id), ['R1'])
+  assert.equal(task.blind_ranking.skipped, false)
+  finishEvidence(root, task, step)
+  assert.throws(() => send('release_packager'), /R1 尚无处理结论/)
+  save({ recommendation: 'revise', blocking_ids: ['R1', 'R9'] })
+  assert.throws(() => send('paper_writer'), /R9 不对应/)
+  save({ recommendation:'revise', issues:[{...issue,id:'m2',severity:'minor'}], blocking_ids:['R1','m2'] })
+  assert.throws(() => send('paper_writer'), /m2 不对应/)
+  save({ recommendation:'rereview', readiness:'ready', blocking_ids:['R1'] })
+  assert.throws(() => send('peer_reviewer'), /阻断问题/)
+  save({ recommendation:'revise', blocking_ids:['R1'], resolved_issues:[{id:'R1',evidence:'Table 2'}] })
+  assert.throws(() => send('paper_writer'), /同时标为/)
+  save({ recommendation: 'revise', issues: [{ ...issue, id: 'M1' }], blocking_ids: ['R1'] })
+  assert.throws(() => send('paper_writer'), /M1 须列入 blocking_ids/)
+  save({ resolved_issues: [{ id: 'R1', evidence: '' }] })
+  assert.throws(() => send('release_packager'), /resolved_issues/)
+  save({ resolved_issues: [{ id: 'R1', evidence: 'Table 2 now reports the matched baseline' }] })
+  send('release_packager')
+  assert.equal(current(root).tasks[0].open_majors, undefined)
+})
+
+test('blind ranking strips cues, checks tier concordance and blocks release on inversion', async t => {
+  const { root, step, pass } = create(t)
+  const wf = workflow.replace('human --> research_intake',
+    'human --> research_intake\n  research_intake --> peer_reviewer')
+  snapshotWorkflow(root, { research_intake: { agent: 'codex' } }, wf, { routes: routesFor(wf), conditions: {} })
+  step('claim')
+  step('brief', { title: 'Paper', research_goal: 'Classify tables', review_target: target })
+  pass('peer_reviewer')
+  let task = step('claim').tasks[0]
+  step('first_read', firstRead)
+
+  // Leakage checks on candidate_dossier and paper dossiers.
+  for (const [mutate, err] of [
+    [c => c.candidate_dossier.problem += ' submitted to Venue A', /目标场所名称/],
+    [c => c.candidate_dossier.contribution += ' 本稿 proposes better caching', /泄露了候选身份线索/],
+    [c => c.papers[0].dossier.method += ' see Reference 0 for details', /论文题名/],
+    [c => c.papers[2].dossier.method += ' see Reference 5 for details', /论文题名/],
+    [c => c.papers[0].dossier.method += ' https://example.net/elsewhere', /论文链接/],
+    [c => c.candidate_dossier.problem += ' 10.12345/elsewhere', /论文 DOI/],
+    [c => c.candidate_dossier = { problem: 'x', contribution: 'x', method: 'x', experiments: 'x', limitations: 'x' }, /篇幅/],
+    [c => c.papers.push({ ...c.papers[0], title: 'Rejected 1', url: 'https://example.org/rej/1', doi: null,
+      published: false, outcome: 'rejected', tier: 'rejected', review_score: undefined }), /review_score/]
+  ]) {
+    const bad = comparison()
+    mutate(bad)
+    writeReview(root, task, 'comparison.json', bad)
+    if (err.source === '篇幅') {
+      step('compare')
+      writeReview(root, task, 'result.json', score(task))
+      assert.throws(() => step('handoff', { evidence: 'artifacts/' + task.id + '/result.json',
+        next: [{ role: 'blind_ranker', idea_id: task.idea_id, request: 'Rank' }] }), err)
+      fs.unlinkSync(path.join(root, 'artifacts', task.id, 'result.json'))
+    } else {
+      assert.throws(() => step('compare'), err)
+    }
+  }
+
+  // Valid conference pool with accepted tiers + 2 OpenReview rejected papers.
+  const pool = comparison()
+  pool.papers.push(
+    { title: 'Rejected A', url: 'https://openreview.net/rej/a', doi: null, venue: target.venue,
+      direction: target.direction, year: 2025, published: false, outcome: 'rejected', tier: 'rejected',
+      review_score: 3.5, dossier: makeDossier('rej-a'), match: 'Same task', locator: 'Forum', comparison: 'Weaker controls' },
+    { title: 'Rejected B', url: 'https://openreview.net/rej/b', doi: null, venue: target.venue,
+      direction: target.direction, year: 2024, published: false, outcome: 'rejected', tier: 'rejected',
+      review_score: 3.0, dossier: makeDossier('rej-b'), match: 'Same task', locator: 'Forum', comparison: 'Missing ablations' }
+  )
+  writeReview(root, task, 'comparison.json', pool)
+  step('compare')
+  writeReview(root, task, 'result.json', score(task))
+  step('handoff', { evidence: 'artifacts/' + task.id + '/result.json',
+    next: [{ role: 'blind_ranker', idea_id: task.idea_id, request: 'Secret: our candidate is dynamic batching' }] })
+
+  // Blind ranker must launch fresh and see zero context leaks.
+  const launches = []
+  await dispatchStudy(root, {
+    send: async () => assert.fail('blind_ranker must not reuse a session'),
+    launch: async ({ prompt }) => { launches.push(prompt); return { ok: true, sessionId: 'fresh-ranker' } }
+  })
+  assert.doesNotMatch(launches[0], /Venue A|Classify tables|dynamic batching|Secret:|manuscript\/draft\.md|paper-v2/)
+  assert.match(launches[0], /blind-packet\.json/)
+
+  task = step('claim').tasks[0]
+  assert.equal(task.role, 'blind_ranker')
+  for (const hidden of ['story', 'inquiry', 'preview', 'figure', 'open_majors']) assert.ok(!(hidden in task))
+  const packet = JSON.parse(fs.readFileSync(path.join(root, task.blind_packet), 'utf8'))
+  assert.equal(packet.skipped, false)
+  assert.equal(packet.card_count, 13)
+  assert.equal(new Set(packet.passes.map(p=>p.join(','))).size, 3)
+  assert.equal(packet.passes.length, 3)
+  const packetText = JSON.stringify(packet)
+  assert.doesNotMatch(packetText, /Venue A|Reference 0|Rejected A|openreview\.net|tier|outcome|review_score|candidate_id/)
+
+  // Deliberately invert every tier (rejected first, oral last) to trigger concordance failure.
+  const key = JSON.parse(fs.readFileSync(path.join(root, 'memory/blind', task.id + '.json'), 'utf8'))
+  const inverted = Object.entries(key.items)
+    .sort((a, b) => (a[1].tier_rank ?? -2) - (b[1].tier_rank ?? -2))
+    .map(([id]) => id)
+  writeReview(root, task, 'ranking.json', {
+    skipped: false,
+    passes: packet.passes.map((_, idx) => ({ pass: idx + 1, value: inverted, credibility: inverted, rationale: 'Inverted test' })),
+    suspected_leaks: []
+  })
+  writeReview(root, task, 'result.json', {
+    task_id: task.id, role: 'blind_ranker', idea_id: task.idea_id, summary: 'done',
+    inputs: [task.blind_packet], data: { skipped: false, passes_completed: 3, suspected_leaks: [] }
+  })
+  step('handoff', { evidence: 'artifacts/' + task.id + '/result.json',
+    next: [{ role: 'meta_reviewer', idea_id: task.idea_id, request: 'Arbitrate' }] })
+
+  task = step('claim').tasks[0]
+  assert.equal(task.blind_ranking.concordance.status, 'failed')
+  assert.equal(task.evidence, task.peer_evidence)
+  assert.match(task.evidence, /result\.json$/)
+  fs.mkdirSync(path.join(root,'skills'),{recursive:true})
+  fs.writeFileSync(path.join(root,'skills/index.json'), JSON.stringify({skills:[]}))
+  const prompt = taskPrompt(root,task)
+  assert.ok(!prompt.includes(task.blind_ranking.summary_file))
+  assert.doesNotMatch(prompt, /below_rejected|value_percentile_vs_accepted/)
+  assert.equal(task.blind_ranking.rejected_comparison.count, 2)
+  assert.ok(fs.existsSync(path.join(root, task.blind_ranking.summary_file)))
+  finishEvidence(root, task, step)
+  assert.throws(() => step('handoff', { evidence: 'artifacts/' + task.id + '/result.json',
+    next: [{ role: 'release_packager', idea_id: 'A', request: 'Pack' }] }), /等级一致性/)
+})
+
+test('journal review enforces 24-month pool, desk review, open review benchmark, assessment and first round', t => {
+  const { root, step, pass } = create(t)
+  const journalTarget = { venue: 'Journal X', edition: '2026-12', direction: 'clinical prediction', type: 'journal' }
+  const journalComparison = () => ({
+    mode: 'venue_full',
+    manuscript_version: 'paper-v2',
+    target: journalTarget,
+    rubric: {
+      mode: 'simulation', reason: 'Journal publishes qualitative criteria only.',
+      source_url: 'https://example.org/journal-guide', locator: 'Reviewer guidelines',
+      criteria: 'Significance, methodological rigor, clinical relevance.',
+      official_accept_rate: 0.14,
+      scale: { 1: 'reject', 2: 'major', 3: 'borderline', 4: 'minor', 5: 'accept' }
+    },
+    candidate_dossier: makeDossier('clinical calibration'),
+    papers: Array.from({ length: 10 }, (_, i) => ({
+      title: 'Journal Paper ' + i, url: 'https://example.org/j/' + i, doi: '10.8888/' + i,
+      venue: journalTarget.venue, direction: journalTarget.direction,
+      year: 2026, published_date: '2026-0' + (1 + i % 9), published: true,
+      tier: i === 0 ? 'award' : i < 3 ? 'editors_choice' : 'regular',
+      dossier: makeDossier('journal-ref-' + i),
+      match: 'Same clinical prediction task', locator: 'Methods and Table 2', comparison: 'Reports external cohort'
+    })),
+    desk_review: {
+      scope_fit: 'high', article_type_fit: true, risk: 'low',
+      rationale: 'Matches aims and scope and recent 2026 articles.'
+    },
+    open_review_benchmark: {
+      status: 'available', source_type: 'same_journal',
+      cases: [{
+        title: 'Open Review Case 1', url: 'https://example.org/peer-review/1',
+        outcome: 'accepted_after_revision',
+        first_round_issues: 'Missing external validation cohort',
+        resolution_summary: 'Added second hospital cohort in one revision round',
+        locator: 'Reviewer report 1'
+      }]
+    },
+    synthesis: 'Recent articles require external validation.'
+  })
+  const wf = workflow.replace('human --> research_intake',
+    'human --> research_intake\n  research_intake --> peer_reviewer')
+  snapshotWorkflow(root, { research_intake: { agent: 'codex' } }, wf, { routes: routesFor(wf), conditions: {} })
+  step('claim')
+  step('brief', { title: 'Clinical Study', research_goal: 'Predict risk', review_target: journalTarget })
+  pass('peer_reviewer')
+  const task = step('claim').tasks[0]
+  step('first_read', firstRead)
+
+  for (const [mutate, err] of [
+    [c => delete c.desk_review, /desk_review/],
+    [c => c.papers[0].direction='other', /投稿方向/],
+    [c => c.papers[0].published_date='2026-02-29', /published_date/],
+    [c => c.papers[0].published_date='2025-07', /不一致/],
+    [c => Object.assign(c.papers[0],{year:2024,published_date:'2024-12'}), /24 个月/],
+    [c => Object.assign(c.papers[0],{year:2024,published_date:null}), /24 个月/],
+    [c => Object.assign(c.papers[0],{outcome:'rejected',review_score:3,tier:'rejected'}), /期刊参照池/],
+    [c => { c.desk_review.scope_fit = 'low'; c.desk_review.risk = 'low' }, /必须为 high/],
+    [c => delete c.open_review_benchmark, /open_review_benchmark/],
+    [c => { c.open_review_benchmark = { status: 'unavailable', checked_sources: [], reason: 'None' } }, /checked_sources/],
+    [c => { c.papers[0].published_date = '2022-01'; c.papers[0].year = 2022 }, /24 个月/]
+  ]) {
+    const bad = journalComparison()
+    mutate(bad)
+    writeReview(root, task, 'comparison.json', bad)
+    assert.throws(() => step('compare'), err)
+  }
+
+  // Unavailable open review records are permitted when checked_sources and reason are documented.
+  const noBench = journalComparison()
+  noBench.open_review_benchmark = { status: 'unavailable', checked_sources: ['eLife', 'Nature Portfolio'], reason: 'No matching subfield records' }
+  writeReview(root, task, 'comparison.json', noBench)
+  step('compare')
+
+  const valid = journalComparison()
+  Object.assign(valid.papers[0],{year:2025,published_date:'2025-01'})
+  writeReview(root, task, 'comparison.json', valid)
+  step('compare')
+
+  const send = () => step('handoff', { evidence: 'artifacts/' + task.id + '/result.json',
+    next: [{ role: 'blind_ranker', idea_id: task.idea_id, request: 'Rank' }] })
+  const baseResult = overrides => score(task, {
+    scoring: undefined,
+    recommendation: 'revise',
+    readiness: 'revise',
+    assessment: { significance: 'important', evidence_strength: 'solid', basis: 'Table 2 vs Reference cohort' },
+    first_round_prediction: { outcome: 'major_revision', revisable_in_one_round: true, rationale: 'Matches Open Review Case 1' },
+    ...overrides
+  })
+  writeReview(root, task, 'result.json', baseResult({ assessment: undefined }))
+  assert.throws(send, /assessment/)
+  writeReview(root, task, 'result.json', baseResult({ first_round_prediction: undefined }))
+  assert.throws(send, /first_round_prediction/)
+  writeReview(root, task, 'result.json', baseResult({
+    recommendation: 'accept', readiness: 'ready',
+    assessment: { significance: 'important', evidence_strength: 'incomplete', basis: 'Missing external validation' }
+  }))
+  assert.throws(send, /证据强度/)
+  writeReview(root, task, 'result.json', baseResult({
+    recommendation: 'accept', readiness: 'ready',
+    first_round_prediction: { outcome: 'reject', revisable_in_one_round: false, rationale: 'Fatal gap' }
+  }))
+  assert.throws(send, /reject/)
+  writeReview(root, task, 'result.json', baseResult({}))
+  send()
+  const ranker = step('claim').tasks[0]
+  const evidence = finishEvidence(root,ranker,step)
+  step('handoff',{evidence,next:[{role:'meta_reviewer',idea_id:ranker.idea_id,request:'Assess'}]})
+  const meta = step('claim').tasks[0]
+  step('first_read',firstRead)
+  const delta = {mode:'venue_delta',target:journalTarget,manuscript_version:'paper-v2',
+    base_comparison:'artifacts/'+task.id+'/comparison.json',audited_base:true,delta_summary:'Same data'}
+  const compare = patch => {
+    writeReview(root,meta,'comparison.json',{...delta,...patch})
+    return checkComparison(root,meta,journalTarget)
+  }
+  const inherited = compare({})
+  assert.deepEqual(inherited.effectiveDeskReview, valid.desk_review)
+  assert.deepEqual(inherited.effectiveOpenReviewBenchmark, valid.open_review_benchmark)
+  assert.deepEqual(inherited.effectiveCandidateDossier, valid.candidate_dossier)
+  assert.throws(()=>compare({manuscript_version:'paper-v3'}),/新版 candidate_dossier/)
+  assert.throws(()=>compare({added_papers:[valid.papers[0]]}),/重复/)
+  assert.throws(()=>compare({added_papers:[{...valid.papers[0],title:'Another sample',url:'https://example.org/other',
+    doi:null,dossier:makeDossier('Journal Paper 2')}]}),/论文题名/)
+  const secondPeer = {id:'t-next',role:'peer_reviewer'}
+  fs.mkdirSync(path.join(root,'artifacts',secondPeer.id))
+  const revised = makeDossier('revised candidate')
+  const extra = {...valid.papers[0],title:'Additional work',url:'https://example.org/additional',doi:null}
+  writeReview(root,secondPeer,'comparison.json',{...delta,manuscript_version:'paper-v3',candidate_dossier:revised,
+    added_papers:[extra],desk_review:{...valid.desk_review,risk:'high'}})
+  writeReview(root,meta,'comparison.json',{...delta,manuscript_version:'paper-v3'})
+  const latest = checkComparison(root,{...meta,peer_evidence:'artifacts/t-next/result.json'},journalTarget)
+  assert.deepEqual(latest.effectiveCandidateDossier,revised)
+  assert.equal(latest.effectiveDeskReview.risk,'high')
+  assert.equal(latest.effectivePapers.length,11)
+  compare({desk_review:{...valid.desk_review, risk:'high'}})
+  step('compare')
+  writeReview(root,meta,'result.json',score(meta,{...baseResult({}).data, recommendation:'release',readiness:'ready'}))
+  assert.throws(()=>step('handoff',{next:[{role:'release_packager',idea_id:meta.idea_id,request:'Pack'}]}), /初审风险/)
+})
+
+test('small blind pools have distinct orders, exact percentiles and no context in the ranker CLI', async t => {
+  const { root, step, pass } = create(t)
+  const wf = workflow.replace('human --> research_intake','human --> research_intake\n  research_intake --> peer_reviewer')
+  snapshotWorkflow(root,{},wf,{routes:routesFor(wf),conditions:{}})
+  step('claim')
+  step('brief',{title:'Private title',research_goal:'Private goal'})
+  pass('peer_reviewer')
+  const peer = step('claim').tasks[0]
+  step('first_read',firstRead)
+  const record = {...generalComparison(), candidate_dossier:makeDossier('method'),
+    reference_works:['One','Two'].map(title=>({title,comparison:'Control',dossier:makeDossier('baseline')}))}
+  writeReview(root,peer,'comparison.json',record)
+  step('compare')
+  writeReview(root,peer,'result.json',score(peer,{scoring:undefined}))
+  const send = idea_id=>step('handoff',{next:[{role:'blind_ranker',idea_id,request:'Confidential'}]})
+  assert.throws(()=>send('another'),/同一候选/)
+  const ranker = send(peer.idea_id).next[0]
+  const cli = async (...args)=>JSON.parse((await promisify(execFile)(process.execPath,['state.mjs',...args],{
+    cwd:root,env:{...process.env,ORCA_AGENT_SESSION_ID:'rank-session',ORCA_TERMINAL_HANDLE:''}})).stdout)
+  const view = await cli('blind',ranker.id)
+  assert.deepEqual(Object.keys(view).sort(),['packet','rev','state','task'])
+  const claimed = await cli('claim',ranker.id,'blind_ranker',String(view.rev))
+  await assert.rejects(()=>cli('show'),/盲排会话/)
+  await assert.rejects(()=>cli('plan'),/盲排会话/)
+  const packet=JSON.parse(fs.readFileSync(path.join(root,ranker.blind_packet)))
+  assert.equal(new Set(packet.passes.map(ids=>ids.join(','))).size,3)
+  const key=JSON.parse(fs.readFileSync(path.join(root,'memory/blind',ranker.id+'.json')))
+  const refs=key.card_ids.filter(id=>id!==key.candidate_id)
+  const value=[key.candidate_id,...refs]
+  const passes=packet.passes.map((_,i)=>({pass:i+1,value,credibility:value.slice().reverse(),rationale:'Evidence vs novelty'}))
+  writeReview(root,ranker,'ranking.json',{passes:[passes[0],passes[1],{...passes[2],value:[refs[0],...refs]}]})
+  assert.throws(()=>finalizeBlindRanking(root,ranker),/无重复/)
+  writeReview(root,ranker,'ranking.json',{passes})
+  const result=await cli('rank',ranker.id,String(claimed.rev))
+  assert.deepEqual(Object.keys(result).sort(),['rev','submitted'])
+  const meta=current(root).tasks[0]
+  assert.equal(meta.role,'meta_reviewer')
+  assert.equal(meta.idea_id,peer.idea_id)
+  const summary=meta.blind_ranking
+  assert.equal(summary.candidate.value_percentile_vs_accepted,1)
+  assert.equal(summary.candidate.credibility_percentile_vs_accepted,0)
+  assert.equal(summary.candidate.combined_percentile_vs_accepted,0.5)
+  assert.equal(summary.candidate.combined_std,0)
+  assert.equal(summary.concordance.status,'insufficient_tiers')
 })

@@ -202,12 +202,12 @@ test('the panel settings present current role profiles by module', () => {
   const app = mount()
   const bundle = JSON.parse(fs.readFileSync(new URL('../role-prompts.json', import.meta.url), 'utf8'))
   const roles = Object.keys(bundle).filter(name => name.startsWith('roles/'))
-  assert.equal(roles.length, 13)
+  assert.equal(roles.length, 14)
   const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
   app.state.profiles = roles.map(prompt => roleProfile(bundle[prompt], prompt.split('/')[1].slice(0, -3), graph).profile)
   app.state.profileId = 'release_auditor'
   const view = app.renderRoleGuide()
-  assert.equal((view.match(/<option /g) || []).length, 13)
+  assert.equal((view.match(/<option /g) || []).length, 14)
   assert.equal((view.match(/<optgroup /g) || []).length, 7)
   assert.match(view, /Release Auditor/)
   assert.match(view, /查看 result\.json 格式/)
@@ -228,7 +228,7 @@ test('workflow map uses the run graph, marks all branches and follows the active
     { role:'experiment_coder', state:'active' }, { role:'idea_proposer', state:'waiting' }
   ]}}
   const map = panel.flowDiagram(d, { novelty_critic: 'active' })
-  assert.equal((map.match(/data-map-node=/g) || []).length, 15)
+  assert.equal((map.match(/data-map-node=/g) || []).length, 16)
   assert.equal((map.match(/class="wf-edge/g) || []).length, edgeCount)
   assert.match(map, /experiment_coder" class="wf-node[^"]*current active/)
   assert.match(map, /idea_proposer" class="wf-node[^"]*current waiting/)
@@ -308,6 +308,25 @@ test('a stopped candidate does not hide another working task of the same role', 
   assert.equal(panel.studyActivity(d),'running')
 })
 
+test('review routes avoid the ranker and use different lanes for review and delivery', () => {
+  const panel = mount()
+  const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
+  const roleLabels = Object.fromEntries(Object.keys(graph.routes).map(id => [id,id]))
+  const d = {run:{status:'running'}, workflow:{graph,roleLabels,tasks:[{role:'blind_ranker',state:'active'}]}}
+  const map = panel.flowDiagram(d)
+  assert.match(map,/blind_ranker" class="wf-node[^"]*current active/)
+  assert.match(map,/data-to="blind_ranker" d="M1128 137V157"/)
+  assert.match(map,/data-to="meta_reviewer" d="M1128 197V217"/)
+  assert.match(map,/data-to="peer_reviewer" d="M1192 230 [^"]*1210 220 V128 [^"]*H1194"/)
+  assert.match(map,/data-to="release_packager" d="M1192 242 [^"]*1226 232 V128 [^"]*H1242"/)
+  graph.routes.peer_reviewer = ['meta_reviewer']
+  delete graph.routes.blind_ranker
+  d.workflow.tasks = []
+  const legacy = panel.flowDiagram(d)
+  assert.doesNotMatch(legacy,/blind_ranker/)
+  assert.match(legacy,/peer_reviewer → meta_reviewer/)
+})
+
 test('pre-intake maps start at ideation without an empty intake column', () => {
   const panel = mount()
   const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
@@ -318,7 +337,7 @@ test('pre-intake maps start at ideation without an empty intake column', () => {
   const map = panel.flowDiagram({run:{status:'running'}, workflow:{graph, roleLabels,
     tasks:[{role:'experiment_coder',state:'active'}]}})
   assert.doesNotMatch(map, /research_intake|立项/)
-  assert.equal((map.match(/data-map-node=/g) || []).length, 14)
+  assert.equal((map.match(/data-map-node=/g) || []).length, 15)
   assert.match(map, /human → idea_proposer/)
   assert.match(map, /idea_proposer → experiment_coder/)
   assert.match(map, /experiment_coder" class="wf-node[^"]*current active/)
@@ -331,7 +350,7 @@ test('the running study exposes all current roles on draggable agent cards', () 
   const run = {run_id:'old',agents:Object.fromEntries(ids.map(id => [id, {agent:id === 'experiment_coder' ? 'codex' : ''}]))}
   Object.assign(panel.state, {detail:{run,workflow:{}},installedAgentsLoaded:true,installedAgents:[{id:'codex'}]})
   const view = panel.renderReassignCard(run)
-  assert.equal((view.match(/data-role-drag=/g) || []).length, 13)
+  assert.equal((view.match(/data-role-drag=/g) || []).length, 14)
   assert.match(view, /data-drop-agent="__auto__"/)
   assert.match(view, /data-action="card-settings"/)
   assert.doesNotMatch(view, /meta_idea_refiner|limitation_verifier|validation_filter/)

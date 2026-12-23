@@ -72,6 +72,7 @@ const roleAgents: Record<string, string> = {
   analysis_coder: 'claude', analysis_critic: 'codex',
   paper_writer: 'claude',
   peer_reviewer: 'codex',
+  blind_ranker: 'claude',
   release_packager: 'claude', release_auditor: 'codex'
 }
 const legacyRoleAgents: Record<string, string> = {
@@ -351,6 +352,9 @@ async function projectDefaults(orca: OrcaWorkerApi, project: string) {
   const local = asRecord(projects[project])
   const defaults = readGlobalAgentOverrides()
   for (const role of Object.keys(currentLabels(project))) {
+    if (['peer_reviewer', 'blind_ranker', 'meta_reviewer'].includes(role)) {
+      defaults[role] ??= { agent: roleAgents[role] || defaultAgent }
+    }
     if (local[role] === null) delete defaults[role]
     else if (local[role]) defaults[role] = local[role]
   }

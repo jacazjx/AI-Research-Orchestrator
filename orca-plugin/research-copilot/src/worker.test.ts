@@ -125,6 +125,8 @@ test('run detail reads a pre-intake study with its original entry and assignment
   const template = fs.readFileSync(fileURLToPath(new URL('../WORKFLOW.md', import.meta.url)), 'utf8')
   const original = template.replace('human --> research_intake', 'human --> idea_proposer')
     .replace(/^\s*research_intake -->.*$/gm, '')
+    .replace(/^\s*peer_reviewer(?:\[.*?\])? -->.*$/gm, '  peer_reviewer --> meta_reviewer')
+    .replace(/^\s*blind_ranker -->.*$/gm, '')
   fs.writeFileSync(path.join(dir, 'WORKFLOW.md'), original)
   fs.writeFileSync(path.join(dir, 'roles.json'), JSON.stringify({ idea_proposer: { agent: 'codex' } }))
   fs.writeFileSync(path.join(memory, 'state.json'), JSON.stringify({
@@ -584,6 +586,7 @@ test('global agent settings persist, reset and can be overridden on a study', as
 
   const initial: any = await worker.request('global.agents.get', {})
   assert.equal(initial.agents.peer_reviewer.agent, 'codex')
+  assert.equal(initial.agents.blind_ranker.agent, 'claude')
   assert.equal(initial.agents.meta_reviewer.agent, 'antigravity')
   assert.equal(initial.agents.idea_proposer.agent, 'antigravity')
   assert.equal(initial.agents.novelty_critic.agent, 'codex')
@@ -713,6 +716,37 @@ test('manages the skill catalog without touching frozen runs', async () => {
   }
 })
 
+test('the previous 13-role workflow still opens and new snapshots add blind ranking without editing it', async () => {
+  const project = makeProject({withRun:false})
+  const worker = await mountWorker(main,{host:mockHost({capabilities:CAPS,results:baseHostResults(project)})})
+  try {
+    const old = fs.readFileSync(fileURLToPath(new URL('../WORKFLOW.md',import.meta.url)),'utf8')
+      .replace(/^\s*peer_reviewer\[.*-->.*$/m,'    peer_reviewer["独立审稿人"] --> meta_reviewer["元评审主席"]')
+      .replace(/^\s*blind_ranker -->.*$/m,'')
+      .replaceAll('blind_ranker','ranker')
+    const file = path.join(project,'.research_copilot','WORKFLOW.md')
+    fs.mkdirSync(path.dirname(file))
+    fs.writeFileSync(file,old)
+    const {root,id} = prepareStudy(project,{},fileURLToPath(new URL('../skills/',import.meta.url)), path.join(project,'library.json'))
+    const scope = {projectPath:project,workspaceId:'w1',runId:id}
+    const current = await worker.request('run.detail',scope)
+    assert.deepEqual(current.workflow.graph.routes.peer_reviewer,['blind_ranker'])
+    assert.deepEqual(current.workflow.graph.routes.blind_ranker,['meta_reviewer'])
+    assert.equal(fs.readFileSync(file,'utf8'),old)
+    const roster = JSON.parse(fs.readFileSync(path.join(root,'roles.json'),'utf8'))
+    delete roster.blind_ranker
+    fs.writeFileSync(path.join(root,'roles.json'),JSON.stringify(roster))
+    fs.writeFileSync(path.join(root,'WORKFLOW.md'),old)
+    const previous = await worker.request('run.detail',scope)
+    assert.equal(Object.keys(previous.run.agents).length,13)
+    assert.deepEqual(previous.workflow.graph.routes.peer_reviewer,['meta_reviewer'])
+    assert.equal(previous.workflow.roleLabels.blind_ranker,undefined)
+  } finally {
+    await worker.deactivate()
+    fs.rmSync(project,{recursive:true,force:true})
+  }
+})
+
 test('new snapshots include the correction route without rewriting the old project graph', () => {
   const project = makeProject({withRun:false})
   try {
@@ -827,7 +861,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     const targets = role => links.filter(link => link[1] === role).map(link => link[2]).sort()
     const diagramRoles = [...new Set(links.flatMap(link => [link[1], link[2]]))]
       .filter(role => role !== 'human' && role !== 'outputs').sort()
-    assert.equal(diagramRoles.length, 13)
+    assert.equal(diagramRoles.length, 14)
     const profiles = await worker.request('roles.list', {})
     assert.deepEqual(await worker.request('roles.list', null), profiles)
     assert.deepEqual(profiles.map(p => p.id).sort(), diagramRoles)
@@ -875,7 +909,8 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.deepEqual(targets('analysis_critic'), ['analysis_coder', 'experiment_coder', 'idea_proposer', 'paper_writer'])
     assert.deepEqual(targets('paper_writer'), ['paper_editor'])
     assert.deepEqual(targets('paper_editor'), ['analysis_coder', 'paper_writer', 'peer_reviewer', 'release_packager'])
-    assert.deepEqual(targets('peer_reviewer'), ['meta_reviewer'])
+    assert.deepEqual(targets('peer_reviewer'), ['blind_ranker'])
+    assert.deepEqual(targets('blind_ranker'), ['meta_reviewer'])
     assert.deepEqual(targets('meta_reviewer'), ['analysis_coder', 'experiment_coder', 'paper_writer', 'peer_reviewer', 'release_packager'])
     assert.deepEqual(targets('release_packager'), ['release_auditor'])
     assert.deepEqual(targets('release_auditor'), ['experiment_coder', 'outputs', 'paper_writer', 'release_packager'])
@@ -920,9 +955,11 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.ok(fs.existsSync(path.join(dir, 'review.mjs')))
     const roster = JSON.parse(fs.readFileSync(path.join(dir, 'roles.json'), 'utf8'))
     assert.deepEqual(Object.keys(roster).sort(), diagramRoles)
+    assert.equal(roster.blind_ranker.agent, 'claude')
+    assert.equal(roster.meta_reviewer.agent, 'antigravity')
     assert.equal(roster.peer_reviewer.agent, 'codex')
     assert.equal(roster.peer_reviewer.model, 'gpt-test')
-    assert.equal(fs.readdirSync(path.join(dir, 'prompts', 'roles')).length, 13)
+    assert.equal(fs.readdirSync(path.join(dir, 'prompts', 'roles')).length, 14)
     const activeProfiles = await worker.request('roles.list', scope)
     assert.doesNotMatch(activeProfiles.find(p=>p.id==='experiment_critic').sections.at(-1).body,/evidence-audit/)
     for (const p of activeProfiles) {
@@ -991,7 +1028,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.equal(reset.detail.run.agents.experiment_coder.agent, '')
     assert.equal(reset.detail.run.agents.experiment_coder.model, null)
     assert.deepEqual(reset.detail.workflow.tasks, first.workflow.tasks)
-    assert.equal(Object.keys(first.workflow.roleSessions).length, 13)
+    assert.equal(Object.keys(first.workflow.roleSessions).length, 14)
     assert.deepEqual(first.workflow.roleSessions.research_intake, [
       { task_id: 't0', idea_id: 'seed', session_id: 'fixture-chat' }
     ])

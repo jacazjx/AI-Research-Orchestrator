@@ -184,6 +184,20 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
   }
   if (to === 'idea_proposer' || to === 'novelty_critic') return next
   if (inquiry) next.inquiry = inquiry
+  // Major review issues travel with the manuscript until a reviewer records how each was settled.
+  if (task.open_majors?.length) next.open_majors = task.open_majors
+  if (from === 'peer_reviewer' || from === 'meta_reviewer') {
+    const data = result()
+    next.manuscript_version = data.manuscript_version
+    // A peer's proposed resolutions still require the meta reviewer's independent decision.
+    const known = new Map((task.open_majors || []).map(issue => [issue.id, issue]))
+    for (const issue of data.issues || []) if (issue.severity === 'major') known.set(issue.id, {
+      id: issue.id, concern: issue.concern, location: issue.location, resolution_test: issue.resolution_test, raised_by: from })
+    const open = from === 'peer_reviewer' ? [...known.values()]
+      : (data.blocking_ids || []).map(id => known.get(id)).filter(Boolean)
+    if (open.length) next.open_majors = open
+    else delete next.open_majors
+  }
   if (from === 'analysis_coder' && to === 'analysis_critic') {
     const selected = result().selected_candidate
     if (selected) next.selected_candidate = selected
@@ -237,7 +251,12 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
     next.manuscript_version = data.manuscript_version
     next.story = data.story
   }
-  if (task.preview && ['peer_reviewer','meta_reviewer'].includes(to) && from !== 'paper_writer') next.preview = task.preview
+  if (from === 'blind_ranker') return next
+  if (['peer_reviewer','blind_ranker','meta_reviewer'].includes(to)) {
+    const title = task.story?.title || task.manuscript_title
+    if (title) next.manuscript_title = title
+    if (task.preview && from !== 'paper_writer') next.preview = task.preview
+  }
   if (from === 'meta_reviewer' && to === 'release_packager') {
     const data = result()
     check(data.recommendation === 'release' && data.readiness === 'ready', '须由元评审确认本稿具备交付条件')

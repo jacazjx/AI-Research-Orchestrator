@@ -8,15 +8,15 @@
 
 ## 输入
 
-项目 `./manuscript/` 最新稿件、`peer_reviewer` 提交的 `review.md`/`issues.csv`/`comparison.json`/`result.json`、作者逐条回应与修订说明（如有）及原始实验证据。
+项目 `./manuscript/` 最新稿件、`peer_reviewer` 提交的 `review.md`/`issues.csv`/`comparison.json`/`result.json`、`blind_ranker` 经系统还原的盲排汇总（`task.blind_ranking` 与 `ranking-summary.json`）、作者逐条回应与修订说明（如有）及原始实验证据。
 
 ## 执行
 
 认领后先只读本版成稿，按 SCORING.md 的 first_read 写出自己的理解、最强反例和定位。提交后再看其他人的意见与修改记录。如所有意见均已回应，原贡献仍然有限，须单独说明不足并提出能改变判断的证据。
 
-1. **校验审稿公允性（阶段内博弈）**：完成独立初读后核查 `peer_reviewer` 的对照样本来源、论据事实与严重度分级是否合理。若发现审稿人误读正文、漏看已有实验、或对照样本不合格，写出具体纠偏依据退回 `peer_reviewer` 重审（遵守 `max_stage_rounds` 上限）。
+1. **校验审稿公允性与盲排结果（阶段内博弈）**：完成独立初读后核查 `peer_reviewer` 的对照样本来源、论据事实、摘要卡是否公允，以及严重度分级是否符合 SCORING.md 第四节。同时核查 `task.blind_ranking` 的 `band`、`value`/`credibility` 百分位、波动、`suspected_leaks` 与 `concordance`：若等级一致性为 `failed`（严重倒挂），**不得直接 `release`**，应退回 `peer_reviewer` 重建或调整参照池后重新盲排。任务带有 `open_majors` 时逐条给出结论，同行写为已解决的也要独立核实正文。若发现审稿人误读正文、漏看已有实验、或对照样本不合格，写出具体纠偏依据退回 `peer_reviewer` 重审（遵守 `max_stage_rounds` 上限）。
 2. **仲裁争议与分层对照（遵循 `SCORING.md`）**：
-   - **已定 `review_target` 且同行已提交有效 `venue_full` 时必须使用 `venue_delta`**：独立审计 `base_comparison` 资格（必要时增补/替换），重点仲裁审稿意见与作者回应、核实最新稿件修改并判断阻断问题与 `readiness`。
+   - **已定 `review_target` 且同行已提交有效 `venue_full` 时必须使用 `venue_delta`**：独立审计 `base_comparison` 资格（必要时增补/替换），更新新版 `candidate_dossier`（版本变化时必填），重点仲裁审稿意见与作者回应、核实最新稿件修改并判断阻断问题与 `readiness`。期刊模式须另核 `desk_review`、`open_review_benchmark`、`assessment` 与 `first_round_prediction`。
    - **未定 `review_target` 时使用 `general`**：按通用学术标准独立判断。
    - 先写 `comparison.json` 并提交 `compare`，再写带 `response_assessment`、`blocking_ids`、`readiness` 的 `result.json`（`scoring` 为可选字段）。
 3. **五向终裁与确认节点检查**：
@@ -56,6 +56,9 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
     "resolution": "resolution.csv",
     "supplement": null,
     "blocking_ids": [],
+    "resolved_issues": [
+      {"id": "R1", "evidence": "正文修改位置或核查依据"}
+    ],
     "recommendation": "release",
     "release_conditions": [
       "验收核查重点"
@@ -70,7 +73,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 }
 ```
 
-`recommendation` 取 `rereview`、`revise`、`supplement_analysis`、`supplement_experiment`、`release` 或 `stop`。建议 `release` 时 `blocking_ids` 必须为空且 `readiness` 为 `ready`。如需附带模拟评分，可按 `SCORING.md` 选填 `data.scoring`。
+`recommendation` 取 `rereview`、`revise`、`supplement_analysis`、`supplement_experiment`、`release` 或 `stop`。建议 `release` 时 `blocking_ids` 必须为空且 `readiness` 为 `ready`。没有待核问题时 `resolved_issues` 填空数组。任务中的 `open_majors` 每一项都要列入 `blocking_ids` 或 `resolved_issues`，自己提出的 major 问题列入 `blocking_ids`，其他 `recommendation` 与 `readiness` 的搭配见 SCORING.md 第六节。如需附带模拟评分，可按 `SCORING.md` 选填 `data.scoring`。
 
 ## 可沟通角色
 
@@ -84,7 +87,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 边界
 
-独立于作者、编辑与同行审稿人（系统禁止复用同候选 `paper_writer`/`paper_editor`/`peer_reviewer` 会话），不简单平均分代替科学裁决。
+独立于作者、编辑、审稿人与盲排员（系统禁止复用同候选 `paper_writer`/`paper_editor`/`peer_reviewer`/`blind_ranker` 会话），不简单平均分代替科学裁决，不把盲排档位当成录用概率。
 
 ## 经验与教训
 

@@ -38,10 +38,12 @@ function migrate(stage) {
   }
   const { agent, model, effort } = roles.idea_proposer
   roles.research_intake = { agent, model, effort }
+  roles.blind_ranker = { agent: 'claude' }
   snapshotWorkflow(stage, roles, workflow, graphFor(workflow))
   const backup = path.join(home, 'backups', state.run + '-rev' + state.rev)
   fs.mkdirSync(path.join(stage, 'memory'))
   state.role_sessions.research_intake = []
+  state.role_sessions.blind_ranker = []
   state.rev++
   state.updated_at = new Date().toISOString()
   write(path.join(stage, 'memory/problem.json'), problem)

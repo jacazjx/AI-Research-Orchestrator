@@ -30,3 +30,5 @@
 - 读 WORKFLOW.md 选择最短有效入口：从零起步交构思，已有想法交查新，已有基线交实验，已有全集结果交分析，已有完备实验或初稿交写作。
 - 直接交实验、分析或写作时按 `rules/claims.md` 登记 `data.questions`；直接交写作还要提交 `data.value`。
 - 提交 `handoff` 后插件会自动启动接手角色，本角色随即退场，不再接收下游任务。
+
+指定投稿目标时，review_target 写明 venue、edition、direction。期刊另填 `"type":"journal"`，edition 推荐用 YYYY-MM 指明评审基准月。会议可填 `"type":"conference"` 或省略 type。

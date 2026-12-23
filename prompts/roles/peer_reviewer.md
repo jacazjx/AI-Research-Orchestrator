@@ -15,12 +15,16 @@
 认领后先只读本版成稿，按 SCORING.md 的 first_read 写出自己的理解、最强反例和定位。提交后再看其他人的意见与修改记录。如所有意见均已回应，原贡献仍然有限，须单独说明不足并提出能改变判断的证据。
 
 1. **盲读复述与技术/可读性分离审查**：先独立阅读摘要与引言复述核心贡献，再通读全文，分别评估技术正确性（假设、推导、基线、公平对照、消融、波动）与可读性（叙事衔接、语言指代、术语符号、图表自明性）。对照摘要、最强简化方案和最不利的结果，检查结论范围与讨论解释。核对图表能否支持正文解读、关键新意能否定位、术语与目标格式是否一致。查找最有力的反证或澄清，写清哪项证据改变或保留初读意见。每条仍成立的问题注明位置、影响、修改建议与复读标准。严重程度按对判断的影响确定，不因篇幅、语态或章节命名偏好要求退稿。
-2. **分层对照（严格遵循 `SCORING.md`）**：
-   - **已定 `review_target` 且尚无样本池（`mode: "venue_full"`）**：核实目标场所当届评审标准，核读目标会议或期刊至少 10 篇去重的正式论文，覆盖至少两个发表年份（同方向优先，不足时用该场所其他方向的论文补足；可沉淀至 `./literature/`）。同投稿目标每项研究只建一次。
-   - **已定 `review_target` 且已有样本池（`mode: "venue_delta"`）**：引用已核验的 `venue_full` `base_comparison`，核实样本有效并重点评估本轮修订对关键问题与对标差距的真实改变。
-   - **未定 `review_target`（`mode: "general"`）**：采用通用学术标准构建 `comparison.json`。
-   - 先写 `comparison.json` 并提交 `compare`，再提交问题清单与 `readiness`（`scoring` 为可选辅助字段）。
+2. **分层对照与摘要卡（严格遵循 `SCORING.md`）**：
+   - **已定 `review_target` 且尚无样本池（`mode: "venue_full"`）**：核实目标场所当届评审标准。
+     - **会议**：核读目标会议至少 10 篇去重的正式论文，覆盖至少两个发表年份（同方向优先，不足时用该场所其他方向的论文补足；可沉淀至 `./literature/`）。OpenReview 等公开评审会议建议额外补 3–5 篇公开被拒稿件（`outcome: "rejected"` 并附真实 `review_score`），已录用论文能确认等级的标 `tier`（`award`/`oral`/`spotlight`/`regular`）。
+     - **期刊**（`type: "journal"`）：核读近 24 个月内同方向至少 10 篇已发表论文（可标 `published_date` 与 `tier`），并必填 `desk_review`（编辑初审风险评估）与 `open_review_benchmark`（目标期刊或同领域有公开审稿记录时必做，确查无记录时列出 `checked_sources` 和 `reason`）。
+     - 为候选稿（`candidate_dossier`）和每篇参照论文（`papers[].dossier`）编写客观中性、长度相近、剥离身份线索的五字段摘要卡（`problem`/`contribution`/`method`/`experiments`/`limitations`）。
+   - **已定 `review_target` 且已有样本池（`mode: "venue_delta"`）**：引用已核验的 `venue_full` `base_comparison`，核实样本有效、更新新版 `candidate_dossier`（版本变化时必填），重点评估本轮修订对关键问题与对标差距的真实改变。
+   - **未定 `review_target`（`mode: "general"`）**：采用通用学术标准构建 `comparison.json`；有 2 篇以上参考工作时同样建议附摘要卡供盲排。
+   - 期刊模式在 `result.json` 中必填 `assessment`（`significance` 与 `evidence_strength`）和 `first_round_prediction`；会议模式建议填 `assessment`。先写 `comparison.json` 并提交 `compare`，再提交问题清单与 `readiness`（`scoring` 为可选辅助字段）。
 3. **响应元评审重审退回**：若 `meta_reviewer` 指出对照样本不合格、论据不成立或遗漏关键技术点，先补齐核实再重新提交 `compare` 与评分。
+4. **清点上一轮重大问题**：任务带有 `open_majors` 时，逐条复读本版。已解决的写入 `resolved_issues` 并注明正文位置，未解决的沿用原编号列在 `issues`。严重程度按 SCORING.md 第四节定档，`recommendation` 与 `readiness` 按第六节搭配。
 
 ## 交付
 
@@ -72,6 +76,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
       }
     ],
     "issue_table": "issues.csv",
+    "resolved_issues": [],
     "recommendation": "revise",
     "confidence": "说明置信度来源、样本覆盖和证据局限"
   }
@@ -86,7 +91,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 判断与交接
 
-完成独立评分与问题清单后，统一交给 `meta_reviewer` 复核评审公允性并裁决后续动作。
+完成独立审稿、问题清单和脱敏摘要卡后，保持原 idea_id，交给 `blind_ranker` 执行独立盲排校准（系统会自动构建乱序盲排包并隐去身份与意见）。不要在交接请求中透露候选稿特征、分数或结论。自定义工作流未设置盲排员时，按实际交接路径执行。
 
 {{workflow.handoffs}}
 

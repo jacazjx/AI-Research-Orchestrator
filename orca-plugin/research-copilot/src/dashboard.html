@@ -2709,6 +2709,9 @@
               let path;
               if (a === b) {
                 path = 'M' + from.x + ' ' + (from.y-21) + 'c0 -42 50 -42 50 -2';
+              } else if (edge === 'meta_reviewer>peer_reviewer' && points.blind_ranker && Math.abs(dx) < 135) {
+                const lane = Math.max(from.x,to.x,points.blind_ranker.x) + 78;
+                path = 'M' + (from.x+64) + ' ' + (from.y-8) + 'H' + lane + 'V' + (to.y-8) + 'H' + (to.x+66);
               } else if (Math.abs(dx) < 135) {
                 const sign = Math.sign(dy) || 1;
                 path = 'M' + (from.x + sign*offset) + ' ' + (from.y+sign*21) + 'L' + (to.x+sign*offset) + ' ' + (to.y-sign*23);

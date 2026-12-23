@@ -112,12 +112,12 @@ test('the dashboard settings present current role profiles by module', () => {
   const app = mount()
   const bundle = JSON.parse(fs.readFileSync(new URL('../role-prompts.json', import.meta.url), 'utf8'))
   const roles = Object.keys(bundle).filter(name => name.startsWith('roles/'))
-  assert.equal(roles.length, 13)
+  assert.equal(roles.length, 14)
   const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
   app.state.profiles = roles.map(prompt => roleProfile(bundle[prompt], prompt.split('/')[1].slice(0, -3), graph).profile)
   app.state.profileId = 'release_auditor'
   const view = app.renderRoleGuide()
-  assert.equal((view.match(/<option /g) || []).length, 13)
+  assert.equal((view.match(/<option /g) || []).length, 14)
   assert.equal((view.match(/<optgroup /g) || []).length, 7)
   assert.match(view, /Release Auditor/)
   assert.match(view, /查看 result\.json 格式/)
@@ -129,7 +129,7 @@ test('the dashboard settings present current role profiles by module', () => {
   assert.doesNotMatch(view, /meta_idea_refiner|idea_generator|validation_filter/)
   app.state.globalAgents = Object.fromEntries(app.state.profiles.map(p => [p.id, { label: p.label, agent: 'codex' }]))
   const chips = app.renderGlobalReassignCard()
-  assert.equal((chips.match(/data-role-drag=/g) || []).length, 13)
+  assert.equal((chips.match(/data-role-drag=/g) || []).length, 14)
   assert.match(chips, /立项官/)
   assert.match(chips, /一致性审计官/)
   assert.match(chips, /按需选择/)
@@ -137,7 +137,7 @@ test('the dashboard settings present current role profiles by module', () => {
   app.state.globalOverrides.peer_reviewer = { agent: 'codex' }
   const assigned = app.renderGlobalReassignCard()
   assert.match(assigned, /data-drop-agent="codex"/)
-  assert.equal((assigned.match(/data-role-drag=/g) || []).length, 13)
+  assert.equal((assigned.match(/data-role-drag=/g) || []).length, 14)
 })
 
 test('dashboard deletes only empty cards, including the final installed default', async () => {

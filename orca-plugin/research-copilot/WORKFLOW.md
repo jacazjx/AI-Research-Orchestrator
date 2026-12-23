@@ -1,6 +1,6 @@
-# ResearchCopilot 研究工作流（前置立项官 + 6 阶段双 Agent 自主博弈）
+# ResearchCopilot 研究工作流（前置立项官 + 6 阶段双 Agent 博弈 + 盲排员）
 
-本研究由 **1 个前置立项官** 与 **6 阶段 × 每阶段 2 个异构 Agent（共 13 个角色）** 组成：
+本研究由 **1 个前置立项官**、**6 阶段 × 每阶段 2 个异构 Agent** 与 **1 个独立盲排员（共 14 个角色）** 组成：
 
 - **00 立项（`research_intake`）**：唯一面向用户的立项对话入口，负责确认目标、锁定只读研究契约 `memory/problem.json`，并将任务路由进自主流水线。**一旦交出任务，任何下游回环都不会返回立项官**。
 - **01–06 自主博弈流水线（12 角色）**：彻底脱离用户聊天上下文，左方负责建构与执行，右方负责独立质疑、契约合规核验与阶段放行。任务交出后，各角色必须依托项目根目录公共工作区与共享记忆**持续自主迭代、按证据演化与纠偏，直到 `release_auditor` 完成最终 `deliver` 交付**，不得因常规研究抉择或单次失败停下来等待用户指令。
@@ -30,7 +30,8 @@ flowchart TB
     paper_editor -->|选定主线、通过试读或要求修订| paper_writer
   end
   subgraph review["评审 · Review & Arbitration"]
-    peer_reviewer["独立审稿人"] --> meta_reviewer["元评审主席"]
+    peer_reviewer["独立审稿人"] -->|摘要卡与参照池就绪，盲排校准| blind_ranker["盲排员"]
+    blind_ranker -->|提交盲排结果与一致性检验| meta_reviewer["元评审主席"]
     meta_reviewer -->|样本或论据不足，退回重审| peer_reviewer
   end
   subgraph release["交付 · Release & Audit"]
@@ -67,7 +68,7 @@ flowchart TB
 
 ## 公共项目工作区与任务记录分工
 
-所有 13 个角色共享**项目根目录 `./`** 作为统一工作区，将真实研究资产沉淀到可版本控制的项目目录：
+所有 14 个角色共享**项目根目录 `./`** 作为统一工作区（`blind_ranker` 除外，仅允许读取系统生成的脱敏盲排包），将真实研究资产沉淀到可版本控制的项目目录：
 
 - `./src/`：共享源码（锁定基线、评测脚手架、候选实现 `src/candidates/<idea_id>/`、写作放行时生成的正式方案 `src/final/<方案编号>/` 与消融代码；并行改动公共模块时用 `orca worktree create` 隔离）。
 - `./manuscript/`：共享论文工程（`paper.tex`、`references.bib`、`figures/`、`paper.pdf`），原地迭代。
@@ -89,7 +90,7 @@ flowchart TB
 - **02 实验**：`experiment_coder`（Claude）锁基线、跑子集探针与全集验证；`experiment_critic`（Codex）独立复算、查公平泄漏、放行升全集或退回演化。
 - **03 分析**：`analysis_coder`（Claude）多候选收敛、设计并执行消融与敏感性分析；`analysis_critic`（Codex）专找替代解释、检验因果归因。
 - **04 写作**：`paper_writer`（Claude）在 `./manuscript/` 直接写 LaTeX、出图编译并负责逐条回应与改稿；`paper_editor`（Antigravity）独立盲读查可读性与修改落地。
-- **05 评审**：`peer_reviewer`（Codex）按 `SCORING.md` 分层对照盲审；`meta_reviewer`（Antigravity）校验评审公允性并裁决修稿、补实验或放行验收。
+- **05 评审**：`peer_reviewer`（Codex）按 `SCORING.md` 分层对照盲审并准备脱敏摘要卡；`blind_ranker`（Claude）在隔离会话中只读乱序摘要卡完成三趟盲排；`meta_reviewer`（Antigravity）结合盲排结果与一致性检验校验评审公允性，并裁决修稿、补实验或放行验收。
 - **06 交付**：`release_packager`（Claude）整理本地交付包与复现说明；`release_auditor`（Codex）执行四项一致性独立审计，通过后 `deliver`。未经用户授权不推送、发布或投稿。
 
 ## 编辑约定

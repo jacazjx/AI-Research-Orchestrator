@@ -1,21 +1,21 @@
 // Shared by the plugin and the per-study Node CLI. No scheduler and no agent calls.
 import fs from 'node:fs'
 import path from 'node:path'
-import { isReviewer, readsManuscript, reviewTarget, checkComparison, checkReviewHandoff } from './review.mjs'
+import { isReviewer, isBlindRanker, readsManuscript, reviewTarget, checkComparison, checkReviewHandoff, buildBlindPacket, finalizeBlindRanking } from './review.mjs'
 import { nextContext, isLocalRepair } from './decisions.mjs'
 import { publishSolution } from './solution.mjs'
 
 // Shared public project workspace directories at the project root (./).
 export const WORKSPACE_DIRS = ['src', 'manuscript', 'literature', 'logs']
 
-// 1 intake coordinator + 6 stages x 2 adversarial agents = 13 roles.
+// 1 intake coordinator + 6 stages x 2 adversarial agents + 1 blind ranker = 14 roles.
 export const WORKFLOW_ROLES = {
   research_intake: '立项官',
   idea_proposer: '方案构思者', novelty_critic: '查新与立项裁判',
   experiment_coder: '实验工程师', experiment_critic: '实验审计官',
   analysis_coder: '分析工程师', analysis_critic: '机制质疑官',
   paper_writer: '论文作者', paper_editor: '独立读者编辑',
-  peer_reviewer: '独立审稿人', meta_reviewer: '元评审主席',
+  peer_reviewer: '独立审稿人', blind_ranker: '盲排员', meta_reviewer: '元评审主席',
   release_packager: '交付整理员', release_auditor: '一致性审计官'
 }
 
@@ -25,7 +25,7 @@ const ROLE_STAGE = {
   experiment_coder: 'experiment', experiment_critic: 'experiment',
   analysis_coder: 'analysis', analysis_critic: 'analysis',
   paper_writer: 'writing', paper_editor: 'writing',
-  peer_reviewer: 'review', meta_reviewer: 'review',
+  peer_reviewer: 'review', blind_ranker: 'review', meta_reviewer: 'review',
   release_packager: 'release', release_auditor: 'release'
 }
 
@@ -52,6 +52,7 @@ export const ROLE_RULES = {
   paper_writer: ['rules/writing.md', 'rules/claims.md', 'rules/solution.md'],
   paper_editor: ['rules/writing.md'],
   peer_reviewer: ['SCORING.md'],
+  blind_ranker: ['SCORING.md'],
   meta_reviewer: ['SCORING.md'],
   release_packager: ['rules/solution.md', 'rules/writing.md'],
   release_auditor: ['rules/experiments.md', 'rules/writing.md']
@@ -70,7 +71,8 @@ const CONFLICT_ROLES = {
   analysis_critic: ['analysis_coder'],
   paper_editor: ['paper_writer'],
   peer_reviewer: ['paper_writer', 'paper_editor'],
-  meta_reviewer: ['paper_writer', 'paper_editor', 'peer_reviewer'],
+  blind_ranker: ['paper_writer', 'paper_editor', 'peer_reviewer', 'blind_ranker', 'meta_reviewer'],
+  meta_reviewer: ['paper_writer', 'paper_editor', 'peer_reviewer', 'blind_ranker'],
   release_auditor: ['release_packager', 'paper_writer', 'experiment_coder', 'analysis_coder']
 }
 
@@ -275,6 +277,12 @@ export function graphFor(markdown, roles) {
     if (condition) conditions[from + '>' + to] = condition.trim()
     requireValue(from !== 'outputs' && to !== 'human', '输入和交付方向错误')
     if (!routes[from].includes(to)) routes[from].push(to)
+  }
+  if (routes.blind_ranker) {
+    requireValue(routes.peer_reviewer?.length === 1 && routes.peer_reviewer[0] === 'blind_ranker' &&
+      routes.blind_ranker.length === 1 && routes.blind_ranker[0] === 'meta_reviewer' &&
+      nodes.every(id => id === 'peer_reviewer' || !routes[id].includes('blind_ranker')),
+      '盲排员只接受同行评审的交接，并且只能交给元评审')
   }
   const entry = Object.hasOwn(roles, 'research_intake') ? 'research_intake' : 'idea_proposer'
   requireValue(routes.human.length === 1 && routes.human[0] === entry, '入口应为' + WORKFLOW_ROLES[entry])
@@ -590,6 +598,20 @@ const writingInstructions = {
 export function taskPrompt(root, task) {
   const file = 'prompts/roles/' + task.role + '.md'
   const profile = fs.readFileSync(path.join(root, file), 'utf8').trim()
+  // Blind rankers receive only their sanitized shuffled packet—never goals,
+  // target venues, manuscript paths, prior opinions, skills, or contract details.
+  if (isBlindRanker(task.role)) {
+    return [
+      '你在独立盲排会话中执行任务 ' + task.id + '，角色为 blind_ranker。',
+      '本次研究记录目录：' + root,
+      '唯一允许阅读的评审材料：' + (task.blind_packet || ('artifacts/' + task.id + '/blind-packet.json')),
+      '严禁读取 manuscript/、literature/、memory/problem.json、memory/plan.json、memory/blind/ 或任何其他任务目录；不要查阅研究目标或目标期刊/会议。',
+      '在研究记录目录运行 node state.mjs blind ' + task.id + ' 获取 rev。运行 node state.mjs claim ' + task.id + ' blind_ranker <rev> 认领，用返回的新 rev 提交。',
+      '只写 artifacts/' + task.id + '/ranking.json。运行 node state.mjs rank ' + task.id + ' <rev> 自动生成 result.json 并交接。版本变化时只用 blind 命令重查。',
+      '不要运行其他命令查看研究信息，不要联系其他角色或启动 Agent。',
+      profile.split('## 交付')[0]
+    ].filter(Boolean).join('\n')
+  }
   const plan = readPlan(root)
   const problem = readProblem(root)
   const reviewTgt = problem.review_target || plan.review_target
@@ -629,8 +651,11 @@ export function taskPrompt(root, task) {
     reviewTgt ? '投稿目标与研究方向：' + JSON.stringify(reviewTgt) : '',
     plan.checkpoints?.length ? '已启用的人工确认节点：' + plan.checkpoints.join('、') : '',
     isReviewer(task.role) ? (reviewTgt
-      ? '初读后，本研究还没有该投稿目标的对照样本时建立 venue_full（目标场所至少 10 篇跨年份正式论文），已有时用 venue_delta 引用。产出以问题清单和 readiness 为主，分数可选。'
+      ? (reviewTgt.type === 'journal'
+        ? '初读后，本研究还没有该期刊的对照样本时建立 venue_full（近 24 个月至少 10 篇正式论文，并附 desk_review、open_review_benchmark 与全部摘要卡），已有时用 venue_delta 引用。产出以问题清单、assessment、first_round_prediction 和 readiness 为主，分数可选。'
+        : '初读后，本研究还没有该投稿目标的对照样本时建立 venue_full（目标场所至少 10 篇跨年份正式论文及全部摘要卡，OpenReview 场所建议加 3–5 篇被拒样本），已有时用 venue_delta 引用。产出以问题清单和 readiness 为主，分数可选。')
       : '初读后，未指定 review_target，使用 general 模式。产出以问题清单和 readiness 为主，分数可选。') : '',
+    task.role === 'meta_reviewer' ? '完成 first_read 后再用 node state.mjs show 查阅盲排结果、同行意见和待核问题。' : '',
     blind ? '独立初读后再用 node state.mjs problem 和 plan 核对研究契约与交接要求，查看上游材料。若有硬约束，放行时按 STATE.md 提交 contract_check。' : '接手和交接前都要运行 node state.mjs problem 与 node state.mjs plan 核对研究契约与目标。如果任务偏离契约，先澄清，不得自行放宽标准或改题。',
     '将源码、论文、文献、原始日志直接写入项目根目录对应公共目录，并在 ' + path.join(root, 'artifacts', task.id) + ' 写入 result.json 与任务附件；交接时 evidence 指向已落盘的 artifacts/' + task.id + '/result.json。',
     '认领会自动登记你的窗口，系统会自动拦截同候选跨跳自审。咨询前运行 node state.mjs contacts ' + task.role + '，仅联系名单中的直接相邻角色。上游可回问，只有下游可接手任务。其他信息从共享材料获取。',
@@ -892,6 +917,21 @@ function updateMemory(root, change) {
         const baseEvidence = checkEvidenceFile(root, change.evidence)
         const reviewTgt = problem.review_target || plan.review_target
         if (isReviewer(task.role)) checkReviewHandoff(root, task, reviewTgt, change)
+        if (isBlindRanker(task.role) || change.next.some(item => isBlindRanker(item.role))) {
+          requireValue(change.next.length === 1 && change.next[0].idea_id === task.idea_id,
+            '盲排交接必须保持同一候选且只有一个接手角色')
+        }
+        let blindOutcome = null
+        if (isBlindRanker(task.role)) {
+          const ev = 'artifacts/' + task.id + '/result.json'
+          requireValue(change.evidence === ev && change.next.every(item => !item.evidence || item.evidence === ev),
+            '盲排交接必须引用本任务的 ' + ev)
+          const row = JSON.parse(fs.readFileSync(path.join(root, ev), 'utf8'))
+          requireValue(row.role === 'blind_ranker' && row.task_id === task.id && row.idea_id === task.idea_id,
+            '盲排结果与任务、角色或候选不一致')
+          requireValue(change.next[0].role === 'meta_reviewer', '盲排结果仅交元评审')
+          blindOutcome = finalizeBlindRanking(root, task)
+        }
         const allowed = routes()[task.role]
         const activeCheckpoints = new Set(plan.checkpoints || [])
         const fromOrder = STAGE_ORDER[ROLE_STAGE[task.role]] || 0
@@ -906,13 +946,27 @@ function updateMemory(root, change) {
             requireValue(change.checkpoint_approved === true,
               '已启用人工确认节点（' + cp + '），请先用 wait 征求用户确认，获批后附 checkpoint_approved: true 再交接')
           }
-          const context = nextContext(root, task, item, itemEvidence, change,
+          const rawContext = nextContext(root, task, item, itemEvidence, change,
             rel => checkEvidenceFile(root, rel), projectRootOf(root))
-          const round = nextRoundFor(task, item.role, plan, change, {...item, writing:context.writing})
+          const round = nextRoundFor(task, item.role, plan, change, {...item, writing:rawContext.writing})
           const id = 't' + (s.rev + 1) + '-' + (i + 1)
-          plan.steps[id] = text(item.request, 'request')
-          next.push({ id, role: item.role, state: 'ready', round, sender: actor, ...context,
-            idea_id: text(item.idea_id, 'idea_id'), evidence: itemEvidence })
+          let taskContext = rawContext
+          let stepText = text(item.request, 'request')
+          let taskEvidence = itemEvidence
+          if (task.role === 'peer_reviewer' && item.role === 'blind_ranker') {
+            const { packetRel } = buildBlindPacket(root, task, id, reviewTgt, { ...rawContext, peer_evidence: itemEvidence })
+            // Keep all identifying context out of the blind_ranker task record.
+            taskContext = { blind_packet: packetRel }
+            stepText = '只读 ' + packetRel + ' 完成三趟盲排，写出 ranking.json 与 result.json 后交给 meta_reviewer。'
+            taskEvidence = packetRel
+          } else if (isBlindRanker(task.role) && item.role === 'meta_reviewer' && blindOutcome) {
+            taskContext = { ...blindOutcome.carry, blind_ranking: blindOutcome.summary }
+            stepText = '独立初读本版稿件后核查同行证据和盲排结果。'
+            if (blindOutcome.carry?.peer_evidence) taskEvidence = blindOutcome.carry.peer_evidence
+          }
+          plan.steps[id] = stepText
+          next.push({ id, role: item.role, state: 'ready', round, sender: actor, ...taskContext,
+            idea_id: text(item.idea_id, 'idea_id'), evidence: taskEvidence })
         }
         requireValue(new Set(next.map(t => t.role + '/' + t.idea_id)).size === next.length, '同一角色的并行候选需要不同编号')
         for (const child of next) {

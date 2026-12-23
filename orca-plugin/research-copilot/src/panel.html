@@ -1823,7 +1823,7 @@
           experiment_coder: [588, 118, 'code'], experiment_critic: [588, 224, 'check'],
           analysis_coder: [768, 118, 'list'], analysis_critic: [768, 224, 'check'],
           paper_writer: [948, 118, 'edit'], paper_editor: [948, 224, 'doc'],
-          peer_reviewer: [1128, 118, 'search'], meta_reviewer: [1128, 224, 'check'],
+          peer_reviewer: [1128, 118, 'search'], blind_ranker: [1128, 178, 'list'], meta_reviewer: [1128, 238, 'check'],
           release_packager: [1308, 118, 'list'], release_auditor: [1308, 224, 'check'],
           outputs: [1472, 224, 'flag']
         };
@@ -1868,13 +1868,14 @@
           'paper_editor>analysis_coder': 'M884 224 H868 Q858 224 858 214 V134 Q858 124 848 124 H834',
           'paper_editor>peer_reviewer': 'M1012 224 H1030 Q1040 224 1040 214 V128 Q1040 118 1050 118 H1062',
           'paper_editor>release_packager': 'M1012 216 H1022 Q1032 216 1032 206 V72 Q1032 62 1042 62 H1298 Q1308 62 1308 72 V97',
-          'meta_reviewer>release_packager': 'M1192 224 H1210 Q1220 224 1220 214 V128 Q1220 118 1230 118 H1242',
+          'meta_reviewer>peer_reviewer': 'M1192 230 H1200 Q1210 230 1210 220 V128 Q1210 118 1200 118 H1194',
+          'meta_reviewer>release_packager': 'M1192 242 H1216 Q1226 242 1226 232 V128 Q1226 118 1236 118 H1242',
           'experiment_critic>idea_proposer': 'M588 243 V278 Q588 288 578 288 H332 Q322 288 322 278 V128 Q322 118 332 118 H342',
           'analysis_critic>idea_proposer': 'M768 243 V294 Q768 304 758 304 H324 Q314 304 314 294 V128 Q314 118 324 118 H342',
           'analysis_critic>experiment_coder': 'M704 224 H688 Q678 224 678 214 V134 Q678 124 668 124 H654',
-          'meta_reviewer>paper_writer': 'M1064 224 H1048 Q1038 224 1038 214 V134 Q1038 124 1028 124 H1014',
-          'meta_reviewer>analysis_coder': 'M1128 243 V282 Q1128 292 1118 292 H868 Q858 292 858 282 V134 Q858 124 848 124 H834',
-          'meta_reviewer>experiment_coder': 'M1128 243 V298 Q1128 308 1118 308 H688 Q678 308 678 298 V134 Q678 124 668 124 H654',
+          'meta_reviewer>paper_writer': 'M1064 238 H1048 Q1038 238 1038 228 V134 Q1038 124 1028 124 H1014',
+          'meta_reviewer>analysis_coder': 'M1128 257 V282 Q1128 292 1118 292 H868 Q858 292 858 282 V134 Q858 124 848 124 H834',
+          'meta_reviewer>experiment_coder': 'M1128 257 V298 Q1128 308 1118 308 H688 Q678 308 678 298 V134 Q678 124 668 124 H654',
           'release_auditor>paper_writer': 'M1308 243 V312 Q1308 322 1298 322 H1048 Q1038 322 1038 312 V134 Q1038 124 1028 124 H1014',
           'release_auditor>experiment_coder': 'M1308 243 V324 Q1308 334 1298 334 H676 Q666 334 666 324 V134 Q666 124 656 124 H654'
         };
