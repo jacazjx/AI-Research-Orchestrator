@@ -1,7 +1,7 @@
 // Shared by the plugin and the per-study Node CLI. No scheduler and no agent calls.
 import fs from 'node:fs'
 import path from 'node:path'
-import { isReviewer, reviewTarget, checkComparison, checkReviewHandoff } from './review.mjs'
+import { isReviewer, readsManuscript, reviewTarget, checkComparison, checkReviewHandoff } from './review.mjs'
 import { nextContext, isLocalRepair } from './decisions.mjs'
 import { publishSolution } from './solution.mjs'
 
@@ -599,6 +599,7 @@ export function taskPrompt(root, task) {
   const projectRoot = projectRootOf(root)
   const maxRounds = plan.max_stage_rounds ?? DEFAULT_MAX_STAGE_ROUNDS
   const round = task.round || 1
+  const blind = task.writing?.phase === 'read' || readsManuscript(task)
   return [
     task.role === 'research_intake'
       ? '你是前置立项官（research_intake），只负责当前立项任务 ' + task.id + '：与用户确认契约并单向交入 01–06 自主流水线后即退场。'
@@ -608,34 +609,35 @@ export function taskPrompt(root, task) {
       : '',
     '公共项目工作区（项目根目录）：' + projectRoot + '（共享目录：src/ 源码、manuscript/ 论文、literature/ 文献、logs/ 实验原始日志）',
     '本次研究记录目录：' + root + '（存放 memory/、state.mjs 与轻量任务交付 artifacts/' + task.id + '/）',
-    task.writing?.phase === 'read' ? '' : '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal 与 memory/problem.json 研究契约。'),
-    ...(task.writing?.phase === 'read' ? [] : formatContractBlock(problem, task.role)),
+    blind ? '' : '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal 与 memory/problem.json 研究契约。'),
+    ...(blind ? [] : formatContractBlock(problem, task.role)),
     projectProblemHint(projectRoot, task),
-    task.figure && !isReviewer(task.role) ? '当前机制图与可编辑源：' + JSON.stringify(task.figure) : '',
+    task.figure && !blind ? '当前机制图与可编辑源：' + JSON.stringify(task.figure) : '',
     task.writing ? '本次写作任务（优先于通用角色说明）：' + writingInstructions[task.writing.phase] : '',
     task.writing?.phase === 'read'
       ? '只读 ' + task.writing.page + '，认领后按 rules/writing.md 提交 page_read。'
       : task.writing ? JSON.stringify(task.writing) : '',
-    task.writing?.phase === 'read' ? '' : isReviewer(task.role)
-      ? '请先独立阅读稿件 ' + (task.manuscript_version || '当前版本') + '，用 first_read 提交自己的判断，再查看交接要求、同行意见和作者回应。'
+    task.writing?.phase === 'read' ? '' : blind
+      ? '请先独立阅读稿件 ' + (task.manuscript_version || '当前版本') + ' ' + (task.preview || 'manuscript/') +
+        '，认领后用 first_read 记录发现、最强反例和正文位置。再用 node state.mjs show 查看证据和待核问题。'
       : '当前任务：' + plan.steps[task.id],
     task.inquiry && !isReviewer(task.role) && task.role !== 'paper_editor'
       ? '本分支的主张、最强简化对照与研究价值判断：' + JSON.stringify(task.inquiry) : '',
-    task.fix && !isReviewer(task.role) ? '按根因修复：' + JSON.stringify(task.fix) : '',
-    task.correction ? '仅复核交付勘误，若影响科学结论则恢复完整评审：' + JSON.stringify(task.correction) : '',
+    task.fix && !blind ? '按根因修复：' + JSON.stringify(task.fix) : '',
+    task.correction && !blind ? '仅复核交付勘误，若影响科学结论则恢复完整评审：' + JSON.stringify(task.correction) : '',
     task.solution && task.role !== 'paper_editor' && !isReviewer(task.role) ? '论文采用的正式方案：src/final/' + task.solution.directory + '/SOLUTION.md。以该目录的实现和配置为准。' : '',
     reviewTgt ? '投稿目标与研究方向：' + JSON.stringify(reviewTgt) : '',
     plan.checkpoints?.length ? '已启用的人工确认节点：' + plan.checkpoints.join('、') : '',
     isReviewer(task.role) ? (reviewTgt
-      ? '先读 SCORING.md。本研究还没有该投稿目标的对照样本时建立 venue_full（目标场所至少 10 篇跨年份正式论文），已有时用 venue_delta 引用。产出以问题清单和 readiness 为主，分数可选。'
-      : '先读 SCORING.md。未指定 review_target，使用 general 模式。产出以问题清单和 readiness 为主，分数可选。') : '',
-    task.writing?.phase === 'read' ? '初读前不查看 plan、上游结果或作者说明。' : '接手和交接前都要运行 node state.mjs problem 与 node state.mjs plan 核对研究契约与目标。如果任务偏离契约，先澄清，不得自行放宽标准或改题。',
+      ? '初读后，本研究还没有该投稿目标的对照样本时建立 venue_full（目标场所至少 10 篇跨年份正式论文），已有时用 venue_delta 引用。产出以问题清单和 readiness 为主，分数可选。'
+      : '初读后，未指定 review_target，使用 general 模式。产出以问题清单和 readiness 为主，分数可选。') : '',
+    blind ? '独立初读后再用 node state.mjs problem 和 plan 核对研究契约与交接要求，查看上游材料。若有硬约束，放行时按 STATE.md 提交 contract_check。' : '接手和交接前都要运行 node state.mjs problem 与 node state.mjs plan 核对研究契约与目标。如果任务偏离契约，先澄清，不得自行放宽标准或改题。',
     '将源码、论文、文献、原始日志直接写入项目根目录对应公共目录，并在 ' + path.join(root, 'artifacts', task.id) + ' 写入 result.json 与任务附件；交接时 evidence 指向已落盘的 artifacts/' + task.id + '/result.json。',
     '认领会自动登记你的窗口，系统会自动拦截同候选跨跳自审。咨询前运行 node state.mjs contacts ' + task.role + '，仅联系名单中的直接相邻角色。上游可回问，只有下游可接手任务。其他信息从共享材料获取。',
     '请阅读 prompts/common.md 和本次角色文件 ' + file + '。只执行已分配的职责。',
-    task.writing?.phase === 'read' ? '先读 rules/writing.md 中的试读说明。认领前用 node state.mjs show 查版本号。'
+    blind ? '按 STATE.md 和 ' + ROLE_RULES[task.role].join('、') + ' 操作。先用 node state.mjs show 查版本号。'
       : '先读 STATE.md（所有角色必读）和本角色的专项规则：' + (ROLE_RULES[task.role] || ['WORKFLOW.md']).join('、') + '。其他规则文件与你无关，不必阅读。用 node state.mjs problem、plan、show 读契约、计划和状态，按需用 lessons 查阅经验。',
-    '按 STATE.md 认领任务，未成功认领不得开始。评审先提交 first_read，再查看上游证据。',
+    '按 STATE.md 认领任务，未成功认领不得开始。',
     '技能从共享研究目录的 skills/<id>/ 读取。若有 ORCA.md 先读跨平台说明，再读完整 SKILL.md 和所需参考资料。文件内相对路径从引用文件所在目录解析。未授权时不要安装依赖、执行脚本或保存凭据。',
     '可选技能目录：' + path.join(root, 'skills', 'index.json'),
     recommended.length ? '本角色建议优先查阅：' + recommended.join('、') : '',
@@ -859,7 +861,7 @@ function updateMemory(root, change) {
         task.page_read = Object.fromEntries(['hook','lost','remembered','objection','cut'].map(k => [k, text(change[k], k)]))
         fs.writeFileSync(path.join(root, 'artifacts', task.id, 'page-read.json'), JSON.stringify(task.page_read, null, 2))
       } else if (action === 'first_read') {
-        requireValue(isReviewer(task.role) && !task.first_read, '每个评审任务只提交一次独立初读')
+        requireValue(readsManuscript(task) && !task.first_read, '全文编辑或评审任务只提交一次独立初读')
         const version = text(change.manuscript_version, 'manuscript_version')
         requireValue(!task.manuscript_version || version === task.manuscript_version, '稿件版本不一致')
         requireValue(!['comparison.json', 'result.json'].some(name => fs.existsSync(path.join(root, 'artifacts', task.id, name))),
@@ -886,6 +888,7 @@ function updateMemory(root, change) {
       } else if (action === 'handoff') {
         requireValue(plan.research_goal && change.evidence, '交接需要已确认目标和证据')
         requireValue(Array.isArray(change.next) && change.next.length, '需要指定接手角色与任务')
+        if (task.role === 'paper_editor' && task.story) requireValue(task.first_read, '请先独立阅读本版稿件并提交 first_read')
         const baseEvidence = checkEvidenceFile(root, change.evidence)
         const reviewTgt = problem.review_target || plan.review_target
         if (isReviewer(task.role)) checkReviewHandoff(root, task, reviewTgt, change)

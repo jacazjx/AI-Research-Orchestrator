@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
+import { dispatchStudy } from './dispatch.mjs'
+import { snapshotWorkflow } from './study-files.mjs'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import { apply, contacts, current, readPlan, readProblem, readLessons, initialize, routesFor, extractProblemPatch, taskPrompt, ROLE_RULES, WORKFLOW_ROLES as roles } from './memory.mjs'
@@ -59,8 +61,9 @@ function taskData(task, to) {
     value:{decision, headline:'Latency',
       strongest_objection:'GPU untested', findings:[finding]},
     manuscript_version:'paper-v2', story:{claim_ids:['C1'], title:'Batch selection', question:'Latency?',
-      mechanism:'Batch size', main_comparison:'Fixed', boundary:'CPU', mechanism_figure:'Figure 1'},
-    verdict: task.writing?.phase === 'read' ? 'expand' : 'approve_review', reader_summary:'Lower latency', figure_readback:'Figure 1', claim_check:'Table 3',
+      mechanism:'Batch size', main_comparison:'Fixed', boundary:'CPU', mechanism_figure:'Figure 1',
+      difficulty:'Static batching', implication:'Lower latency on CPU only', emphasis:'method: Section 3', discussion:'Section 6'},
+    verdict: task.writing?.phase === 'read' ? 'expand' : task.story && to === 'paper_writer' ? 'revise' : 'approve_review', reader_summary:'Lower latency', figure_readback:'Figure 1', claim_check:'Table 3',
     major_count:0, rebuttal_verified:true, story_verified:true
   }
 }
@@ -81,22 +84,27 @@ function score(task, overrides = {}) {
 }
 function finishEvidence(root, task, step, index = 0, to) {
   if (task.writing?.phase === 'read') step('page_read', pageRead, index)
+  if (task.role === 'paper_editor' && task.story) step('first_read', {...firstRead, manuscript_version:task.manuscript_version}, index)
   if (!['peer_reviewer', 'meta_reviewer'].includes(task.role)) {
     const rel = 'artifacts/' + task.id + '/result.json'
-    writeReview(root, task, 'result.json', { task_id: task.id, role: task.role, idea_id: task.idea_id, summary: 'ok', data: taskData(task, to) })
+    const data = taskData(task, to)
+    if (task.role === 'paper_editor' && task.story) data.manuscript_version = task.manuscript_version
+    if (task.role === 'paper_writer' && task.fix) data.manuscript_version = 'paper-v3'
+    writeReview(root, task, 'result.json', { task_id: task.id, role: task.role, idea_id: task.idea_id, summary: 'ok', data })
     return rel
   }
-  step('first_read', firstRead, index)
+  const version = task.manuscript_version || firstRead.manuscript_version
+  step('first_read', {...firstRead, manuscript_version:version}, index)
   const prior = fs.readdirSync(path.join(root, 'artifacts')).find(id => {
     const file = path.join(root, 'artifacts', id, 'comparison.json')
     return id !== task.id && fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).mode === 'venue_full'
   })
   writeReview(root, task, 'comparison.json', prior ? {
-    mode: 'venue_delta', manuscript_version: 'paper-v2', target,
+    mode: 'venue_delta', manuscript_version: version, target,
     base_comparison: 'artifacts/' + prior + '/comparison.json', audited_base: true, delta_summary: 'Verified base pool'
-  } : comparison())
+  } : {...comparison(), manuscript_version:version})
   step('compare', {}, index)
-  writeReview(root, task, 'result.json', score(task))
+  writeReview(root, task, 'result.json', score(task, {manuscript_version:version}))
   return 'artifacts/' + task.id + '/result.json'
 }
 
@@ -284,12 +292,19 @@ for (const role of ['peer_reviewer', 'meta_reviewer']) {
       save()
       assert.throws(() => handoff(), /阻断/)
       result.data.blocking_ids = []
+      result.data.issues = [{id:'R2',category:'technical',severity:'major',location:'Table 1',concern:'Missing control',resolution_test:'Check matched budget'}]
+      save()
+      assert.throws(() => handoff(), /重大问题/)
+      result.data.issues[0].severity = 'minor'
     } else {
       result.data.recommendation = 'accept'
       result.data.issues = [{ id: 'R1', severity: 'major', category: 'readability', location: 'Sec 2', concern: 'Unclear', resolution_test: 'Define symbols' }]
       save()
       assert.throws(() => handoff(), /可读性/)
-      result.data.recommendation = 'revise'
+      result.data.issues[0].category = 'technical'
+      save()
+      assert.throws(() => handoff(), /技术/)
+      result.data.issues[0].severity = 'minor'
     }
     // Scores are optional: omitting scoring still passes handoff.
     const withoutScore = structuredClone(result)
@@ -363,6 +378,7 @@ test('cross-hop independence blocks author, coder, or prior reviewer sessions on
   }
   step('handoff', { actor: 's-writer', next: [{ role: 'paper_editor', idea_id: 'A.1', request: 'edit' }] })
   step('claim', { actor: 's-editor' })
+  step('first_read', {actor:'s-editor', ...firstRead})
   step('handoff', { actor: 's-editor', next: [{ role: 'peer_reviewer', idea_id: 'A.1', request: 'review' }] })
   // Cross-hop: writer cannot claim peer_reviewer even though editor was sender.
   assert.throws(() => step('claim', { actor: 's-writer' }), /paper_writer/)
@@ -438,7 +454,8 @@ test('every adversarial loop and transition rejoins the study and a parallel can
       const task = current(root).tasks[0]
       visited.add(task.role + '>' + to)
       const evidence = finishEvidence(root, task, (a, f, idx) => step(a, { actor: owner, ...f }, idx), 0, to)
-      const repair = task.role === 'experiment_critic' && to === 'experiment_coder' ? fix('design') : undefined
+      const repair = task.role === 'paper_editor' && task.story && to === 'paper_writer' ? fix('writing')
+        : task.role === 'experiment_critic' && to === 'experiment_coder' ? fix('design') : undefined
       step('handoff', { actor: owner, evidence, next: [{ role: to, request: 'evaluate', idea_id: 'cand-0', fix:repair }] })
       owner = actorFor(to)
       step('claim', { actor: owner })
@@ -564,9 +581,70 @@ test('a missing simplification challenge, unsupported claim or stale evidence ca
   assert.throws(() => move('paper_editor',{preview:'manuscript/missing.pdf'}), /缺少稿件/)
   assert.throws(() => move('paper_editor', {story:{...taskData(writer).story,claim_ids:['C2']}}), /claim_ids/)
   assert.throws(() => move('paper_editor', {story:{}}), /title/)
+  for (const key of ['difficulty','implication','emphasis','discussion']) {
+    const story = {...taskData(writer).story, [key]:' '}
+    assert.throws(() => move('paper_editor', {story}), new RegExp(key))
+  }
   move('paper_editor')
+  step('first_read',firstRead)
   assert.throws(() => move('peer_reviewer', {story_verified:false}), /主图/)
   assert.throws(() => move('release_packager', {local_only:true,verified_diff:'typo'}), /局部勘误/)
+})
+
+test('full drafts get a fresh read before the editor sees the author or the previous objection', async t => {
+  const {root,step} = create(t)
+  fs.mkdirSync(path.join(root,'skills'))
+  fs.writeFileSync(path.join(root,'skills/index.json'), JSON.stringify({skills:[]}))
+  snapshotWorkflow(root, {research_intake:{agent:'codex'}}, workflow, {routes:routesFor(workflow), conditions:{}})
+  const show = async () => JSON.parse((await promisify(execFile)(process.execPath, ['state.mjs','show'], {cwd:root})).stdout).tasks[0]
+  step('claim')
+  step('brief',{title:'Batching',research_goal:'Compare latency'})
+  for (const role of ['paper_writer', ...storySteps.split(' ')]) {
+    if (current(root).tasks[0].writing?.phase === 'read') step('page_read',pageRead)
+    moveStudy(root,step,role)
+  }
+
+  const writer = current(root).tasks[0]
+  const draft = path.join(root,'manuscript/draft.md')
+  fs.writeFileSync(draft, 'Batching reduces latency on all devices. Table 1 compares CPU latency only.')
+  const evidence = finishEvidence(root,writer,step)
+  step('handoff',{evidence,next:[{role:'paper_editor',idea_id:'A',request:'Author notes: focus on GPU speed'}]})
+  const launches = []
+  await dispatchStudy(root, {
+    send:async () => assert.fail('editor must not reuse the opening session'),
+    launch:async ({prompt}) => { launches.push(prompt); return {ok:true,sessionId:'fresh'} }
+  })
+  assert.match(launches[0], /first_read/)
+  assert.match(launches[0], /manuscript\/draft.md/)
+  assert.doesNotMatch(launches[0], /Author notes|Lower latency on CPU only|Fixed batch slower/)
+  step('claim')
+  const blind = await show()
+  assert.equal(blind.preview, 'manuscript/draft.md')
+  for (const key of ['story','inquiry','evidence','solution','figure']) assert.ok(!(key in blind))
+  assert.throws(() => step('first_read',{...firstRead,manuscript_version:'paper-v0'}), /版本/)
+  const transfer = () => step('handoff',{evidence:'artifacts/' + blind.id + '/result.json',next:[{role:'peer_reviewer', idea_id:'A',request:'Read'}]})
+  assert.throws(transfer,/first_read/)
+  const issue = {kind:'writing', issue:'Abstract claims all devices but Table 1 covers CPUs',
+    verify:'The abstract names the CPU constraint'}
+  step('first_read',{...firstRead,objection:issue.issue,locator:'Abstract and Table 1'})
+  assert.equal((await show()).story.implication,'Lower latency on CPU only')
+  assert.throws(() => moveStudy(root,step,'paper_writer'),/fix/)
+  const revision = moveStudy(root,step,'paper_writer',{fix:issue})
+  assert.equal(revision.fix.verify, issue.verify)
+  assert.throws(() => moveStudy(root,step,'paper_editor'),/版本号/)
+  fs.writeFileSync(draft, 'Batching reduces latency on the CPU in Table 1.')
+  const manuscript_version = 'paper-v3'
+  moveStudy(root,step,'paper_editor',{}, {manuscript_version})
+  assert.equal((await show()).revision, undefined)
+  step('first_read',{...firstRead,manuscript_version,takeaway:'Lower CPU latency',locator:'Abstract'})
+  const reread = await show()
+  assert.equal(reread.revision.verify,issue.verify)
+  assert.equal(reread.revision.version,'paper-v2')
+  assert.equal(reread.revision.feedback,revision.evidence)
+  const peer = moveStudy(root,step,'peer_reviewer',{}, {manuscript_version,claim_check:'Table 1 and abstract now both specify CPU'})
+  assert.equal(peer.preview, 'manuscript/draft.md')
+  assert.equal((await show()).inquiry,undefined)
+  assert.ok(!peer.revision)
 })
 
 test('an editor can request another opening without losing the selected angle', t => {
@@ -637,6 +715,7 @@ test('only a released manuscript with two confirmations can use the local correc
   step('brief', {title:'A',research_goal:'Time',review_target:target})
   for (const role of ['paper_writer',...storySteps.split(' '),'paper_editor','peer_reviewer']) {
     if (current(root).tasks[0].writing?.phase === 'read') step('page_read',pageRead)
+    if (role === 'peer_reviewer') step('first_read',firstRead)
     moveStudy(root,step,role)
   }
   for (const role of ['meta_reviewer','release_packager']) {
@@ -656,6 +735,7 @@ test('only a released manuscript with two confirmations can use the local correc
   const corrected = {manuscript_version:'paper-v3',local_only:true}
   assert.throws(() => moveStudy(root,step,'paper_editor',{}, {local_only:true}), /版本号/)
   moveStudy(root,step,'paper_editor',{},corrected)
+  step('first_read',{...firstRead,manuscript_version:'paper-v3'})
   assert.throws(() => moveStudy(root,step,'release_packager',{}, {...corrected,local_only:false}), /勘误/)
   const pack = moveStudy(root,step,'release_packager',{}, {...corrected,verified_diff:'Only a typo in the caption'})
   assert.equal(pack.approval.version,'paper-v3')

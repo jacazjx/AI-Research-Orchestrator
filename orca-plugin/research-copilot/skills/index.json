@@ -504,8 +504,8 @@
     {
       "id": "good-paper-taste",
       "title": "GoodPaperTaste",
-      "description": "选择能改变读者判断的科学发现，用强简化方案检验方法的必要性，组织开篇与机制图。",
-      "version": "1.1.0",
+      "description": "选择能改变读者判断的科学发现，用强简化方案检验方法的必要性，组织开篇与机制图。全文写作与审稿时对照反例、主张和证据，检查篇幅、讨论、图表、用语与格式，复读修订稿。",
+      "version": "1.2.0",
       "path": "good-paper-taste/SKILL.md",
       "source": "ResearchCopilot original skill",
       "license": "MIT",

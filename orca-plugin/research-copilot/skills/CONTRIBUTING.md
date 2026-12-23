@@ -27,12 +27,15 @@
 - **行为**：用通用样例检查一个应该选中本技能的正例，以及一个应选相邻技能或不选技能的反例。检查实际产物；例如架构图要核对箭头和模块，承诺可编辑就打开源文件验证。注册或加载成功不代表产物正确。
 - **兼容性**：新版用于新建运行，不得修改已有运行冻结的技能。仪表盘本机设置不等于仓库内置目录；角色自报的 `skills_used` 不证明实际使用质量。
 
-从仓库根目录运行：
+从仓库根目录运行以下命令。修改角色提示词后先执行 `python scripts/gen_prompts.py`。技能目录和覆盖设置由 `src/worker.test.ts` 在临时目录中验证。
 
 ~~~bash
-RESEARCH_COPILOT_SKILL_LIBRARY="$(mktemp -d)/skills-library.json" \
-  python -m unittest tests.test_skill_pool tests.test_skill_library -q
-orca plugin test orca-plugin/research-copilot --json
+cd orca-plugin/research-copilot
+node --test src/
+npx tsc -p . --noEmit
+orca plugin validate . --json
+orca plugin test . --json
+orca plugin check . --json
 ~~~
 
 提交说明交代做了什么、与相邻技能的边界、来源和许可、通过了哪些检查、哪些未验证。来源或行为尚未验证时，不作为新内置技能发布。

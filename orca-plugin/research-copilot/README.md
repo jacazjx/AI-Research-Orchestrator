@@ -108,10 +108,12 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 | 任务 | 可选技能 | 预期产出 |
 | --- | --- | --- |
 | 明确研究者要做什么，哪些条件不能变 | `grill-me` | 研究者确认的目标与边界 |
-| 选择有意义的研究发现和论文主线 | [good-paper-taste](skills/good-paper-taste/SKILL.md) | 最强替代解释、值得继续的关键比较和读者能带走的发现 |
+| 选择有意义的研究发现和论文主线 | [good-paper-taste](skills/good-paper-taste/SKILL.md) | 最强替代解释、值得继续的关键比较、读者能带走的发现，以及全文的问题主线、篇幅重点、结果限定、讨论深度、图型、术语与期刊格式 |
 | 把宽泛方向变成可执行研究 | `clarify-research-idea` | 任务、假设、验证方法和框架草案 |
 | 判断候选的贡献能否成立 | `research-novelty-positioning` | 最强反例、差异定位与保留或修改建议 |
 | 精修已有文字中的重复辩解 | `anti-defensive-writing` | 保留证据边界的精简稿或修订建议 |
+
+全文编辑与同行各自先读成稿并提交 `first_read`，再对照作者说明与证据。退修时用 `fix` 写出具体误读和复读通过条件，下一版编辑按原问题核对正文。示例见[写作规则](rules/writing.md)。代码检查交接顺序、版本和必填项，论文的实际论证仍由读者结合原始材料判断。常规升级不会改写既有研究冻结的代码、提示词和技能。
 
 13 个角色的「推荐技能」分别说明什么情况下值得使用。角色说明和新建研究会过滤掉停用项。内置的 GoodPaperTaste 是 ResearchCopilot 独立编写的科研判断与写作指南，配套 ORCA.md 说明各角色如何应用。
 

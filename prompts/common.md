@@ -10,7 +10,7 @@
 
 ## 开始工作
 
-用 `node state.mjs problem`、`plan`、`show` 读契约、待办和当前状态，认领成功后再行动。首页试读的编辑先提交 page_read，同行和元评审先提交 first_read，再查上游意见。每个角色优先查阅角色文件末尾与当前工作匹配的推荐技能，先读 `ORCA.md`（如有）再读 `SKILL.md`。
+用 `node state.mjs show` 查当前任务并认领。首页试读的编辑先提交 page_read，全文编辑、同行和元评审先提交 first_read，再查看上游材料。独立初读后及其他任务开始时，用 `node state.mjs problem`、`plan`、`show` 核对契约、待办与证据。每个角色优先查阅角色文件末尾与当前工作匹配的推荐技能，先读 `ORCA.md`（如有）再读 `SKILL.md`。
 
 ## 阶段博弈
 

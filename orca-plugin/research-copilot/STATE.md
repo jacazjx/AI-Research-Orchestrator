@@ -35,7 +35,7 @@
 
 ## 读取、认领与更新
 
-进入研究目录（需 Node.js 18+）：
+进入研究目录（需 Node.js 18+）。独立初读任务先执行 show 和 claim，仅阅读指定页面或稿件。首页编辑提交 page_read，全文编辑、同行和元评审提交 first_read，之后再查 problem、plan、show 和上游证据。具体格式见写作规则与评审规范。
 
 1. `node state.mjs problem` 读契约，`node state.mjs plan` 读待办，`node state.mjs show` 读 `rev`、任务和会话；
 2. 按需 `node state.mjs lessons`、`node state.mjs events`、`node state.mjs skills`、`node state.mjs contacts <role>`；

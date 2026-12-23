@@ -1,4 +1,5 @@
 // Study-local controls. All participants call this from their own Orca session.
+import { readsManuscript } from './review.mjs'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { apply, availableSkills, contacts, current, parseChange, readPlan, readProblem, readLessons, readEvents, repairPlanEncoding, taskPrompt } from './memory.mjs'
@@ -10,14 +11,15 @@ const print = data => console.log(JSON.stringify(data, null, 2))
 try {
   if (action === 'show') {
     const state = current(root)
-    for (const task of state.tasks) {
-      if (task.writing?.phase === 'read' && !task.page_read) {
-        task.writing = {phase:'read', page:task.writing.page}
-        delete task.inquiry
-        delete task.evidence
-        delete task.solution
-      }
-    }
+    // Give independent readers the manuscript location without the upstream interpretation.
+    state.tasks = state.tasks.map(task => {
+      const opening = task.writing?.phase === 'read' && !task.page_read
+      const manuscript = readsManuscript(task) && !task.first_read
+      if (!opening && !manuscript) return task
+      const { id, role, state, idea_id, round, owner, manuscript_version, preview } = task
+      return { id, role, state, idea_id, round, owner, manuscript_version, preview,
+        ...(opening && { writing: { phase:'read', page:task.writing.page } }) }
+    })
     print(state)
   } else if (action === 'contacts') {
     print(contacts(root, arg))

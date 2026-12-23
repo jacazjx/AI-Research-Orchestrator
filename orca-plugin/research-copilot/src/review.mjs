@@ -4,6 +4,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 export const isReviewer = role => role === 'peer_reviewer' || role === 'meta_reviewer'
+// Editors select an angle and test an opening before they see a complete draft.
+export const readsManuscript = task => isReviewer(task.role) || (task.role === 'paper_editor' && !!task.story)
 const dimensions = ['novelty', 'soundness', 'experiments', 'significance', 'readability', 'reproducibility']
 
 function check(ok, message) {
@@ -180,6 +182,9 @@ export function checkReviewHandoff(root, task, target, change) {
       ['technical', 'readability'].includes(issue.category) && ['major', 'minor'].includes(issue.severity),
       '每条问题须写 id、category、severity、location、concern 和 resolution_test')
   }
+  const major = data.issues?.some(issue => issue.severity === 'major')
+  check(!major || !['accept', 'release'].includes(recommendation),
+    '技术或可读性重大问题未解决，不能建议接受或交付')
   // Scores are optional. When given, they must use the scale recorded in the comparison.
   if (scoring !== undefined) {
     check(scoring?.comparison === 'comparison.json' && scoring.mode === rubric.mode &&
@@ -195,8 +200,6 @@ export function checkReviewHandoff(root, task, target, change) {
   if (task.role === 'peer_reviewer') {
     check(Array.isArray(data.issues), '同行评审须提交问题清单 issues（可为空数组）')
     check(['accept', 'revise', 'reject'].includes(recommendation), '请给出同行评审建议')
-    check(recommendation !== 'accept' || !data.issues.some(i => i.category === 'readability' && i.severity === 'major'),
-      '重大可读性问题未解决，不能建议接受')
   } else {
     check(['release', 'rereview', 'revise', 'supplement_analysis', 'supplement_experiment', 'stop', 'supplement'].includes(recommendation) &&
       filled(data.response_assessment) && Array.isArray(data.blocking_ids),

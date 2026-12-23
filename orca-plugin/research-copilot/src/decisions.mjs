@@ -203,16 +203,29 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
     next.writing = writingStep(task, to, result(), project)
     return next
   }
+  if (from === 'paper_editor' && task.story && to === 'paper_writer') {
+    const data = result()
+    check(item.idea_id === task.idea_id && data.manuscript_version === task.manuscript_version,
+      '编辑退修须对应当前候选和稿件版本')
+    check(data.verdict === 'revise' && item.fix, '全文退修请写 verdict=revise，并用 fix 指明误读位置和复读验收条件')
+    next.preview = task.preview
+  }
   if (from === 'paper_writer') {
     const data = result()
+    fields(data, ['manuscript_version'])
+    if ((task.fix || task.correction) && task.manuscript_version) {
+      check(item.idea_id === task.idea_id, '修稿须沿用原候选')
+      check(data.manuscript_version !== task.manuscript_version, '修稿后请更新稿件版本号')
+      next.revision = { ...task.fix, version: task.manuscript_version, feedback: task.evidence }
+    }
     // A mid-study migration may first encounter the new rules at revision time.
     if (!inquiry) {
       const registered = questions(data.questions)
       assess(data.value, registered, true, checkFile, file)
       inquiry = next.inquiry = {source:file, questions:registered, value:data.value, assessment:file}
     }
-    fields(data, ['manuscript_version'])
-    fields(data.story, ['title', 'question', 'mechanism', 'main_comparison', 'boundary', 'mechanism_figure'])
+    fields(data.story, ['title', 'question', 'mechanism', 'main_comparison', 'boundary', 'mechanism_figure',
+      'difficulty', 'implication', 'emphasis', 'discussion'])
     checkClaims(data.story.claim_ids, inquiry)
     if (task.writing?.pick) check(data.story.claim_ids.some(id => task.writing.pick.claim_ids.includes(id)),
       '全文须承接选定故事的核心主张')
@@ -224,6 +237,7 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
     next.manuscript_version = data.manuscript_version
     next.story = data.story
   }
+  if (task.preview && ['peer_reviewer','meta_reviewer'].includes(to) && from !== 'paper_writer') next.preview = task.preview
   if (from === 'meta_reviewer' && to === 'release_packager') {
     const data = result()
     check(data.recommendation === 'release' && data.readiness === 'ready', '须由元评审确认本稿具备交付条件')
@@ -237,9 +251,7 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
   }
   if (task.correction && ['paper_writer', 'paper_editor'].includes(from)) {
     check(task.idea_id === item.idea_id, '局部勘误不能更换候选')
-    if (to === 'paper_writer') next.correction = task.correction
-    if (from === 'paper_writer' && result().local_only === true) {
-      check(next.manuscript_version !== task.manuscript_version, '勘误后请更新稿件版本号')
+    if (to === 'paper_writer' || (from === 'paper_writer' && result().local_only === true)) {
       next.correction = task.correction
     }
   }

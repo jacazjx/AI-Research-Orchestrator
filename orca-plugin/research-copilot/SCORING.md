@@ -82,4 +82,4 @@
 
 元评审另写 `response_assessment`（逐项说明作者回应、实际修改位置和未解决分歧）和 `blocking_ids`（仍未解决的 major 问题编号）。
 
-即使问题清单清零，也要问：把最强对照移到首页后，这篇稿件是否仍值得发表。只有元评审 `readiness` 为 `ready`、`recommendation` 为 `release` 且 `blocking_ids` 为空时才能进入打包。仍有 major 可读性问题时同行不得建议 `accept`。交接必须引用本任务的 `artifacts/<task_id>/result.json`。
+即使问题清单清零，也要问：把最强对照移到首页后，这篇稿件是否仍值得发表。只有元评审 `readiness` 为 `ready`、`recommendation` 为 `release` 且 `blocking_ids` 为空时才能进入打包。技术和可读性问题都按影响定级。会改变关键判断或妨碍验证的问题为 major，纯风格偏好不阻断。当前仍列为 major 的问题未解决时，同行不能建议 `accept`，元评审不能建议 `release`。交接必须引用本任务的 `artifacts/<task_id>/result.json`。
