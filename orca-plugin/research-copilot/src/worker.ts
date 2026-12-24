@@ -1447,7 +1447,8 @@ export default function activate(orca: OrcaWorkerApi): void {
         : ['xdg-open',[select ? path.dirname(target) : target]]
       // Explorer may return 1 after handing the request to an existing window.
       await new Promise((resolve,reject) => {
-        const child = execFile(command,args,{windowsHide:true})
+        // Explorer is the requested UI. Hiding the launcher also hides the folder window.
+        const child = execFile(command,args,{windowsHide:false})
         child.once('error',reject)
         child.once('spawn',resolve)
       })
