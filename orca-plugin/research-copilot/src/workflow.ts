@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { template, promptFiles, snapshotWorkflow } from './study-files.mjs'
+import { studyDeliveries } from './delivery.mjs'
 import { solutionPath } from './solution.mjs'
 import { randomUUID } from 'node:crypto'
 import type { RunDetail } from './protocol'
@@ -290,7 +291,7 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
     summary, run: { ...summary, outcome: null, research_question: plan.research_goal || null, ...(agents && { agents }) },
     workflow: { roleLabels, directory: dir, ...(graph && { graph }),
       problem, plan, tasks: state.tasks, outputs: state.outputs,
-      ...(includeLessons && { solutions: studySolutions(dir, state) }),
+      ...(includeLessons && { solutions: studySolutions(dir, state), deliveries: studyDeliveries(dir,state) }),
       ...(state.conclusions && { conclusions: state.conclusions }),
       ...(state.rev != null && { rev: state.rev }),
       ...(state.blocker && { blocker: state.blocker }),

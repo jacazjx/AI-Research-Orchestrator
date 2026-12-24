@@ -7,7 +7,7 @@
 //   project workspaces, creates research projects, and manages global
 //   cross-agent settings shared by every project.
 import { execFile } from 'node:child_process'
-import { recordFirstWindow } from './memory.mjs'
+import { recordFirstWindow, current } from './memory.mjs'
 import { dispatchEnabled, dispatchStudy } from './dispatch.mjs'
 import { checkDashboardUpdate } from './dashboard-update.mjs'
 import { manageSkillLibrary } from './skills-library.mjs'
@@ -15,6 +15,7 @@ import { manageSkillLibrary } from './skills-library.mjs'
 const DISPATCH_INTERVAL_MS = Number(process.env.RESEARCH_COPILOT_DISPATCH_MS) || 20000
 import { describeSessions, desktopClient, openSession } from './session-links.mjs'
 import { currentLabels, readWorkflow, saveWorkflow, WORKFLOW_ROLES, isStudy, prepareStudy, projectWorkflow, reassignStudy, roleProfiles, studyDetail, studySolutions } from './workflow'
+import { studyDeliveries } from './delivery.mjs'
 import { solutionPath } from './solution.mjs'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -1426,6 +1427,36 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!project) throw new Error('Orca 工作区已切换，请刷新后重试')
     const file = projectWorkflow(project)
     return orca.host.call('editor.open', { workspaceId, path: path.relative(project, file).split(path.sep).join('/') })
+  })
+  orca.panels.handle('delivery.open', async ({ projectPath, workspaceId, runId, edition, idea, item }) => {
+    const project = await resolveRunWorkspace(orca, projectPath, workspaceId, true)
+    if (!project || !validRunId(runId)) throw new Error('请刷新当前研究')
+    const dir = path.join(project,'.research','runs',runId)
+    const bundle = studyDeliveries(dir,current(dir)).find(row => row.edition === edition && row.idea === idea)
+    if (!bundle?.files || typeof item !== 'string') throw new Error('未找到本版成果包，请刷新')
+    const folder = path.resolve(project,bundle.directory)
+    if (['folder','figures','source','archive'].includes(item)) {
+      if (item === 'archive' && !bundle.archive) throw new Error('未找到压缩包')
+      const target = item === 'archive' ? path.resolve(project,bundle.archive)
+        : item === 'figures' ? path.dirname(path.resolve(folder,bundle.files.figureSource))
+        : item === 'source' ? (bundle.files.code.startsWith('src/') ? path.join(folder,'src') : path.dirname(path.resolve(folder,bundle.files.code))) : folder
+      const select = item === 'archive'
+      const [command,args] = process.platform === 'win32'
+        ? ['explorer.exe',select ? ['/select,',target] : [target]]
+        : process.platform === 'darwin' ? ['open',select ? ['-R',target] : [target]]
+        : ['xdg-open',[select ? path.dirname(target) : target]]
+      // Explorer may return 1 after handing the request to an existing window.
+      await new Promise((resolve,reject) => {
+        const child = execFile(command,args,{windowsHide:true})
+        child.once('error',reject)
+        child.once('spawn',resolve)
+      })
+      return { opened:true }
+    }
+    if (!Object.hasOwn(bundle.files,item)) throw new Error('成果包中没有这项文件')
+    const file = path.join(bundle.directory,bundle.files[item]).split(path.sep).join('/')
+    await orca.host.call('editor.open',{workspaceId,path:file})
+    return { opened:true }
   })
   orca.panels.handle('solution.open', async ({ projectPath, workspaceId, runId, directory }) => {
     const project = await resolveRunWorkspace(orca, projectPath, workspaceId, true)

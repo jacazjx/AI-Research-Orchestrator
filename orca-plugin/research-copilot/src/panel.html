@@ -152,6 +152,16 @@
       .rp-preview[open] summary .rp-text,.rp-preview[open] .rp-more,.rp-preview:not([open]) .rp-less { display:none; }
       .rp-preview summary:hover .rp-more,.rp-preview summary:hover .rp-less { text-decoration:underline; }
       .rp-finished { margin:6px 1px 10px; color:var(--tone-success); }
+      .delivery + .delivery { border-top:1px solid var(--tone-accent-line); margin-top:14px; padding-top:12px; }
+      .delivery-head { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:9px; overflow-wrap:anywhere; }
+      .delivery-head strong { font-size:13px; }
+      .delivery-head .btn { margin-left:auto; font-size:11px; padding:4px 8px; }
+      .delivery-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(116px,100%),1fr)); gap:6px; }
+      .delivery-grid .btn { font-size:12px; min-height:34px; padding:6px; }
+      .delivery .delivery-main { color:var(--tone-accent); background:var(--tone-accent-soft); border-color:var(--tone-accent-line); }
+      .delivery-links { display:flex; flex-wrap:wrap; column-gap:14px; margin-top:6px; }
+      .delivery-links button { border:0; background:none; font:inherit; font-size:11px; padding:4px 0; color:var(--orca-muted-foreground,#aaa); cursor:pointer; }
+      .delivery-links button:hover { text-decoration:underline; color:var(--tone-accent); }
       .rp-solution { width:100%; cursor:pointer; font:inherit; background:color-mix(in srgb,var(--tone-accent) 7%,transparent); color:inherit; border:1px solid var(--tone-accent-line); border-radius:8px; gap:10px; text-align:left; padding:9px 11px; }
       .rp-solution:hover { background:var(--tone-accent-soft); }
       .rp-solution svg { color:var(--tone-accent); width:18px; height:18px; }
@@ -2052,6 +2062,14 @@
         }
 
         function mapControl(view, action, role) {
+          if (role === 'outputs') {
+            var results = app.querySelector('[data-card="study-deliveries"]');
+            if (results) {
+              if (results.classList.contains('collapsed')) results.querySelector('[data-card-toggle]').click();
+              results.scrollIntoView({block:'start'});
+              return;
+            }
+          }
           if (!camera || !view) return;
           stopFlight(view);
           var pose = camera.pose;
@@ -2308,6 +2326,31 @@
           if (el.open) planOpen.add(key); else planOpen.delete(key);
         }, true);
 
+        function renderDeliveries(d) {
+          var editions = d.workflow.deliveries || [];
+          if (!editions.length) return '';
+          var html = editions.map(function (row) {
+            if (row.error) return callout('warning',row.version + ' · 成果包不完整',esc(row.error));
+            function link(key, text, style) {
+              return '<button type="button" class="' + (style || '') + '" data-action="open-delivery" data-item="' + key +
+                '" data-idea="' + esc(row.idea) + '" data-edition="' + esc(row.edition) + '" data-run-id="' + esc(d.run.run_id) +
+                '" title="' + esc(row.files[key] || (key === 'archive' ? row.archive : row.directory)) + '">' + text + '</button>';
+            }
+            var working = row.edition === 'working';
+            var extras = {bibliography:'参考文献',code:'代码入口',config:'实验配置',supplement:'补充结果',
+              statistics:'论文统计',replay:'复算脚本',dependencies:'环境依赖',manifest:'文件清单'};
+            return '<div class="delivery"><div class="delivery-head"><strong>' + esc(row.version) + ' · ' + esc(row.idea) + '</strong>' +
+              badge(working ? '工作稿 · 未复审' : '已验收',working ? 'warning' : 'success') +
+              (row.archive ? link('archive','定位 ZIP ↗','btn') : '') + '</div><div class="delivery-grid">' +
+              link('folder','打开成果目录 ↗','btn delivery-main') + link('pdf','论文 PDF','btn') +
+              link('latex','LaTeX 源稿','btn') + link('figures','图表源文件 ↗','btn') + link('source','代码目录 ↗','btn') +
+              link('results','实验结果','btn') + link('guide','复现说明','btn') + '</div><div class="delivery-links">' +
+              Object.keys(extras).filter(function (k) { return row.files[k]; }).map(function (k) { return link(k,extras[k]); }).join('') +
+              '</div></div>';
+          }).join('');
+          return card('study-deliveries','研究成果','',html);
+        }
+
         function renderPlan(flow, run) {
           var plan = flow.plan, problem = flow.problem || {}, proto = problem.protocol || {};
           var venue = problem.review_target || plan.review_target;
@@ -2372,10 +2415,12 @@
           } else {
             body += '<div class="rp-venue">' + esc(STATUS_LABELS[run.status] || '暂无进行中的任务') + '</div>';
           }
-          Object.values(flow.solutions || {}).forEach(function (solution) {
+          Object.entries(flow.solutions || {}).forEach(function (entry) {
+            if ((flow.deliveries || []).some(row => row.idea === entry[0] && row.files)) return;
+            var solution = entry[1];
             body += '<button type="button" class="rp-solution" data-action="open-solution" data-run-id="' + esc(run.run_id) +
               '" data-directory="' + esc(solution.directory) + '">' + icon('file') +
-              '<span><strong>正式方案 · ' + esc(solution.directory) + '</strong><code>src/final/' + esc(solution.directory) +
+              '<span><strong>方案说明 · ' + esc(solution.directory) + '</strong><code>src/final/' + esc(solution.directory) +
               '/</code></span>' + icon('arrow') + '</button>';
           });
           if (goal) body += '<div class="rp-goal"><div class="rp-label">' + icon('goal') + '研究目标</div>' + preview(goal,'goal',100) + '</div>';
@@ -2429,7 +2474,9 @@
                 (run.status === 'paused' ? '' : '<code class="path">node state.mjs prompt ' + esc(task.id) + '</code>')));
           });
           Object.keys(flow.outputs).forEach(function (id) {
-            live += callout('success', '已交付 · ' + id, '<code class="path">' + esc(flow.outputs[id]) + '</code>');
+            if (!(flow.deliveries || []).some(row => row.idea === id && row.edition !== 'working')) {
+              live += callout('neutral', '历史研究 · ' + id, '本次记录未关联独立成果目录。');
+            }
           });
           if (flow.roleSessions) {
             var windows = Object.keys(flow.roleSessions).filter(function (id) { return flow.roleSessions[id].length; });
@@ -2979,6 +3026,7 @@
           }
 
           if (d && d.workflow) {
+            html.push(renderDeliveries(d));
             html.push(renderFlowCard(d));
             html.push(renderStudy(d));
           } else if (d) {
@@ -3282,6 +3330,16 @@
           var actionBtn = target.closest('[data-action]');
           if (!actionBtn || actionBtn.disabled) return;
           var action = actionBtn.getAttribute('data-action');
+          if (action === 'open-delivery') {
+            if (actionBtn.getAttribute('data-run-id') !== state.selectedRunId) return;
+            var epoch = workspaceRevision, selectedRun = state.selectedRunId;
+            orca.plugin.request('delivery.open', {projectPath:state.projectPath, workspaceId:state.workspaceId,
+              runId:selectedRun, idea:actionBtn.getAttribute('data-idea'), edition:actionBtn.getAttribute('data-edition'),
+              item:actionBtn.getAttribute('data-item')}).catch(function (error) {
+              if (epoch === workspaceRevision && selectedRun === state.selectedRunId) { state.error = errText(error); render(); }
+            });
+            return;
+          }
           if (action === 'open-solution') {
             if (actionBtn.getAttribute('data-run-id') !== state.selectedRunId) return;
             var revision = workspaceRevision, selected = state.selectedRunId;

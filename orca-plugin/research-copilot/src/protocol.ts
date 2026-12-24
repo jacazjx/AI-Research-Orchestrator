@@ -144,6 +144,8 @@ export type RunDetail = {
     solutions?: Record<string, { idea: string; directory: string; entry: string | null; source: string | null }>
     blocker?: string
     outputs: Record<string, string>
+    deliveries?: Array<{ idea: string; edition: string; version: string; directory?: string
+      files?: Record<string,string>; archive?: string | null; error?: string }>
     graph?: { layout?: Record<string, WorkflowNode>; routes: Record<string, string[]>; conditions: Record<string, string> }
     roleLabels: Record<string, string>
     sessionError?: string
@@ -321,6 +323,10 @@ declare module 'orca' {
     'run.detail': {
       input: { runId: string; projectPath: string; workspaceId: string }
       output: RunDetail
+    }
+    'delivery.open': {
+      input: { runId: string; projectPath: string; workspaceId: string; edition: string; idea: string; item: string }
+      output: { opened: boolean }
     }
     'study.openSession': {
       input: { runId: string; projectPath: string; workspaceId: string; role: string; ideaId: string; sessionId: string; terminalHandle: string }

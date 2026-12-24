@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { isReviewer, isBlindRanker, readsManuscript, reviewTarget, checkComparison, checkReviewHandoff, buildBlindPacket, finalizeBlindRanking } from './review.mjs'
 import { nextContext, isLocalRepair } from './decisions.mjs'
+import { readDelivery, approvedDelivery } from './delivery.mjs'
 import { publishSolution } from './solution.mjs'
 
 // Shared public project workspace directories at the project root (./).
@@ -54,8 +55,8 @@ export const ROLE_RULES = {
   peer_reviewer: ['SCORING.md'],
   blind_ranker: ['SCORING.md'],
   meta_reviewer: ['SCORING.md'],
-  release_packager: ['rules/solution.md', 'rules/writing.md'],
-  release_auditor: ['rules/experiments.md', 'rules/writing.md']
+  release_packager: ['rules/solution.md', 'rules/writing.md', 'rules/delivery.md'],
+  release_auditor: ['rules/experiments.md', 'rules/writing.md', 'rules/delivery.md']
 }
 
 // Role Markdown is the single source of skill IDs and when to use them.
@@ -642,6 +643,8 @@ export function taskPrompt(root, task) {
     blind ? '' : '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal 与 memory/problem.json 研究契约。'),
     ...(blind ? [] : formatContractBlock(problem, task.role)),
     projectProblemHint(projectRoot, task),
+    task.role === 'release_packager' ? '请在项目根目录下的 deliverables/' + path.basename(root) + '/' + task.id + '/ 整理可独立使用的成果包，按 rules/delivery.md 填写包内 delivery.json。' : '',
+    task.delivery ? '请从这一版成果包独立核对并复现：' + JSON.stringify(task.delivery) : '',
     task.figure && !blind ? '当前首图或推导及来源：' + JSON.stringify(task.figure) : '',
     task.writing ? '本次写作任务（优先于通用角色说明）：' + writingInstructions[task.writing.phase] : '',
     task.writing?.phase === 'read'
@@ -961,6 +964,15 @@ function updateMemory(root, change) {
           }
           const rawContext = nextContext(root, task, item, itemEvidence, change,
             rel => checkEvidenceFile(root, rel), projectRootOf(root))
+          if (item.role === 'release_auditor') {
+            requireValue(task.role === 'release_packager' && task.approval && task.idea_id === item.idea_id,
+              '请由交付整理员提交同一候选的已放行稿')
+            requireValue(itemEvidence === 'artifacts/' + task.id + '/result.json', '请引用当前打包任务的 result.json')
+            const packed = JSON.parse(fs.readFileSync(path.join(root,itemEvidence),'utf8'))
+            requireValue(packed.task_id === task.id && packed.role === task.role && packed.idea_id === task.idea_id &&
+              packed.data?.manuscript_version === task.approval.version, '打包任务、候选或版本与放行稿不一致')
+            rawContext.delivery = readDelivery(projectRootOf(root),s.run,task.id,task.idea_id,task.approval.version)
+          }
           const round = nextRoundFor(task, item.role, plan, change, {...item, writing:rawContext.writing})
           const id = 't' + (s.rev + 1) + '-' + (i + 1)
           let taskContext = rawContext
@@ -999,6 +1011,8 @@ function updateMemory(root, change) {
           requireValue(routes()[task.role].includes('outputs') && change.evidence, '交付需满足协作图出口并提供成果位置')
           const delivered = checkEvidenceFile(root, change.evidence)
           if (CRITIC_ROLES.has(task.role)) checkCriticContract(root, task, problem, delivered)
+          const delivery = approvedDelivery(projectRootOf(root),s.run,task,delivered,root)
+          s.deliveries = { ...s.deliveries, [task.idea_id]: delivery }
           s.outputs = { ...s.outputs, [task.idea_id]: delivered }
           if (task.solution) s.solutions = { ...s.solutions, [task.idea_id]:task.solution }
           if (task.inquiry) s.conclusions = { ...s.conclusions, [task.idea_id]: task.inquiry }

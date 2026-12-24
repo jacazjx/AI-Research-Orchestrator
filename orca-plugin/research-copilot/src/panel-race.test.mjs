@@ -25,7 +25,7 @@ function mount(request, animation = {}) {
     setTimeout() {}
   }
   vm.runInNewContext(script.replace(entry,
-    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, renderStudy, launchProblemAgent, renderRoleGuide, studyActivity, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
+    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, renderDeliveries, renderStudy, launchProblemAgent, renderRoleGuide, studyActivity, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
   const panel = context.panel
   Object.assign(panel.state, { projectPath: '/project', workspaceId: 'ws', selectedRunId: 'old', detail: detail('old'), note: 'previous note' })
   return panel
@@ -109,6 +109,22 @@ test('the sidebar shows scoped findings for live and delivered studies', () => {
   workflow.conclusions = {A:inquiry}
   assert.match(view(),/CPU only · No GPU/)
   assert.match(view(),/metrics.csv · row 2/)
+})
+
+test('the panel separates accepted bundles from working drafts and keeps audit metadata out of the primary actions', () => {
+  const panel = mount()
+  const accepted = {idea:'A',version:'paper-v2',edition:'t12-1',directory:'deliverables/run/t12-1',
+    archive:'A.zip',files:{pdf:'paper.pdf',latex:'paper.tex',code:'src/main.py',manifest:'manifest.csv'}}
+  const d = {run:{run_id:'run',status:'completed'},workflow:{tasks:[],outputs:{A:'audit/result.json'},roleLabels:{},
+    lessons:[],plan:{steps:{}},solutions:{A:{directory:'A'}},
+    deliveries:[accepted,{...accepted,edition:'working',version:'paper-v3 <draft>',archive:null}]}}
+  const html = panel.renderDeliveries(d)
+  assert.match(html,/paper-v2[\s\S]*已验收[\s\S]*paper-v3 &lt;draft&gt;[\s\S]*未复审/)
+  for (const key of ['folder','pdf','latex','figures','source','results','guide']) {
+    assert.equal(html.split('data-item="'+key+'"').length,3)
+  }
+  assert.equal(html.split('定位 ZIP').length,2)
+  assert.doesNotMatch(panel.renderStudy(d),/audit\/result.json|open-solution/)
 })
 
 test('completed plan prioritizes its source, folds lengthy material and escapes text', () => {

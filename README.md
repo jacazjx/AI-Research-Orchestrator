@@ -56,7 +56,7 @@
 | **03 分析** | [分析工程师](prompts/roles/analysis_coder.md) | [机制质疑官](prompts/roles/analysis_critic.md) | 单变量消融与替代解释排查，裁决保留、收窄、补证或重构 |
 | **04 写作** | [论文作者](prompts/roles/paper_writer.md) | [独立读者编辑](prompts/roles/paper_editor.md) | 先选故事，再试读含实测图、机制图或推导的首页，通过后再扩写全文 |
 | **05 评审** | [独立审稿人](prompts/roles/peer_reviewer.md) | [盲排员](prompts/roles/blind_ranker.md) → [元评审主席](prompts/roles/meta_reviewer.md) | 独立初读、分层对标目标会议或期刊、三趟脱敏盲排与等级一致性检验，输出阻断问题清单与投稿判断 |
-| **06 交付** | [交付整理员](prompts/roles/release_packager.md) | [一致性审计官](prompts/roles/release_auditor.md) | 整理复现说明，核验数字、引文、代码与方法一致性后交付 |
+| **06 交付** | [交付整理员](prompts/roles/release_packager.md) | [一致性审计官](prompts/roles/release_auditor.md) | 整理可独立使用的完整成果包，核验论文、图表、代码和实验结果 |
 
 ### 2. 插件自动派发，流水线不断链
 
@@ -166,11 +166,12 @@ python scripts/orca_dashboard_left_patch.py revert    # 关闭自动恢复并还
 
 ### 第四步：查看正式方案与交付成果
 
-当研究通过分析进入写作时，框架会自动将选中的实现复制到 `./src/final/<方案编号>/` 并生成 `SOLUTION.md`；当 `release_auditor` 完成四项一致性审计并执行 `deliver` 后，即可在项目目录获取：
+通过分析后，正式实现保存在 `src/final/<方案编号>/`，其中的 SOLUTION.md 仅用于解释方案。终验通过后，在侧边栏「研究成果」打开本次独立的 [成果目录](orca-plugin/research-copilot/rules/delivery.md) `deliverables/<run_id>/<打包任务ID>/`。
 
-- `./manuscript/paper.pdf` 与可编辑图源（`.pptx` / `.pdf`）
-- `./src/final/<方案编号>/` 正式实现与复现说明
-- `.research/runs/agent-<id>/memory/events.jsonl` 完整决策与证据链
+- 论文 PDF、可编译的 LaTeX 工程、参考文献、图表及可编辑源文件
+- 正式代码、配置、环境依赖、实验结果、必要日志和复现入口
+- 复现说明、文件清单及可选的同版 ZIP。已有交付和后续工作稿分开显示
+- 内部交接与证据链仍保存在 `.research/runs/<run_id>/memory/events.jsonl`
 
 ### 常用研究目录命令（CLI）
 

@@ -24,7 +24,7 @@ export function snapshotWorkflow(root, roles, content, graph) {
     fs.copyFileSync(path.join(path.dirname(template), file), path.join(root, file))
   }
   fs.cpSync(path.join(path.dirname(template), 'rules'), path.join(root, 'rules'), { recursive: true })
-  for (const file of ['memory.mjs', 'state.mjs', 'review.mjs', 'decisions.mjs', 'solution.mjs']) {
+  for (const file of ['memory.mjs', 'state.mjs', 'review.mjs', 'decisions.mjs', 'solution.mjs', 'delivery.mjs']) {
     fs.copyFileSync(path.join(path.dirname(template), 'src', file), path.join(root, file))
   }
   const files = promptFiles()

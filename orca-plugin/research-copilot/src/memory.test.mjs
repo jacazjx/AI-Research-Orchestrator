@@ -57,7 +57,23 @@ const fix = kind => ({kind, issue:'Wrong units', verify:'Compare raw seconds'})
 const pageRead = {hook:'An idle client', lost:'Notation in paragraph 2', remembered:'Spare time',
   objection:'Could a fixed allocation suffice?', cut:'Solver defaults'}
 const storySteps = 'paper_editor paper_writer paper_editor paper_writer'
+function packageFixture(root, task) {
+  const folder = path.join(root,'deliverables',path.basename(root),task.id)
+  const files = {pdf:'paper.pdf',latex:'paper.tex',bibliography:'refs.bib',figure:'plot.pdf',
+    figureSource:'plot.py',code:'main.py',config:'config.json',results:'results.csv',guide:'README.md',manifest:'manifest.csv'}
+  fs.mkdirSync(folder,{recursive:true})
+  for (const file of Object.values(files)) fs.writeFileSync(path.join(folder,file),file)
+  fs.writeFileSync(path.join(folder,'delivery.json'),JSON.stringify({
+    idea_id:task.idea_id, manuscript_version:task.approval.version, files
+  }))
+  return folder
+}
+
 function taskData(task, to) {
+  if (task.role === 'release_packager') return {manuscript_version:task.approval.version}
+  if (task.role === 'release_auditor') return {manuscript_version:task.approval.version,decision:'deliver',
+    checks:{numbers_match_logs:true,method_matches_code:true,citations_complete:true,reproducibility_ready:true},
+    blocking_issues:[]}
   const decision = { idea_proposer:'rethink', experiment_coder:'supplement', analysis_coder:'supplement' }[to] || 'retain'
   const finding = {id:'C1', status:'keep', tested:true, control_result:'Fixed batch slower',
     evidence:'artifacts/paired.csv', locator:'row 2', observation:'1 second', conclusion:'Faster on CPU'}
@@ -130,6 +146,7 @@ function finishEvidence(root, task, step, index = 0, to) {
   }
   if (!['peer_reviewer', 'meta_reviewer'].includes(task.role)) {
     const rel = 'artifacts/' + task.id + '/result.json'
+    if (task.role === 'release_packager') packageFixture(root,task)
     const data = taskData(task, to)
     if (task.role === 'paper_editor' && task.story) data.manuscript_version = task.manuscript_version
     if (task.role === 'paper_writer' && task.fix) data.manuscript_version = 'paper-v3'
@@ -168,6 +185,7 @@ function create(t) {
   fs.writeFileSync(path.join(root,'artifacts/paired.csv'), 'claim,delta\nC1,-1')
   const step = (action, fields = {}, index = 0) => {
     const s = current(root), task = s.tasks[index]
+    if (task?.role === 'release_packager' && action === 'handoff' && !fields.evidence) packageFixture(root,task)
     let evidence = fields.evidence
     if (evidence === undefined && ['handoff', 'deliver'].includes(action) && task) {
       evidence = 'artifacts/' + task.id + '/result.json'
@@ -580,6 +598,7 @@ test('every adversarial loop and transition rejoins the study and a parallel can
 function moveStudy(root, step, to, fields = {}, patch = {}) {
   const task = current(root).tasks[0]
   const evidence = 'artifacts/' + task.id + '/result.json'
+  if (task.role === 'release_packager') packageFixture(root,task)
   writeReview(root, task, 'result.json', {
     task_id:task.id, role:task.role, idea_id:task.idea_id, data:{...taskData(task, to), ...patch}
   })
@@ -794,6 +813,52 @@ test('local repairs preserve scientific rounds, but redesign is still capped', t
   assert.equal(moveStudy(root,step,'analysis_coder',{}, {outcome:'negative'}).inquiry.questions[0].id,'C1')
 })
 
+test('only a complete, version-matched package with a passing final audit can be delivered', t => {
+  const {root,step} = create(t)
+  step('claim')
+  step('brief',{title:'A',research_goal:'Time',review_target:target})
+  for (const role of ['paper_writer',...storySteps.split(' '),'paper_editor','peer_reviewer','blind_ranker','meta_reviewer','release_packager']) {
+    const task = current(root).tasks[0]
+    const evidence = finishEvidence(root,task,step,0,role)
+    const send = idea_id => step('handoff',{evidence,next:[{role,idea_id,request:'Check'}]})
+    if (role === 'release_packager') assert.throws(()=>send('B'),/不能更换候选/)
+    send('A')
+    step('claim')
+  }
+  const pack = current(root).tasks[0]
+  const evidence = 'artifacts/' + pack.id + '/result.json'
+  writeReview(root,pack,'result.json',{task_id:pack.id,role:pack.role,idea_id:'A',data:taskData(pack)})
+  const send = () => step('handoff',{evidence,next:[{role:'release_auditor',idea_id:'A',request:'Verify'}]})
+  assert.throws(send,/delivery.json/)
+  const folder = packageFixture(root,pack)
+  const index = path.join(folder,'delivery.json')
+  const info = JSON.parse(fs.readFileSync(index))
+  for (const key of Object.keys(info.files)) {
+    fs.writeFileSync(index,JSON.stringify({...info,files:{...info.files,[key]:'README.md.missing'}}))
+    assert.throws(send,new RegExp(key))
+  }
+  fs.writeFileSync(index,JSON.stringify({...info,manuscript_version:'v1'}))
+  assert.throws(send,/版本不一致/)
+  fs.writeFileSync(index,JSON.stringify(info))
+  send()
+  const audit = step('claim').tasks[0]
+  assert.throws(()=>step('deliver',{evidence}),/本次审计/)
+  const finish = (patch={}) => {
+    writeReview(root,audit,'result.json',{task_id:audit.id,role:audit.role,idea_id:'A',data:{...taskData(audit),...patch}})
+    return step('deliver')
+  }
+  assert.throws(()=>finish({decision:'return_manuscript'}),/终验/)
+  assert.throws(()=>finish({blocking_issues:['V1']}),/终验/)
+  assert.throws(()=>finish({checks:{...taskData(audit).checks,numbers_match_logs:false}}),/终验/)
+  fs.writeFileSync(path.join(folder,'paper.tex'),'')
+  assert.throws(()=>finish(),/LaTeX/)
+  fs.writeFileSync(path.join(folder,'paper.tex'),'source')
+  const state = finish()
+  assert.equal(state.status,'completed')
+  assert.equal(state.deliveries.A.files.latex,'paper.tex')
+  assert.equal(state.deliveries.A.edition,pack.id)
+})
+
 test('only a released manuscript with two confirmations can use the local correction path', t => {
   const {root, step} = create(t)
   step('claim')
@@ -835,6 +900,7 @@ test('only one session can claim a task, and interruption preserves the original
   fs.copyFileSync(cli, path.join(root, 'state.mjs'))
   fs.copyFileSync(new URL('./review.mjs', import.meta.url), path.join(root, 'review.mjs'))
   fs.copyFileSync(new URL('./decisions.mjs', import.meta.url), path.join(root, 'decisions.mjs'))
+  fs.copyFileSync(new URL('./delivery.mjs', import.meta.url), path.join(root, 'delivery.mjs'))
   fs.copyFileSync(new URL('./solution.mjs', import.meta.url), path.join(root, 'solution.mjs'))
   fs.copyFileSync(new URL('./memory.mjs', import.meta.url), path.join(root, 'memory.mjs'))
   const claims = await Promise.allSettled(['one','two'].map(actor =>

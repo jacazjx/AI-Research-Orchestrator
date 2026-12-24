@@ -177,6 +177,45 @@ test('a completed study can open its published solution without changing its fro
   }
 })
 
+test('approved bundle files open by run and edition, separately from working copies', async () => {
+  const project = makeProject({withRun:false})
+  const dir = path.join(project,'.research','runs','r1')
+  const memory = path.join(dir,'memory')
+  fs.mkdirSync(memory)
+  const state = JSON.stringify({run:'r1',status:'completed',tasks:[],outputs:{A:'result.json'}})
+  fs.writeFileSync(path.join(memory,'state.json'),state)
+  fs.writeFileSync(path.join(memory,'plan.json'),JSON.stringify({title:'A',research_goal:'Time',steps:{}}))
+  fs.writeFileSync(path.join(memory,'lessons.jsonl'),'')
+  fs.writeFileSync(path.join(dir,'result.json'),JSON.stringify({task_id:'t94-1',idea_id:'A',data:{manuscript_version:'paper-v10'}}))
+  const files = {pdf:'paper.pdf',latex:'paper.tex',bibliography:'refs.bib',figure:'plot.pdf',
+    figureSource:'plot.py',code:'main.py',config:'config.json',results:'metrics.csv',guide:'README.md',manifest:'manifest.csv'}
+  for (const edition of ['t94-1','working']) {
+    const dest = path.join(project,'deliverables','r1',edition)
+    fs.mkdirSync(dest,{recursive:true})
+    for (const file of Object.values(files)) fs.writeFileSync(path.join(dest,file),file)
+    fs.writeFileSync(path.join(dest,'delivery.json'),JSON.stringify({idea_id:'A',files,
+      manuscript_version:edition==='working'?'paper-v11':'paper-v10'}))
+  }
+  const host = mockHost({capabilities:CAPS,results:{...baseHostResults(project),'editor.open':{opened:true}}})
+  const worker = await mountWorker(main,{host})
+  const target = {runId:'r1',projectPath:project,workspaceId:'w1'}
+  try {
+    const detail = await worker.request('run.detail',target)
+    assert.deepEqual(detail.workflow.deliveries.map(d=>d.version),['paper-v10','paper-v11'])
+    const open = (item,edition='t94-1')=>worker.request('delivery.open',{...target,item,edition,idea:'A'})
+    await open('latex')
+    await open('results','working')
+    assert.deepEqual(host.calls.filter(c=>c.method==='editor.open').map(c=>c.params.path),
+      ['deliverables/r1/t94-1/paper.tex','deliverables/r1/working/metrics.csv'])
+    await assert.rejects(()=>open('../file'),/没有这项文件/)
+    await assert.rejects(()=>open('latex','other'),/未找到/)
+    assert.equal(fs.readFileSync(path.join(memory,'state.json'),'utf8'),state)
+  } finally {
+    await worker.deactivate()
+    fs.rmSync(project,{recursive:true,force:true})
+  }
+})
+
 test('lists all projects, persists tags and opens a project workspace', async () => {
   const alpha = makeProject()
   const beta = makeProject({ withRun: false })

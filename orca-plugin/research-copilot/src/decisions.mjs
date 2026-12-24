@@ -270,6 +270,7 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
   }
   if (from === 'meta_reviewer' && to === 'release_packager') {
     const data = result()
+    check(item.idea_id === task.idea_id, '放行稿不能更换候选')
     check(data.recommendation === 'release' && data.readiness === 'ready', '须由元评审确认本稿具备交付条件')
     next.approval = { version: data.manuscript_version, evidence: file }
     next.manuscript_version = data.manuscript_version

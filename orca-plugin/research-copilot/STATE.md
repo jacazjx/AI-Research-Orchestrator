@@ -44,7 +44,7 @@
 3. `node state.mjs claim <task_id> <role> <rev>` 认领成功后再执行；
 4. `node state.mjs apply -` 提交操作：`brief`、`problem`、`plan`、`wait`、`answer`、`learn`、`page_read`、`first_read`、`compare`、`handoff`、`recover`、`stop`、`deliver`、`pause`、`resume`、`cancel`。
 
-`handoff` 与 `deliver` 的 `evidence` 指向已落盘的 `artifacts/<task_id>/result.json`。
+`handoff` 与 `deliver` 的 `evidence` 指向已落盘的 `artifacts/<task_id>/result.json`。它只记录内部凭证。06 阶段按 [交付规则](rules/delivery.md) 把论文、LaTeX、图表、代码、配置、实验结果与复现材料整理到独立目录。打包交接时登记 task.delivery，终验通过后在 deliveries 中按候选保存成果入口。
 
 ## 按问题原因返工
 
