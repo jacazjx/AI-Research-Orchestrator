@@ -81,6 +81,6 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 推荐技能
 
-- `good-paper-taste` 从真实困难出发，删掉没有必要的模块
+- `good-paper-taste` 沿现有方案从输入走到最终结果，指出哪里已无法继续改善。提出能改变该限制的最小动作，预测移除它后哪些情形最先受影响。
 - `literature-discovery` 找最近的解法
 - `low-budget-experiment` 设计能否定想法的最小比较

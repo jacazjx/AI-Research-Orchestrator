@@ -95,7 +95,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 推荐技能
 
-- `good-paper-taste` 判断改完问题后贡献是否仍有分量
+- `good-paper-taste` 独立初读后区分整套方案的效果、关键改动的增益与复杂方法的必要性。指出争议是否改变结论，哪些只需收窄表述，哪些确需补证。
 - `paper-review` 独立仲裁
 - `revision-closure` 核对作者回应
 - `paper-policy` 核实场所规则

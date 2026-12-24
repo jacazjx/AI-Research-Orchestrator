@@ -94,4 +94,4 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 - `statistical-analysis` 核实配对与不确定性
 - `evidence-audit` 从原始记录复核结论
-- `good-paper-taste` 区分科学失败和测量错误
+- `good-paper-taste` 抽一条原始记录走完整个过程。核查决策是否借用了事后信息、对照是否改变了其他条件、局部改善能否传到目标，把缺口写入 control_check。

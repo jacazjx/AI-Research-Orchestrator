@@ -101,5 +101,5 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 ## 推荐技能
 
 - `low-budget-experiment` 先跑能改变选择的对照
-- `good-paper-taste` 发现决策几乎不变时设计固定策略
+- `good-paper-taste` 从要区分的预测反推记录项。把决策时可见的信息、实际动作、中间状态、最终结果和资源代价按同一样本对齐，保留未达和失败。
 - `reproducibility-handoff` 归档可续接的实验入口

@@ -84,8 +84,19 @@ function checkFigure(project, figure) {
     fields(figure, ['derivation'])
     return
   }
-  manuscriptFile(project, figure?.source, ['.pptx'])
+  const dataPlot = figure?.kind === 'data'
+  manuscriptFile(project, figure?.source, dataPlot ? ['.py', '.r', '.tex'] : ['.pptx', '.tex'])
   manuscriptFile(project, figure.preview, ['.pdf','.svg'])
+  if (dataPlot) {
+    fields(figure, ['data'])
+    const input = path.resolve(project, figure.data)
+    check(!path.isAbsolute(figure.data) && input.startsWith(path.resolve(project) + path.sep),
+      '首图数据须使用项目内的相对路径')
+    const stat = fs.statSync(input, {throwIfNoEntry:false})
+    check(stat?.isFile() && stat.size, '请指定项目内非空的首图数据文件')
+    return
+  }
+  if (path.extname(figure.source).toLowerCase() === '.tex') return
   if (figure.draft) manuscriptFile(project, figure.draft, ['.png','.jpg','.webp','.jpeg'])
   else fields(figure, ['fallback'])
 }

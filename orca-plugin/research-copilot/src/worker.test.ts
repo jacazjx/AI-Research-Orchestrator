@@ -817,7 +817,7 @@ test('intake uses the same readable study files for each provider and honors dis
     assert.deepEqual(taste.resources, ['ORCA.md'])
     assert.equal(taste.source, 'ResearchCopilot original skill')
     assert.match(fs.readFileSync(path.join(root, 'skills', taste.path), 'utf8'), /让简单办法有机会赢/)
-    assert.equal(taste.version, '1.2.0')
+    assert.equal(taste.version, '1.3.0')
     const guide = fs.readFileSync(path.join(root, 'skills', taste.path), 'utf8')
     assert.match(guide, /一次复读怎样改变结论/)
     assert.equal(guide, fs.readFileSync(path.join(pool, taste.path), 'utf8'))
@@ -869,7 +869,10 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     for (const profile of profiles) {
       assert.ok(profile.label && profile.english && profile.group)
       assert.deepEqual(profile.sections.map(s => s.title), ['职责','输入','执行','交付','结果格式','可沟通角色','判断与交接','边界','经验与教训','推荐技能'])
-      assert.match(profile.sections.at(-1).body, /skills\/index\.json/)
+      if (profile.id === 'blind_ranker') {
+        assert.match(profile.sections.at(-1).body, /不要读取技能库/)
+        assert.doesNotMatch(profile.sections.at(-1).body, /skills\/index\.json/)
+      } else assert.match(profile.sections.at(-1).body, /skills\/index\.json/)
       assert.match(profile.sections[3].body, /artifacts\/<task_id>\/result\.json/)
       const example = JSON.parse(profile.sections[4].body.split('```json')[1].split('```')[0])
       assert.equal(example.role, profile.id)

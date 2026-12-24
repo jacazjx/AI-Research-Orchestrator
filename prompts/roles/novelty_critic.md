@@ -84,4 +84,4 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 - `research-novelty-positioning` 核对最近工作的真实增量
 - `literature-comparison` 比较方法与条件
-- `good-paper-taste` 挑出最可能代替新方法的简单做法
+- `good-paper-taste` 对照最接近的原文，比较双方掌握的信息、能做的决策和代价。将最强简化方案及两种解释会产生不同结果的条件写入 questions。

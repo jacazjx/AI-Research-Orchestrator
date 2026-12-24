@@ -345,10 +345,13 @@ export function roleProfile(source, role, graph, enabled) {
     return '- ' + condition + (to === 'outputs' ? '，使用 deliver 交付。' : '，可交给 `' + to + '`。')
   })
   const tips = skillLines(source).filter(line => !enabled || enabled.has(line.split('`')[1]))
+  const guidance = isBlindRanker(role)
+    ? '只按专用任务提示判断匿名卡片。不要读取技能库或其他材料。'
+    : '开始对应工作时，优先按上面的用途查阅已启用技能。用 node state.mjs skills 或 skills/index.json 定位，先读同目录 ORCA.md（如有）再读 SKILL.md，将有用的判断落实到交付物。无需为不相关的任务调用。'
   const markdown = source.split('## 推荐技能')[0].replace('{{workflow.contacts}}', () => entries.join('\n'))
     .replace('{{workflow.handoffs}}', () => transfers.join('\n'))
     .trimEnd() + '\n\n## 推荐技能\n\n' + tips.join('\n') +
-    '\n\n开始对应工作时，优先按上面的用途查阅已启用技能。用 node state.mjs skills 或 skills/index.json 定位，先读同目录 ORCA.md（如有）再读 SKILL.md，将有用的判断落实到交付物。无需为不相关的任务调用。\n'
+    '\n\n' + guidance + '\n'
   const [heading, ...parts] = markdown.trim().split(/^## /m)
   const [name, group] = heading.trim().split(/\r?\n\s*\r?\n/)
   const sections = parts.map(part => {
@@ -590,7 +593,7 @@ function projectProblemHint(projectRoot, task) {
 const writingInstructions = {
   pitch: '只交 2–3 个有不同发现或解释的故事。不要起草全文。',
   select: '比较故事，选一个有证据且值得读的切入点，或要求重想。不要送审。',
-  opening: '仅制作试读首页和可编辑机制图，交编辑试读。不要展开全文。',
+  opening: '仅制作试读首页，用实测图、机制图或具体推导呈现核心困难，交编辑试读。不要展开全文。',
   read: '只看试读页和图，先提交 page_read，再读作者意图和依据。不要送审。',
   full: '沿试读通过的故事展开全文，处理编辑反驳并删去无关细节。'
 }
@@ -598,6 +601,11 @@ const writingInstructions = {
 export function taskPrompt(root, task) {
   const file = 'prompts/roles/' + task.role + '.md'
   const profile = fs.readFileSync(path.join(root, file), 'utf8').trim()
+  // Role files are filtered when the study is created. Only the neutral role
+  // instruction can reach the ranker, never a user-edited skill or its index.
+  const tastePrefix = '- `good-paper-taste` '
+  const taste = skillLines(profile).find(line => line.startsWith(tastePrefix))
+  const focus = taste ? '系统视角：' + taste.slice(tastePrefix.length) : ''
   // Blind rankers receive only their sanitized shuffled packet—never goals,
   // target venues, manuscript paths, prior opinions, skills, or contract details.
   if (isBlindRanker(task.role)) {
@@ -609,7 +617,7 @@ export function taskPrompt(root, task) {
       '在研究记录目录运行 node state.mjs blind ' + task.id + ' 获取 rev。运行 node state.mjs claim ' + task.id + ' blind_ranker <rev> 认领，用返回的新 rev 提交。',
       '只写 artifacts/' + task.id + '/ranking.json。运行 node state.mjs rank ' + task.id + ' <rev> 自动生成 result.json 并交接。版本变化时只用 blind 命令重查。',
       '不要运行其他命令查看研究信息，不要联系其他角色或启动 Agent。',
-      profile.split('## 交付')[0]
+      focus, profile.split('## 交付')[0]
     ].filter(Boolean).join('\n')
   }
   const plan = readPlan(root)
@@ -634,7 +642,7 @@ export function taskPrompt(root, task) {
     blind ? '' : '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal 与 memory/problem.json 研究契约。'),
     ...(blind ? [] : formatContractBlock(problem, task.role)),
     projectProblemHint(projectRoot, task),
-    task.figure && !blind ? '当前机制图与可编辑源：' + JSON.stringify(task.figure) : '',
+    task.figure && !blind ? '当前首图或推导及来源：' + JSON.stringify(task.figure) : '',
     task.writing ? '本次写作任务（优先于通用角色说明）：' + writingInstructions[task.writing.phase] : '',
     task.writing?.phase === 'read'
       ? '只读 ' + task.writing.page + '，认领后按 rules/writing.md 提交 page_read。'
@@ -664,12 +672,17 @@ export function taskPrompt(root, task) {
       : '先读 STATE.md（所有角色必读）和本角色的专项规则：' + (ROLE_RULES[task.role] || ['WORKFLOW.md']).join('、') + '。其他规则文件与你无关，不必阅读。用 node state.mjs problem、plan、show 读契约、计划和状态，按需用 lessons 查阅经验。',
     '按 STATE.md 认领任务，未成功认领不得开始。',
     '技能从共享研究目录的 skills/<id>/ 读取。若有 ORCA.md 先读跨平台说明，再读完整 SKILL.md 和所需参考资料。文件内相对路径从引用文件所在目录解析。未授权时不要安装依赖、执行脚本或保存凭据。',
+    enabledIds.has('good-paper-taste') ? [
+      (blind ? '按要求独立初读并提交后，' : '') +
+        '请用本次研究的 GoodPaperTaste 做科学判断。先读 skills/good-paper-taste/ORCA.md 和 SKILL.md，把判断写入已有产物。纯格式或文件操作无需重复分析。',
+      focus || '系统视角：依照本角色职责，核对当前步骤对最终目标的影响、代价和适用条件。'
+    ].join('\n') : '',
     '可选技能目录：' + path.join(root, 'skills', 'index.json'),
     recommended.length ? '本角色建议优先查阅：' + recommended.join('、') : '',
     skills.length ? '全部已启用共享技能：' + skills.map(s => s.id).join('、') : '本次研究未启用共享技能。',
     '契约只由用户确认修改；计划只写仍有效的待办；状态只反映当前事实；可复用的观察与建议单独用 learn 追加到 lessons.jsonl。',
     '完成后根据角色文件中的交接条件和证据选择下一步，提交 handoff 后即可结束。插件会自动启动接手角色，不要自己运行 orca agent launch 或 orca agent send。',
-    profile
+    taste ? profile.replace(taste, '') : profile
   ].filter(Boolean).join('\n')
 }
 

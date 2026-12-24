@@ -106,5 +106,5 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 ## 推荐技能
 
 - `paper-review` 独立初读后审查证据
-- `good-paper-taste` 挑战方法必要性和读者收益
+- `good-paper-taste` 初读后选择最能动摇主线的替代解释，检查推导前提、实现动作与实际观测是否对应。用一处可定位的反例或关键对照说明判断。
 - `literature-discovery` 寻找同场所的强对照

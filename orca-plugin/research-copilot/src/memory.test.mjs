@@ -647,6 +647,35 @@ test('a missing simplification challenge, unsupported claim or stale evidence ca
   assert.throws(() => move('release_packager', {local_only:true,verified_diff:'typo'}), /局部勘误/)
 })
 
+test('a measured bottleneck or TikZ diagram can open a paper without PowerPoint', t => {
+  for (const plot of [true,false]) {
+    const {root,step} = create(t)
+    step('claim')
+    step('brief',{title:'Batching',research_goal:'Explain the bottleneck'})
+    for (const role of ['paper_writer','paper_editor','paper_writer']) moveStudy(root,step,role)
+    const figure = {source:'manuscript/plot.' + (plot ? 'py' : 'tex'),preview:'manuscript/time.svg'}
+    fs.writeFileSync(path.join(root,figure.source),plot ? 'raise Exception("must not execute")' : '\\begin{tikzpicture}')
+    fs.writeFileSync(path.join(root,figure.preview),'<svg/>')
+    const submit = () => moveStudy(root,step,'paper_editor',{}, {figure})
+    if (plot) {
+      figure.kind = 'data'
+      assert.throws(submit,/data/)
+      figure.data = '../times.csv'
+      assert.throws(submit,/相对路径/)
+      figure.data = 'manuscript/times.csv'
+      assert.throws(submit,/非空/)
+      fs.writeFileSync(path.join(root,figure.data),'batch,slowest,next\n1,10,9\n')
+    }
+    assert.deepEqual(submit().writing.figure,figure)
+    step('page_read',pageRead)
+    moveStudy(root,step,'paper_writer',{}, {verdict:'expand',edit_check:'10 - 9 = 1'})
+    const editor = moveStudy(root,step,'paper_editor',{}, {figure})
+    assert.deepEqual(editor.figure,figure)
+    step('first_read',firstRead)
+    assert.equal(moveStudy(root,step,'peer_reviewer',{}, {edit_check:'Checked source'}).role,'peer_reviewer')
+  }
+})
+
 test('full drafts get a fresh read before the editor sees the author or the previous objection', async t => {
   const {root,step} = create(t)
   fs.mkdirSync(path.join(root,'skills'))
@@ -1029,6 +1058,40 @@ test('standalone role prompts match the editable Markdown and the workflow roste
     const source = fs.readFileSync(new URL('../../../prompts/' + name, import.meta.url), 'utf8')
     assert.equal(bundle[name], source.replace(/\r\n/g, '\n'), name)
   }
+})
+
+test('the study gives each role a distinct systems question without exposing skills or upstream material to blind ranking', t => {
+  const {root,routes} = create(t)
+  const skillDir = path.join(root,'skills')
+  fs.mkdirSync(skillDir)
+  const index = path.join(skillDir,'index.json')
+  const snapshot = skills => {
+    fs.writeFileSync(index,JSON.stringify({skills}))
+    snapshotWorkflow(root,{},workflow,{routes,conditions:{}})
+  }
+  snapshot([{id:'good-paper-taste',path:'good-paper-taste/SKILL.md',description:'PRIVATE USER OVERRIDE'}])
+  const ask = role => taskPrompt(root,{id:'t0',role,story:role === 'paper_editor' ? {} : undefined})
+  const questions = new Set()
+  for (const role of Object.keys(roles)) {
+    const prompt = ask(role)
+    const focus = prompt.match(/^系统视角：(.+)$/m)?.[1]
+    assert.ok(focus,role)
+    questions.add(focus)
+    if (role !== 'blind_ranker') assert.match(prompt,/skills\/good-paper-taste\/ORCA.md/)
+    if (['paper_editor','peer_reviewer','meta_reviewer'].includes(role)) assert.match(prompt,/独立初读并提交后/)
+  }
+  assert.equal(questions.size,14)
+  assert.match(ask('analysis_coder'),/上限、阈值或方向预测/)
+  assert.match(ask('release_auditor'),/分母、未达与反例/)
+  assert.match(ask('research_intake'),/最终想改善什么/)
+  fs.writeFileSync(path.join(root,'prompts/roles/custom_role.md'),'# Custom role')
+  assert.match(ask('custom_role'),/核对当前步骤对最终目标的影响/)
+  assert.match(ask('paper_writer'),/纯格式或文件操作无需重复分析/)
+  fs.unlinkSync(index)
+  assert.match(ask('blind_ranker'),/仅凭每张匿名卡/)
+  assert.doesNotMatch(ask('blind_ranker'),/PRIVATE USER OVERRIDE|skills\/|SKILL.md|ORCA.md/)
+  snapshot([])
+  for (const role of Object.keys(roles)) assert.doesNotMatch(ask(role),/good-paper-taste|GoodPaperTaste|系统视角：/)
 })
 
 test('each role recommends real catalog skills with concrete uses', () => {

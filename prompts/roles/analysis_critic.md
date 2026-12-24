@@ -89,6 +89,6 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 推荐技能
 
-- `good-paper-taste` 用最强反例判断哪些发现值得写
+- `good-paper-taste` 用最小反例检查推导的前提和边界。核对观测能排除哪种解释，哪些收益仍可能来自额外投入或跨步反馈。在 value 中只保留证据支持的结论。
 - `evidence-audit` 核实观察与推断的边界
 - `statistical-analysis` 检查样本量和效应大小

@@ -76,6 +76,6 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 推荐技能
 
-- `good-paper-taste` 找出反转、代价与可迁移的发现
+- `good-paper-taste` 从已有结果挑两种竞争解释。固定共同条件，推出一个上限、阈值或方向预测，从记录计算对应量，检查反例和条件反转。在 analysis.md 区分事前预测、事后探索和固定轨迹推算。
 - `statistical-analysis` 分离机制与混杂解释
 - `paper-figures-tables` 用原始数据表达关键比较

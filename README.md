@@ -54,7 +54,7 @@
 | **01 构思** | [方案构思者](prompts/roles/idea_proposer.md) | [查新与立项裁判](prompts/roles/novelty_critic.md) | 登记主张、最强简化对照与推翻条件；独立原文查新 |
 | **02 实验** | [实验工程师](prompts/roles/experiment_coder.md) | [实验审计官](prompts/roles/experiment_critic.md) | 锁定基线与划分，重跑已知答案样例，独立复算原始日志 |
 | **03 分析** | [分析工程师](prompts/roles/analysis_coder.md) | [机制质疑官](prompts/roles/analysis_critic.md) | 单变量消融与替代解释排查，裁决保留、收窄、补证或重构 |
-| **04 写作** | [论文作者](prompts/roles/paper_writer.md) | [独立读者编辑](prompts/roles/paper_editor.md) | 先选故事再试读含可编辑机制图的首页，通过后再扩写全文 |
+| **04 写作** | [论文作者](prompts/roles/paper_writer.md) | [独立读者编辑](prompts/roles/paper_editor.md) | 先选故事，再试读含实测图、机制图或推导的首页，通过后再扩写全文 |
 | **05 评审** | [独立审稿人](prompts/roles/peer_reviewer.md) | [盲排员](prompts/roles/blind_ranker.md) → [元评审主席](prompts/roles/meta_reviewer.md) | 独立初读、分层对标目标会议或期刊、三趟脱敏盲排与等级一致性检验，输出阻断问题清单与投稿判断 |
 | **06 交付** | [交付整理员](prompts/roles/release_packager.md) | [一致性审计官](prompts/roles/release_auditor.md) | 整理复现说明，核验数字、引文、代码与方法一致性后交付 |
 
@@ -82,6 +82,7 @@
 
 - 同一投稿目标的 10 篇正式论文对照池（`venue_full`）每项研究只建立一次，后续复审与元评审强制使用 `venue_delta` 增量复核；评审以**阻断性问题清单**与 **投稿准备度（`readiness`）** 为核心，分数降为可选。
 - 规则拆分为通用必读的 [STATE.md](orca-plugin/research-copilot/STATE.md) 与按阶段按需注入的 `rules/`（`intake`、`claims`、`experiments`、`writing`、`solution`）和 [SCORING.md](orca-plugin/research-copilot/SCORING.md)，避免无关长文本稀释关键约束。
+- [GoodPaperTaste](orca-plugin/research-copilot/skills/good-paper-taste/SKILL.md) 贯穿 14 个角色，从系统约束推出可检验的预测，用对照、反例和代价组织论文。盲排员只依据匿名卡片判断。
 - 内置可自定义的共享技能库（`skills/`），支持在 Dashboard 中一键启停、编辑与新增，新建研究时自动快照隔离。
 
 ---
