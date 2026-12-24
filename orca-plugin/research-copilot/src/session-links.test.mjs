@@ -29,6 +29,7 @@ test('same role, different sessions: live models and navigation use the exact se
   }}
   const slots = [{session_id: 'chat1', idea_id: 'AO.1'}, {session_id: 'chat2', idea_id: 'AO.2'}]
   await describeSessions(client, 'workspace', {subset_coding: slots})
+  assert.deepEqual(slots, JSON.parse(JSON.stringify(slots)))
   assert.deepEqual(slots.map(s => [s.agent, s.modelLabel, s.selected]), [['codex','ONE',true],['claude','TWO',false]])
   assert.deepEqual(await openSession(client, 'workspace', slots[1]), {ok:true})
   // Clicking the selected row must still activate the desktop tab.
@@ -101,8 +102,24 @@ test('fallback checks the exact chat or terminal agent, distinguishing disconnec
     {session_id:'closed',task_id:'c',terminal_handle:'term_1'}]
   await describeSessions(client,'w',{role:slots})
   assert.deepEqual(slots.map(s=>[s.available,s.agentState]),[[true,'waiting'],[true,'done'],[false,undefined]])
+  assert.deepEqual(slots, JSON.parse(JSON.stringify(slots)))
   offline = true
   await describeSessions(client,'w',{role:slots})
-  assert.equal(slots[1].available,undefined)
-  assert.equal(slots[1].agentState,undefined)
+  assert.ok(!Object.hasOwn(slots[1],'available'))
+  assert.ok(!Object.hasOwn(slots[1],'agentState'))
+  assert.deepEqual(slots, JSON.parse(JSON.stringify(slots)))
+})
+
+test('completed research with closed sessions can cross the panel JSON bridge', async () => {
+  const client = {async call(method) {
+    if (method === 'session.tabs.list') return {result:{worktree:'w',tabs:[]}}
+    if (method === 'agent.list') return {result:{agents:[]}}
+    if (method === 'terminal.list') return {result:{terminals:[]}}
+    assert.fail(method)
+  }}
+  const roleSessions = {paper_writer:[{idea_id:'A',session_id:'closed-writer'}],
+    peer_reviewer:[{idea_id:'A',session_id:'closed-reviewer'}]}
+  await describeSessions(client,'w',roleSessions)
+  assert.deepEqual(roleSessions, JSON.parse(JSON.stringify(roleSessions)))
+  for (const [slot] of Object.values(roleSessions)) assert.equal(slot.available,false)
 })

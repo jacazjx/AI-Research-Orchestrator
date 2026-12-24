@@ -89,7 +89,9 @@ export async function describeSessions(client, workspaceId, directory) {
     const { chat, terminal } = resolve(inv, slot)
     // Read turn state on every refresh. A cancelled turn can leave its tab open.
     const state = chat?.chatStatus?.state || terminal?.state || inv.states.get(cleanId(slot.session_id))
-    slot.agentState = state
+    // Orca rejects the entire panel response for an explicit undefined value.
+    if (state == null) delete slot.agentState
+    else slot.agentState = state
     if (chat) {
       Object.assign(slot, { agent: chat.agent || null, ...await chatModel(client, chat),
         available: true, selected: chat.id === inv.snapshot.activeTabId })
@@ -97,7 +99,8 @@ export async function describeSessions(client, workspaceId, directory) {
       Object.assign(slot, { agent: terminal.agent, model: terminal.model, available: true })
     } else {
       Object.assign(slot, models.get(cleanId(slot.session_id))?.value)
-      slot.available = inv.incomplete ? undefined : false
+      if (inv.incomplete) delete slot.available
+      else slot.available = false
       slot.selected = false
     }
   }))
