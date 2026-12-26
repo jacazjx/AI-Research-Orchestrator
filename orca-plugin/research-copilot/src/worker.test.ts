@@ -769,6 +769,14 @@ test('manages the skill catalog without touching frozen runs', async () => {
     const baseline = await worker.request('skills.list', {})
     assert.equal(baseline.ok, true)
     assert.ok(baseline.skills.some((row: any) => row.id === 'evidence-audit'))
+    const paperdraw = baseline.skills.find(row => row.id === 'paperdraw')
+    assert.ok(paperdraw.builtin && paperdraw.enabled)
+    assert.equal(paperdraw.version, '1.1.0')
+    assert.equal(paperdraw.resources.includes('interface/installed.py'), false)
+    for (const file of ['roles/planner.md','scripts/figkit.py','scripts/figcheck.py','scripts/sheet.py',
+      'kinds/first-figure/pool/trustgen-f1.png','fonts/Lexend-Regular.ttf','fonts/Lexend-OFL.txt','LICENSE']) {
+      assert.ok(paperdraw.resources.includes(file),file)
+    }
     const form = { id: 'fixture-review', title: 'Review fixture', description: 'Review evidence',
       version: '1', source: 'Fixture', license: 'MIT', body: '# Original', editing: false }
     assert.equal((await worker.request('skills.save', form)).ok, true)
@@ -895,6 +903,10 @@ test('intake uses the same readable study files for each provider and honors dis
       const catalog = JSON.parse(fs.readFileSync(path.join(root, 'skills/index.json'), 'utf8'))
       const manifest = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf8'))
       assert.ok(!catalog.skills.some(s => s.id === 'grill-me'))
+      for (const author of ['story_architect','figure_designer']) {
+        assert.match(fs.readFileSync(path.join(root,'prompts/roles',author+'.md'),'utf8'), /- `paperdraw`/)
+      }
+      assert.doesNotMatch(fs.readFileSync(path.join(root,'prompts/roles/blind_ranker.md'),'utf8'), /paperdraw/)
       for (const { id, resources } of manifest.skills.filter(s => s.id !== 'grill-me' && s.resources?.length)) {
         const entry = catalog.skills.find(row => row.id === id)
         const body = fs.readFileSync(path.join(root, 'skills', entry.path), 'utf8')
@@ -919,6 +931,7 @@ test('intake uses the same readable study files for each provider and honors dis
     assert.ok(!fs.existsSync(path.join(edited.root, 'skills/grill-me')))
     assert.doesNotMatch(fs.readFileSync(path.join(edited.root, 'skills/index.json'), 'utf8'), /grill-me|Custom intake only/)
     fs.writeFileSync(library, JSON.stringify({ overrides: { 'grill-me': { enabled: false }, 'paper-policy': { enabled: false },
+      paperdraw: { enabled: false },
       'paper-review': { definition: { title: 'My review', body: 'My instructions' } } } }))
     const { root, prompt } = create('claude')
     assert.doesNotMatch(prompt, /grill-me|paper-policy/)
@@ -934,6 +947,13 @@ test('intake uses the same readable study files for each provider and honors dis
     assert.equal(guide, fs.readFileSync(path.join(pool, taste.path), 'utf8'))
     assert.match(fs.readFileSync(path.join(root, 'rules/writing.md'), 'utf8'), /revision.verify/)
     assert.ok(!fs.existsSync(path.join(root, 'skills/paper-policy')))
+    assert.ok(!fs.existsSync(path.join(root, 'skills/paperdraw')))
+    assert.doesNotMatch(prompt, /paperdraw/)
+    const designer = fs.readFileSync(path.join(root,'prompts/roles/figure_designer.md'),'utf8')
+    assert.doesNotMatch(designer, /paperdraw/)
+    assert.match(designer, /paper-architecture-diagram/)
+    assert.match(designer, /paper-figures-tables/)
+    assert.ok(fs.existsSync(path.join(edited.root,'skills/paperdraw/scripts/figcheck.py')))
     assert.ok(!fs.existsSync(path.join(root, 'skills/grill-me')))
     assert.equal(fs.readFileSync(path.join(root, 'skills/paper-review/SKILL.md'), 'utf8'), 'My instructions')
     assert.ok(fs.existsSync(path.join(root, 'skills/paper-review/references/issue-board.md')))
@@ -1163,7 +1183,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     const catalog = JSON.parse(cli('session1', ['skills']))
     assert.ok(!catalog.some(s => s.id === 'grill-me'))
     assert.doesNotMatch(cli('session2', ['prompt', 't0']), /grill-me|# 研究需求访谈/)
-    for (const id of [...portableSkills, 'paper-figures-tables']) {
+    for (const id of [...portableSkills, 'paper-figures-tables', 'paperdraw']) {
       assert.equal(catalog.find(s => s.id === id).path, 'skills/' + id + '/SKILL.md')
     }
     assert.ok(catalog.some(s => s.id === 'fixture-review'))

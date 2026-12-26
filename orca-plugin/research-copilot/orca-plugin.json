@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "research-copilot",
   "name": "ResearchCopilot",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Research agents share workspace memory and hand off tasks in Orca. View open branches, evidence and results in the project panel and Dashboard.",
   "engines": {
     "orca": ">=1.4.248"

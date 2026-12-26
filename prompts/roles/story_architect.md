@@ -124,6 +124,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 ## 推荐技能
 
 - `good-paper-taste` 先合上旧稿和模块清单，从系统限制与已有日志挖出能推翻直觉的贯穿案例与冲突，按读者追问排好逐节拉力、正附录裁切清单与唯一术语表。
+- `paperdraw` 规划全篇图表时参考 roles/planner.md，在蓝图里确定每张图表的结论、证据、栏宽和去向，总装时复查整页。
 - `paper-writing` 组织论证骨架、跨章节叙事结构与主线校准
 - `manuscript-writing` 检查故事冲突、篇幅分配与非技术报告结构
 - `anti-defensive-writing` 在蓝图阶段剔除防御性自辩与冗余铺垫

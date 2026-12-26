@@ -84,6 +84,7 @@
 - 规则拆分为通用必读的 [STATE.md](orca-plugin/research-copilot/STATE.md) 与按阶段按需注入的 `rules/`（`intake`、`claims`、`experiments`、`writing`、`solution`）和 [SCORING.md](orca-plugin/research-copilot/SCORING.md)，避免无关长文本稀释关键约束。
 - [GoodPaperTaste](orca-plugin/research-copilot/skills/good-paper-taste/SKILL.md) 贯穿 16 个角色，从系统约束推出可检验的预测，用对照、反例和代价组织论文。盲排员只依据匿名卡片判断。
 - 内置可自定义的共享技能库（`skills/`），支持在 Dashboard 中一键启停、编辑与新增，新建研究时自动快照隔离。
+- [PaperDraw](orca-plugin/research-copilot/skills/paperdraw/ORCA.md) 帮助故事大纲作者和图表设计师统筹首图、正文图表与附录，在成稿尺寸下比较候选并校对排版。默认沿用当前研究的角色与预算。
 
 ---
 
@@ -127,7 +128,7 @@ npm install --prefix "$HOME/.researchcopilot/orca-patch/tools" --ignore-scripts 
 python scripts/orca_dashboard_left_patch.py enable
 ```
 
-第一次应用后重启 Orca。以后，启用的 ResearchCopilot 插件在启动时检查版本。仅当版本变化且入口丢失时，插件才会重新应用补丁。写入成功后，若 Orca 启动尚未超过 90 秒，插件会请求关闭并重新启动一次。5 秒内未退出时会强制关闭，未保存的操作可能中断。使用中途加载插件不会强制重启。
+第一次应用后重启 Orca。以后，插件启动时检查版本。版本变化后，如果本机 Orca 尚未就绪，插件会依次等待 1 秒、2.5 秒和 5 秒重试状态查询。确认运行版本与安装版本一致且入口丢失后，才会写入一次补丁。写入成功后，若 Orca 启动尚未超过 90 秒，插件会请求关闭并重新启动一次。5 秒内未退出时会强制关闭，未保存的操作可能中断。超过 90 秒后只更新文件，左侧入口在下次正常重启后生效。
 
 原始页面按版本文件名保存在 `~/.researchcopilot/orca-patch/`。若新版界面结构不再匹配，插件会提示并保留原版，可继续使用右侧 Dashboard。入口依赖本机安装的 Python、Node.js 和已启用的插件。
 

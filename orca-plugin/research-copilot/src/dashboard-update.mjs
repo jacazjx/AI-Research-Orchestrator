@@ -4,6 +4,7 @@ import path from 'node:path'
 import { execFile, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
 
 const run = promisify(execFile)
 const patch = fileURLToPath(new URL('../tools/orca_dashboard_left_patch.py', import.meta.url))
@@ -35,7 +36,30 @@ async function restartDesktop(exe, pid) {
   child.unref()
 }
 
-export async function checkDashboardUpdate(orca, configFile, execute = run, restart = restartDesktop) {
+// The plugin can activate while the desktop's local status service is starting.
+// Only retry this read, never the renderer write or the restart.
+async function desktopPid(cli, version, execute, wait, log) {
+  const backoff = [1000, 2500, 5000]
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const {stdout} = await execute(cli, ['status','--environment','local','--json'],
+        {windowsHide:true, timeout:7000, encoding:'utf8'})
+      const {app, runtime} = JSON.parse(stdout).result
+      if (app?.running && !app.restarting && Number.isInteger(app.pid) && runtime?.appVersion &&
+          runtime.reachable !== false && (!runtime.state || runtime.state === 'ready')) {
+        return runtime.appVersion === version ? app.pid : null
+      }
+      throw new Error('Orca desktop not ready: ' + (runtime?.state || 'starting'))
+    } catch (error) {
+      if (attempt === backoff.length) throw error
+      log('Dashboard status attempt ' + (attempt + 1) + ' failed: ' + error.message +
+        '. Retrying in ' + backoff[attempt] + ' ms.')
+      await wait(backoff[attempt])
+    }
+  }
+}
+
+export async function checkDashboardUpdate(orca, configFile, execute = run, restart = restartDesktop, wait = delay) {
   const status = params => orca.host.call('statusBar.update', {id:indicator, ...params})
   try {
     if (!fs.existsSync(configFile)) return
@@ -44,15 +68,14 @@ export async function checkDashboardUpdate(orca, configFile, execute = run, rest
     const current = JSON.parse(fs.readFileSync(path.join(resources,'app.asar.unpacked','out','package.json'),'utf8'))
     if (current.version === config.version) return
     const cli = path.join(resources,'bin','orca.exe')
-    const opts = {windowsHide:true,timeout:15000,encoding:'utf8'}
-    const {stdout} = await execute(cli, ['status','--json'], opts)
-    const {app, runtime} = JSON.parse(stdout).result
-    if (!app.running || app.restarting || !Number.isInteger(app.pid) || runtime.appVersion !== current.version) return
     await status({text:'正在恢复科研总览',visible:true})
-    const result = await execute(config.python, [patch,'startup','--orca-resources',resources], {...opts,timeout:45000})
+    const pid = await desktopPid(cli, current.version, execute, wait, message => orca.log(message))
+    if (pid === null) return
+    const result = await execute(config.python, [patch,'startup','--orca-resources',resources],
+      {windowsHide:true, timeout:45000, encoding:'utf8'})
     if (result.stdout.split(/\r?\n/).includes('RESTART_REQUIRED')) {
       orca.log('Dashboard restored for Orca ' + current.version + '. Requesting a single startup restart.')
-      await restart(path.resolve(resources,'..','Orca.exe'), app.pid)
+      await restart(path.resolve(resources,'..','Orca.exe'), pid)
     }
   } catch (error) {
     orca.log('Dashboard update: ' + error.message)

@@ -199,6 +199,22 @@ PATCHES: list[tuple[str, str, str]] = [
 ]
 
 
+def dashboard_layout(text: str) -> tuple[str, str]:
+    """Edit the layout's public flags, independent of titlebar/status bar computations."""
+    matches = [m for m in re.finditer(r'\.useMemo\(\(\)=>\(\{activeView:([\w$]+),[^;]*?\}\),\[', text)
+               if 'showRightSidebarControls:' in m[0]]
+    if len(matches) != 1:
+        raise SystemExit(f"Expected one sidebar layout, found {len(matches)}")
+    original, view = matches[0][0], matches[0][1]
+    updated = original
+    for flag in ('rightSidebarOpen', 'showRightSidebarControls'):
+        updated, count = re.subn(rf'\b{flag}:[\w$]+(?=[,}}])',
+                                 lambda m: m[0] + f'&&{view}!==`research-dashboard`', updated)
+        if count != 1:
+            raise SystemExit(f"Expected one sidebar flag {flag}, found {count}")
+    return original, updated
+
+
 def modern_patches(text: str, panel: str) -> list[tuple[str, str, str]]:
     """Locate the navigation components by their UI roles, not minifier names."""
     def anchor(pattern: str) -> re.Match:
@@ -233,11 +249,7 @@ def modern_patches(text: str, panel: str) -> list[tuple[str, str, str]]:
         page[1] + '===`research-dashboard`?' + jsx + '(`div`,{className:`flex min-h-0 flex-1 flex-col overflow-hidden`,'
         '"data-research-copilot-dashboard":``,children:' + jsx + '(' + react + '.Suspense,{fallback:null,children:' +
         jsx + '(RCDash,{tabKey:`' + PLUGIN_TAB_KEY + '`,visible:!0})})}):null,')
-    layout = anchor(r'([\w$]+)=[\w$]+\(`activeView`\),[\w$]+=[\w$]+\(`sidebarOpen`\),[^;]{1,120}?[\w$]+\(`rightSidebarOpen`\)(?=,[\w$]+=[\w$]+\(`rightSidebarTab`\))')
-    hide = '&&' + layout[1] + '!==`research-dashboard`'
-    replace('hide right sidebar', layout[0], layout[0] + hide)
-    controls = anchor(r'([\w$]+)=[\w$]+\(' + re.escape(layout[1]) + r'\)(?=,[\w$]+=[\w$]+&&![\w$]+&&[\w$]+,[\w$]+=[\w$]+&&![\w$]+;return [\w$]+\.useMemo\(\(\)=>\(\{activeView:)')
-    replace('hide sidebar controls', controls[0], controls[0] + hide)
+    replace('hide right sidebar and controls', *dashboard_layout(text))
 
     settings = anchor(r'function [\w$]+\(\)\{return ([\w$]+)\.getState\(\)\.openSettingsPage\(\)\}')
     store = settings[1]

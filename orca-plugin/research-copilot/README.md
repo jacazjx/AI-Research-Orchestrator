@@ -5,7 +5,9 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 - **ResearchCopilot（项目科研工作台）**：右侧栏项目面板，展示并控制当前 Orca 项目中的研究运行。标题“科研工作台”右侧显示与 Orca 项目同名的项目名，下面以小字显示项目全局绝对地址。研究记录保存在项目 `.research/runs/<run_id>/`，面板只读取/操作同一份记录，关闭后重新打开不会丢失状态。
 - **Dashboard（全局科研工作台）**：应用本地补丁后，从 Orca 左侧导航栏打开全屏页面，显示跨项目的统计、列表和全局设置。
 
-## 0.6.1 在 Orca 中开展研究
+## 0.7.0 在 Orca 中开展研究
+
+本版新增 [PaperDraw v1.1](skills/paperdraw/ORCA.md)，支持全篇图表规划、候选图比较与成稿校对。Windows 左侧 Dashboard 已适配 Orca 1.4.323。更新后若本机服务尚未就绪，插件会自动重试状态查询，最多重试三次。
 
 工作台暂时无法读取完整详情时，会从磁盘读取当前计划、任务和研究方向。如果两次读取都失败，面板会标明正在显示上次成功读取的记录，并保留当时的更新时间。下次刷新成功后自动恢复完整视图。
 
@@ -117,7 +119,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 启用、停用、移除，并从已移除列表恢复。此处写入本机技能库，不修改安装包里的内置文件。
 移除可逆；恢复时沿用原启用状态。新增 ID 已存在时不会覆盖原技能。
 
-插件在 `skills/index.json` 登记 21 项内置技能。其中 `grill-me` 仅首个 Agent 可用，其余 20 项启用后由各角色共享。关闭 `grill-me` 后，新研究仍可通过入口角色的基本问题确认目标。
+插件在 `skills/index.json` 登记 22 项内置技能。其中 `grill-me` 仅首个 Agent 可用，其余 21 项启用后由各角色共享。关闭 `grill-me` 后，新研究仍可通过入口角色的基本问题确认目标。
 
 | 任务 | 可选技能 | 预期产出 |
 | --- | --- | --- |
@@ -141,6 +143,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 | 模拟评审、自查整篇论证 | `paper-review` | 按严重性排序的问题和解决条件。逐条回应与承诺核对使用 `revision-closure` |
 | 定位具体阅读障碍 | `writing-quality-check` | 位置、可能误读、修改建议与复读问题 |
 | 缺引与 BibTeX | `latex-citation-curator` | 分别记录书目字段和原文支持程度。通用数值与事实核对使用 `evidence-audit` |
+| 全文图表规划与校对 | [PaperDraw](skills/paperdraw/ORCA.md) | 统筹首图、正文和附录，比较候选，检查印刷尺寸及整页排版 |
 | 概念图与机制示意 | [paper-architecture-diagram](skills/paper-architecture-diagram/ORCA.md) | 生图构思、可编辑 PPTX、论文用 PDF/SVG，保持原构图简洁 |
 | 数据图表和图注 | `paper-figures-tables` | 可编辑来源、数值口径、成稿尺寸和版面检查 |
 | 判断规则的适用条件 | `paper-policy` | 来源、版本、稿件阶段、现有证据和人工待确认项 |
@@ -162,6 +165,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 - [manuscript-writing](skills/manuscript-writing/SKILL.md) 收录 Zhuang Liu 的[完整英文写作指南](skills/manuscript-writing/README.md)与[中文原版](skills/manuscript-writing/README_CN.md)。入口只补充技能头，保留原章节、示例和 LaTeX 命令。许可为 CC BY 4.0。
 - [literature-discovery](skills/literature-discovery/SKILL.md) 保留 Google DeepMind 的 OpenAlex 说明、实体索引、命令工具及 uv 和 credentials 前置说明（Apache 2.0）。[statistical-analysis](skills/statistical-analysis/SKILL.md) 保留 K-Dense 的统计分析技能、五份参考资料及假设检查脚本（MIT）。
 - [reproducibility-handoff](skills/reproducibility-handoff/SKILL.md) 收录 Orchestra Research 的三个 ARA 子技能（MIT）和 Yuan1z 的 nature-data（Apache 2.0）。[revision-closure](skills/revision-closure/SKILL.md) 与 [submission-preflight](skills/submission-preflight/SKILL.md) 保留项目原有用法，附上 DELONG-L 对应的完整参考资料（MIT）。
+- [PaperDraw v1.1](https://github.com/xzx34/PaperDraw/tree/v1.1) 来自 xzx34，遵循 Apache 2.0，TrustGen 参考图和字体的许可见[适配说明](skills/paperdraw/ORCA.md)。默认由现有角色选稿，不额外调用外部模型。新研究不会自动安装 Python 依赖。
 - [paper-architecture-diagram](skills/paper-architecture-diagram/SKILL.md) 采用 plbbl 的完整说明。因上游明确将图像排除在 MIT 许可之外，[参考图索引](skills/paper-architecture-diagram/references/README.md)与[示例索引](skills/paper-architecture-diagram/examples/README.md)链接到上游素材，需要联网查看。
 
 添加技能：创建 `skills/<id>/SKILL.md`，在索引填入
