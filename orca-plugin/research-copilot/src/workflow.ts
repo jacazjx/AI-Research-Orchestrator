@@ -18,21 +18,37 @@ const LEGACY_ENTRY = /^\s*human\s*-->\s*(?:limitation_extractor|idea_proposer)\b
 function forNewStudy(file: string) {
   let content = fs.readFileSync(file, 'utf8')
   if (workflowNodes(content)) return content
+  const current = fs.readFileSync(template, 'utf8')
   // Previous 13-role project templates link peer directly to meta. Only upgrade
   // the new snapshot. The project's source and frozen runs stay untouched.
   const peer = /^(\s*)peer_reviewer(?:\[.*?\])?\s*-->(?:\|[^|]+\|)?\s*meta_reviewer(?:\[.*?\])?\s*$/m
   if (!content.includes('blind_ranker') && peer.test(content)) {
-    const links = fs.readFileSync(template, 'utf8').split(/\r?\n/).filter(line =>
+    const links = current.split(/\r?\n/).filter(line =>
       /^\s*(?:peer_reviewer\[|blind_ranker -->)/.test(line))
     content = content.replace(peer, () => links.join('\n'))
   }
+  const mermaidBlock = content.split('```mermaid')[1]?.split('```')[0] || ''
+  if (!mermaidBlock.includes('story_architect') && mermaidBlock.includes('subgraph writing[')) {
+    const writingBlock = current.match(/  subgraph writing\[[\s\S]*?  end/)?.[0]
+    if (writingBlock) {
+      content = content.replace(/  subgraph writing\[[\s\S]*?  end/, () => writingBlock)
+    }
+    const metaRoutes = current.split(/\r?\n/).filter(line =>
+      /^\s*meta_reviewer -->\|[^|]+\|\s*(?:story_architect|figure_designer|paper_writer)\b/.test(line))
+    const auditRoutes = current.split(/\r?\n/).filter(line =>
+      /^\s*release_auditor -->\|[^|]+\|\s*(?:story_architect|figure_designer|paper_writer)\b/.test(line))
+    content = content
+      .replace(/^(\s*research_intake -->\|[^|]+\|\s*)paper_writer\b/m, '$1story_architect')
+      .replace(/^(\s*analysis_critic -->\|[^|]+\|\s*)paper_writer\b/m, '$1story_architect')
+      .replace(/^\s*meta_reviewer -->\|[^|]+\|\s*paper_writer\b.*$/m, () => metaRoutes.join('\n'))
+      .replace(/^\s*release_auditor -->\|[^|]+\|\s*paper_writer\b.*$/m, () => auditRoutes.join('\n'))
+  }
   const review = 'paper_editor -->|清晰可读且证据对齐，送审| peer_reviewer'
   if (content.includes(review) && !graphFor(content).routes.paper_editor.includes('analysis_coder')) {
-    const back = fs.readFileSync(template, 'utf8').split('\n').find(line => line.includes('paper_editor -->|缺乏值得成文'))
+    const back = current.split('\n').find(line => line.includes('paper_editor -->|缺乏值得成文'))
     content = content.replace(review, back.trim() + '\n  ' + review)
   }
   if (!content.includes('3. **轮次熔断自动转向（不靠停机解决僵局）**')) return content
-  const current = fs.readFileSync(template, 'utf8')
   const rule = current.split('\n').find(line => line.startsWith('3. **按原因返工'))
   const shortcut = current.split('\n').find(line => line.includes('paper_editor -->|仅限已放行稿'))
   const updated = content
@@ -63,7 +79,8 @@ const origins = {
   idea_proposer: [408,118], novelty_critic: [408,224],
   experiment_coder: [588,118], experiment_critic: [588,224],
   analysis_coder: [768,118], analysis_critic: [768,224],
-  paper_writer: [948,118], paper_editor: [948,224],
+  story_architect: [948,112], figure_designer: [948,166],
+  paper_writer: [948,220], paper_editor: [948,274],
   peer_reviewer: [1128,118], blind_ranker: [1128,178], meta_reviewer: [1128,238],
   release_packager: [1308,118], release_auditor: [1308,224]
 }
@@ -239,7 +256,7 @@ export function reassignStudy(dir: string, roles: string[], agent: string, model
 function studyPhase(role: string) {
   if (role?.startsWith('experiment_')) return 'experimentation'
   if (role?.startsWith('analysis_')) return 'ablation'
-  if (role?.startsWith('paper_')) return 'drafting'
+  if (role?.startsWith('paper_') || role === 'story_architect' || role === 'figure_designer') return 'drafting'
   if (role === 'peer_reviewer' || role === 'blind_ranker') return 'review'
   if (role === 'meta_reviewer') return 'meta_review'
   if (role?.startsWith('release_')) return 'integrity'
@@ -266,11 +283,16 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
   const state = current(dir), plan = readPlan(dir), problem = readProblem(dir)
   const graphFile = path.join(dir, 'WORKFLOW.md')
   const roster = includeLessons && fs.existsSync(path.join(dir, 'roles.json')) ? readRoster(dir) : null
-  // Studies created before intake or blind_ranker keep their original role roster.
+  const rawGraph = includeLessons && fs.existsSync(graphFile) ? fs.readFileSync(graphFile, 'utf8') : ''
+  const mermaid = rawGraph.split('```mermaid')[1]?.split('```')[0] || ''
+  const hasEdge = (id: string) => new RegExp('\\b' + id + '(?:\\[[^\\]]*\\])?\\s*-->|-->\\s*(?:\\|[^|]+\\|\\s*)?' + id + '\\b').test(mermaid)
+  // Studies created before intake, blind_ranker, or the 3-author writing team keep their original role roster.
   let roleLabels = { ...WORKFLOW_ROLES }
-  if (roster?.idea_proposer && !roster.research_intake) delete roleLabels.research_intake
-  if (roster?.idea_proposer && !roster.blind_ranker) delete roleLabels.blind_ranker
-  const graph = includeLessons && fs.existsSync(graphFile) ? graphFor(fs.readFileSync(graphFile, 'utf8'), roleLabels) : null
+  if (roster?.idea_proposer && !roster.research_intake && !hasEdge('research_intake')) delete roleLabels.research_intake
+  if (roster?.idea_proposer && !roster.blind_ranker && !hasEdge('blind_ranker')) delete roleLabels.blind_ranker
+  if (roster?.idea_proposer && !roster.story_architect && !hasEdge('story_architect')) delete roleLabels.story_architect
+  if (roster?.idea_proposer && !roster.figure_designer && !hasEdge('figure_designer')) delete roleLabels.figure_designer
+  const graph = rawGraph ? graphFor(rawGraph, roleLabels) : null
   if (graph?.layout) roleLabels = workflowLabels(graph.layout)
   const agents = roster && Object.fromEntries(Object.entries(roleLabels).map(([role, label]) => {
     const entry = roster[role] || {}

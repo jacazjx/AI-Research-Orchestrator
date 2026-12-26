@@ -1,6 +1,6 @@
-# 工作区共享记忆规范 v9（所有角色必读）
+# 工作区共享记忆规范 v11（所有角色必读）
 
-本研究由前置立项官 `research_intake`、6 阶段 × 2 个博弈角色与独立盲排员 `blind_ranker` 共享项目根目录（`blind_ranker` 仅读脱敏盲排包），并在 `.research/runs/<run_id>/` 下协作。本文件只写所有角色都要遵守的规则。与你的角色相关的专项规则由任务提示列出，位于研究目录的 `rules/` 和 `SCORING.md`，不相关的不必读。
+本研究由前置立项官 `research_intake`、6 个科研阶段（04 写作阶段含 `story_architect`、`figure_designer`、`paper_writer` 三作者协作组与独立反方 `paper_editor`，其余阶段为正反双 Agent）与独立盲排员 `blind_ranker`（共 16 个角色）共享项目根目录（`blind_ranker` 仅读脱敏盲排包），并在 `.research/runs/<run_id>/` 下协作。本文件只写所有角色都要遵守的规则。与你的角色相关的专项规则由任务提示列出，位于研究目录的 `rules/` 和 `SCORING.md`，不相关的不必读。
 
 | 文件 | 回答的问题 | 写入规则 |
 | --- | --- | --- |
@@ -13,15 +13,21 @@
 
 ## 自主执行
 
-- 只有 `research_intake` 与用户对话。任务进入 01–06 后，常规研究决策（改方案、修错误、负结果后换方向、补实验、改稿）由角色按契约和证据自主完成，不向用户请示。
+- 只有 `research_intake` 与用户对话。任务进入 01–06 后，常规研究决策（改方案、修错误、负结果后换方向、补实验、改论文）由角色按契约和证据自主完成，不向用户请示。
 - 单个方案失败时退回 `idea_proposer` 换新 `idea_id`，不要在没有其他活跃分支时 `stop`。
 - 只有缺凭据或私有数据、触达硬预算、用户启用的 `checkpoints`，或确需放宽 `problem.json` 红线时才用 `wait`。
 
 ## 公共工作区
 
-- 源码写 `./src/`，论文写 `./manuscript/`，文献写 `./literature/`，原始日志写 `./logs/<run_id>/<task_id>/`。
+- 源码写 `./src/`，论文与写作蓝图写 `./manuscript/`，文献写 `./literature/`，原始日志写 `./logs/<run_id>/<task_id>/`。
 - `.research/runs/<run_id>/artifacts/<task_id>/` 只放本任务的 `result.json`、评议报告和 CSV 索引，用项目根相对路径引用公共目录。
 - 并行修改 `./src/` 公共模块时用 `orca worktree create` 隔离。
+
+## 让每次交接仍然回答原问题
+
+除独立阅读和盲排外，接手时直接核对 problem.research_question 和 protocol。先看当前工作能改变哪个选择，再看上游建议。交接漏掉条件时主动恢复。已约定主比较的研究按 [主张规则](rules/claims.md) 记录实测范围。短程领先只决定复验顺序，保留能推翻当前解释的对照。用户无需监看或提醒。
+
+交接的 request 首句用通俗话写出下一项具体行动和目的，侧栏会直接显示。只在探索任务的 next 项里加 `"explore":{"why":"排除统计量造成的低分","return_when":"同权重配对评估后回到正式比较"}`。复核时按返回条件结束或改派，勿将探索当作主结果。盲排和独立初读的任务说明仍只给规定的材料。
 
 ## 契约与合规门禁
 
@@ -30,14 +36,15 @@
 ## 轮次与独立
 
 - 每个任务带 `round`。进入新阶段归 1，裁判打回同一 `idea_id` 时加 1，达到 `max_stage_rounds` 后须退回上游或换新 `idea_id`。子集升全集（`scale_to_fullset: true`）和查新换新 `idea_id` 时重置为 1。
+- 04 写作阶段三作者（`story_architect`、`figure_designer`、`paper_writer`）之间的顺推与有界回退协商不消耗编辑博弈轮次，但每个写作子阶段最多允许 2 轮内部回退协商，避免死循环。
 - 实现错误、分析计算错误、局部勘误和打包缺件按下文 fix 处理，不消耗科学轮次。
-- 认领时系统拦截同候选跨跳自审：裁判、审稿、盲排和审计角色不能复用同候选作者、编码或前期评审的会话。
+- 认领时系统拦截同候选跨跳自审：裁判、审稿、盲排和审计角色不能复用同候选写作三人组、编码或前期评审的会话。
 
 ## 读取、认领与更新
 
 盲排员仅按任务提示依次运行 `node state.mjs blind <task_id>`、`node state.mjs claim <task_id> blind_ranker <rev>`、`node state.mjs rank <task_id> <rev>`。只读盲排包并写 ranking.json。系统生成 result.json、恢复交接上下文并发送给元评审。以下通用读取步骤不适用于盲排员。
 
-进入研究目录（需 Node.js 18+）。独立初读任务先执行 show 和 claim，仅阅读指定页面或稿件。首页编辑提交 page_read，全文编辑、同行和元评审提交 first_read，之后再查 problem、plan、show 和上游证据。具体格式见写作规则与评审规范。
+进入研究目录（需 Node.js 18+）。独立初读任务先执行 show 和 claim，仅阅读指定页面或稿件。首页编辑提交 page_read，全文编辑、同行和元评审提交 first_read（全文编辑同时填写只看图表测试 `figure_skim`），之后再查 problem、plan、show 和上游证据。具体格式见写作规则与评审规范。
 
 1. `node state.mjs problem` 读契约，`node state.mjs plan` 读待办，`node state.mjs show` 读 `rev`、任务和会话；
 2. 按需 `node state.mjs lessons`、`node state.mjs events`、`node state.mjs skills`、`node state.mjs contacts <role>`；
@@ -55,11 +62,13 @@
 | implementation / design | experiment_coder | 实现偏离协议 / 对照设计不足。实验裁判退回工程师必须二选一 |
 | analysis | analysis_coder | 原始数据有效，修正计算或解释 |
 | hypothesis | idea_proposer | 正确实现下的证据推翻假设 |
-| writing / erratum | paper_writer | 实质修稿 / 不改变方法、对照、数据和结论的局部勘误 |
+| story | story_architect | 故事主线、论证结构、正附录取舍、大修统筹或技术报告味整改 |
+| figure | figure_designer | 图表可读性、图型选择、图源可编辑性、标注或图注缺漏 |
+| writing / erratum | paper_writer | 局部正文措辞、符号引文修稿 / 不改变方法、对照、数据和结论的局部勘误 |
 | review / packaging | peer_reviewer / release_packager | 复审依据不当 / 清单或打包缺漏 |
 
 只沿 WORKFLOW.md 允许的方向交接。同一错误重复出现时换一种修复方法，只重算受影响项。
 
 ## 交接与自动派发
 
-提交 `handoff` 后即可结束本轮。插件每 20 秒检查一次新任务，按 `roles.json` 的分工自动启动接手角色：同一分支已有空闲会话的角色继续用原会话，评审、盲排和首页试读总是新开会话。10 分钟内无人认领会重新派发一次，仍无人认领时通知用户。不要自己运行 `orca agent launch` 或 `orca agent send` 启动下游，否则会重复派发。
+提交 `handoff` 后即可结束本轮。插件每 20 秒检查一次新任务，按 `roles.json` 的分工自动启动接手角色：普通阶段延续同分支空闲会话；评审、盲排、编辑选故事/试读/全文初读，以及**重定故事骨架、大修重构或按新蓝图重写全文**总是新开干净会话，避免被历史噪音带偏。10 分钟内无人认领会重新派发一次，仍无人认领时通知用户。不要自己运行 `orca agent launch` 或 `orca agent send` 启动下游，否则会重复派发。

@@ -51,12 +51,28 @@ const generalComparison = () => ({
 function writeReview(root, task, file, data) {
   fs.writeFileSync(path.join(root, 'artifacts', task.id, file), JSON.stringify(data))
 }
-const firstRead = { manuscript_version: 'paper-v2', takeaway: 'Latency', objection: 'Simpler controller?', locator: 'Table 3' }
+const firstRead = { manuscript_version: 'paper-v2', figure_skim: 'Fig. 1 shows bottleneck and contrast clearly', takeaway: 'Latency', objection: 'Simpler controller?', locator: 'Table 3' }
 const questions = [{id:'C1',claim:'Lower latency',alternative:'Smaller batches',control:'Fixed batch',falsifier:'No gap'}]
 const fix = kind => ({kind, issue:'Wrong units', verify:'Compare raw seconds'})
 const pageRead = {hook:'An idle client', lost:'Notation in paragraph 2', remembered:'Spare time',
   objection:'Could a fixed allocation suffice?', cut:'Solver defaults'}
-const storySteps = 'paper_editor paper_writer paper_editor paper_writer'
+const blueprintFixture = {
+  file: 'manuscript/blueprint.md',
+  conflict: 'Static batching stalls tail latency even at minimum model width',
+  running_example: 'Round 7 latency trace in artifacts/paired.csv',
+  sections: [
+    { title: 'Introduction', question: 'Why does latency stay high?', next_hook: 'What caps single-client speedups?' },
+    { title: 'Method', question: 'What minimal action lowers tail latency?', next_hook: 'When does a fixed rule match it?' },
+    { title: 'Evaluation', question: 'Under which conditions does it win?', next_hook: 'What choice should practitioners make?' }
+  ],
+  appendix_cuts: ['Per-seed engineering diagnostics moved to Appendix B'],
+  lexicon: [{ term: 'adaptive batch split', symbol: 'b_i', meaning: 'Per-round dynamic batch size' }],
+  figures: [{ id: 'Fig. 1', role: 'opening', kind: 'derivation', question: 'Why does fixed batching stall?' }],
+  claim_ids: ['C1']
+}
+// Visual-first 3-author + editor writing cycle (after entering story_architect):
+// pitch -> select -> blueprint -> opening_figure -> opening -> read -> figures -> draft -> integrate
+const storySteps = 'paper_editor story_architect figure_designer paper_writer paper_editor figure_designer paper_writer story_architect'
 function packageFixture(root, task) {
   const folder = path.join(root,'deliverables',path.basename(root),task.id)
   const files = {pdf:'paper.pdf',latex:'paper.tex',bibliography:'refs.bib',figure:'plot.pdf',
@@ -80,8 +96,14 @@ function taskData(task, to) {
   return {
     options:['Spare time','Throughput'].map(angle => ({angle, hook:'Idle time', comparison:'Same budget', takeaway:angle, claim_ids:['C1']})),
     choice:'Spare time', reason:'Explains the gap', page:'manuscript/opening.md',
+    blueprint: blueprintFixture,
+    feedback: 'Align section 2 hook with Fig. 1',
+    visual_check: 'Checked rendered figure at column width; labels crisp and legible',
+    cohesion_check: 'Checked narrative flow, appendix cuts, and unified lexicon across text and figures',
+    report_smell_check: 'Verified section-to-section pull, clean main body, and no internal IDs or defensive padding',
     figure:{derivation:'An algebraic example in paragraph 1'}, preview:'manuscript/draft.md',
     objection:'Weak contrast', missing_evidence:'Matched comparison',
+    ...(task.role === 'experiment_critic' && {outcome:'supported'}),
     questions, control_check:'Fixed batch on identical inputs',
     known_answer_check: { fixture:'src/checks/A.1', command:'python src/checks/A.1/run.py',
       stages:['load','decide','report'], rerun:true, passed:true, comparisons:'src/eval/comparisons.json' },
@@ -90,7 +112,8 @@ function taskData(task, to) {
     manuscript_version:'paper-v2', story:{claim_ids:['C1'], title:'Batch selection', question:'Latency?',
       mechanism:'Batch size', main_comparison:'Fixed', boundary:'CPU', mechanism_figure:'Figure 1',
       difficulty:'Static batching', implication:'Lower latency on CPU only', emphasis:'method: Section 3', discussion:'Section 6'},
-    verdict: task.writing?.phase === 'read' ? 'expand' : task.story && to === 'paper_writer' ? 'revise' : 'approve_review', reader_summary:'Lower latency', figure_readback:'Figure 1', claim_check:'Table 3',
+    verdict: task.writing?.phase === 'read' ? 'expand' : task.story && ['story_architect','figure_designer','paper_writer'].includes(to) ? 'revise' : 'approve_review',
+    reader_summary:'Lower latency', figure_readback:'Figure 1', claim_check:'Table 3',
     major_count:0, rebuttal_verified:true, story_verified:true
   }
 }
@@ -149,7 +172,13 @@ function finishEvidence(root, task, step, index = 0, to) {
     if (task.role === 'release_packager') packageFixture(root,task)
     const data = taskData(task, to)
     if (task.role === 'paper_editor' && task.story) data.manuscript_version = task.manuscript_version
-    if (task.role === 'paper_writer' && task.fix) data.manuscript_version = 'paper-v3'
+    if (['paper_writer', 'story_architect'].includes(task.role) && (task.fix || task.writing?.revision_origin)) {
+      const prior = task.writing?.revision_origin?.version || task.manuscript_version || 'paper-v2'
+      const num = Number(prior.match(/(\d+)$/)?.[1] || 2)
+      data.manuscript_version = 'paper-v' + (num + 1)
+    } else if (task.role === 'story_architect' && task.writing?.phase === 'integrate' && task.manuscript_version) {
+      data.manuscript_version = task.manuscript_version
+    }
     writeReview(root, task, 'result.json', { task_id: task.id, role: task.role, idea_id: task.idea_id, summary: 'ok', data })
     return rel
   }
@@ -181,7 +210,7 @@ function create(t) {
   fs.mkdirSync(path.join(root,'src','checks','A.1'), {recursive:true})
   fs.mkdirSync(path.join(root,'src','eval'), {recursive:true})
   fs.writeFileSync(path.join(root,'src','eval','comparisons.json'), JSON.stringify({comparisons:[]}))
-  for (const name of ['opening.md','draft.md']) fs.writeFileSync(path.join(root,'manuscript',name), '# Example')
+  for (const name of ['opening.md','draft.md','blueprint.md']) fs.writeFileSync(path.join(root,'manuscript',name), '# Example')
   fs.writeFileSync(path.join(root,'artifacts/paired.csv'), 'claim,delta\nC1,-1')
   const step = (action, fields = {}, index = 0) => {
     const s = current(root), task = s.tasks[index]
@@ -204,8 +233,8 @@ function create(t) {
   return { root, step, pass, routes }
 }
 
-test('all 14 roles (intake + 6x2 adversarial + blind_ranker) have a path from the user to delivery, with zero loops back to intake', () => {
-  assert.equal(Object.keys(roles).length, 14)
+test('all 16 roles (intake + 3+1 writing studio + adversarial stages + blind_ranker) have a path from the user to delivery, with zero loops back to intake', () => {
+  assert.equal(Object.keys(roles).length, 16)
   const routes = routesFor(workflow, roles)
   assert.deepEqual(routes.human, ['research_intake'])
   // No downstream role may ever route back to research_intake.
@@ -433,31 +462,42 @@ test('cross-hop independence blocks author, coder, or prior reviewer sessions on
   step('claim', { actor: 's-ana-coder' })
   step('handoff', { actor: 's-ana-coder', next: [{ role: 'analysis_critic', idea_id: 'A.1', request: 'critique' }] })
   step('claim', { actor: 's-ana-critic' })
-  step('handoff', { actor: 's-ana-critic', next: [{ role: 'paper_writer', idea_id: 'A.1', request: 'draft' }] })
-  step('claim', { actor: 's-writer' })
+  step('handoff', { actor: 's-ana-critic', next: [{ role: 'story_architect', idea_id: 'A.1', request: 'pitch story' }] })
+  step('claim', { actor: 's-architect' })
+  const roleActor = { story_architect: 's-architect', figure_designer: 's-designer', paper_writer: 's-writer', paper_editor: 's-editor' }
   for (const role of storySteps.split(' ')) {
     const t = current(root).tasks[0]
     if (t.writing.phase === 'read') step('page_read', {actor:t.owner,...pageRead})
-    step('handoff',{actor:t.owner,next:[{role,idea_id:'A.1',request:'Prepare opening'}]})
-    step('claim',{actor:role==='paper_writer'?'s-writer':'s-editor'})
+    step('handoff',{actor:t.owner,next:[{role,idea_id:'A.1',request:'Prepare manuscript'}]})
+    step('claim',{actor:roleActor[role]})
   }
-  step('handoff', { actor: 's-writer', next: [{ role: 'paper_editor', idea_id: 'A.1', request: 'edit' }] })
+  step('handoff', { actor: 's-architect', next: [{ role: 'paper_editor', idea_id: 'A.1', request: 'edit' }] })
+  // Cross-hop: none of the three writing authors can claim paper_editor.
+  assert.throws(() => step('claim', { actor: 's-architect' }), /不同会话|story_architect/)
+  assert.throws(() => step('claim', { actor: 's-designer' }), /figure_designer/)
+  assert.throws(() => step('claim', { actor: 's-writer' }), /paper_writer/)
   step('claim', { actor: 's-editor' })
   step('first_read', {actor:'s-editor', ...firstRead})
   step('handoff', { actor: 's-editor', next: [{ role: 'peer_reviewer', idea_id: 'A.1', request: 'review' }] })
-  // Cross-hop: writer cannot claim peer_reviewer even though editor was sender.
+  // Cross-hop: none of the writing team can claim peer_reviewer even though editor was sender.
+  assert.throws(() => step('claim', { actor: 's-architect' }), /story_architect/)
+  assert.throws(() => step('claim', { actor: 's-designer' }), /figure_designer/)
   assert.throws(() => step('claim', { actor: 's-writer' }), /paper_writer/)
   const pr = step('claim', { actor: 's-peer' }).tasks[0]
   const prEv = finishEvidence(root, pr, (a, f) => step(a, { actor: 's-peer', ...f }))
   step('handoff', { actor: 's-peer', evidence: prEv, next: [{ role: 'blind_ranker', idea_id: 'A.1', request: 'rank' }] })
-  // Cross-hop: writer, editor and peer reviewer cannot claim blind_ranker.
+  // Cross-hop: writing team, editor and peer reviewer cannot claim blind_ranker.
+  assert.throws(() => step('claim', { actor: 's-architect' }), /story_architect/)
+  assert.throws(() => step('claim', { actor: 's-designer' }), /figure_designer/)
   assert.throws(() => step('claim', { actor: 's-writer' }), /paper_writer/)
   assert.throws(() => step('claim', { actor: 's-editor' }), /paper_editor/)
   assert.throws(() => step('claim', { actor: 's-peer' }), /不同会话|peer_reviewer/)
   const br = step('claim', { actor: 's-ranker' }).tasks[0]
   const brEv = finishEvidence(root, br, (a, f) => step(a, { actor: 's-ranker', ...f }))
   step('handoff', { actor: 's-ranker', evidence: brEv, next: [{ role: 'meta_reviewer', idea_id: 'A.1', request: 'meta' }] })
-  // Cross-hop: writer, editor, peer reviewer and blind ranker cannot claim meta_reviewer.
+  // Cross-hop: writing team, editor, peer reviewer and blind ranker cannot claim meta_reviewer.
+  assert.throws(() => step('claim', { actor: 's-architect' }), /story_architect/)
+  assert.throws(() => step('claim', { actor: 's-designer' }), /figure_designer/)
   assert.throws(() => step('claim', { actor: 's-writer' }), /paper_writer/)
   assert.throws(() => step('claim', { actor: 's-editor' }), /paper_editor/)
   assert.throws(() => step('claim', { actor: 's-peer' }), /不同会话|peer_reviewer/)
@@ -467,9 +507,11 @@ test('cross-hop independence blocks author, coder, or prior reviewer sessions on
   step('handoff', { actor: 's-meta', evidence: mrEv, next: [{ role: 'release_packager', idea_id: 'A.1', request: 'pack' }] })
   step('claim', { actor: 's-packager' })
   step('handoff', { actor: 's-packager', next: [{ role: 'release_auditor', idea_id: 'A.1', request: 'audit' }] })
-  // Cross-hop: experiment_coder, analysis_coder, paper_writer cannot claim release_auditor.
+  // Cross-hop: experiment_coder, analysis_coder, and writing trio cannot claim release_auditor.
   assert.throws(() => step('claim', { actor: 's-exp-coder' }), /experiment_coder/)
   assert.throws(() => step('claim', { actor: 's-ana-coder' }), /analysis_coder/)
+  assert.throws(() => step('claim', { actor: 's-architect' }), /story_architect/)
+  assert.throws(() => step('claim', { actor: 's-designer' }), /figure_designer/)
   assert.throws(() => step('claim', { actor: 's-writer' }), /paper_writer/)
   step('claim', { actor: 's-auditor' })
   assert.equal(step('deliver', { actor: 's-auditor' }).status, 'completed')
@@ -528,7 +570,8 @@ test('every adversarial loop and transition rejoins the study and a parallel can
       const task = current(root).tasks[0]
       visited.add(task.role + '>' + to)
       const evidence = finishEvidence(root, task, (a, f, idx) => step(a, { actor: owner, ...f }, idx), 0, to)
-      const repair = task.role === 'paper_editor' && task.story && to === 'paper_writer' ? fix('writing')
+      const fixKind = { story_architect: 'story', figure_designer: 'figure', paper_writer: 'writing' }[to]
+      const repair = task.role === 'paper_editor' && task.story && fixKind ? fix(fixKind)
         : task.role === 'experiment_critic' && to === 'experiment_coder' ? fix('design') : undefined
       step('handoff', { actor: owner, evidence, next: [{ role: to, request: 'evaluate', idea_id: 'cand-0', fix:repair }] })
       owner = actorFor(to)
@@ -538,14 +581,20 @@ test('every adversarial loop and transition rejoins the study and a parallel can
   walk('idea_proposer novelty_critic idea_proposer novelty_critic experiment_coder experiment_critic experiment_coder experiment_critic')
   walk('idea_proposer novelty_critic experiment_coder experiment_critic analysis_coder analysis_critic analysis_coder analysis_critic')
   walk('idea_proposer novelty_critic experiment_coder experiment_critic analysis_coder analysis_critic experiment_coder experiment_critic analysis_coder analysis_critic')
-  walk('paper_writer paper_editor analysis_coder analysis_critic')
-  walk('paper_writer ' + storySteps + ' paper_editor paper_writer paper_editor peer_reviewer blind_ranker meta_reviewer peer_reviewer blind_ranker meta_reviewer')
-  walk('paper_writer paper_editor peer_reviewer blind_ranker meta_reviewer analysis_coder analysis_critic paper_writer ' + storySteps + ' paper_editor')
-  walk('peer_reviewer blind_ranker meta_reviewer experiment_coder experiment_critic analysis_coder analysis_critic paper_writer ' + storySteps + ' paper_editor')
-  walk('peer_reviewer blind_ranker meta_reviewer release_packager release_auditor release_packager release_auditor paper_writer paper_editor')
+  walk('story_architect paper_editor analysis_coder analysis_critic')
+  // Full 3-author flow + internal pushbacks (figure_designer->story_architect, paper_writer->figure_designer, paper_writer->story_architect)
+  // + story_architect->paper_writer direct branch + editor triage (story / figure / writing).
+  walk('story_architect paper_editor story_architect figure_designer story_architect figure_designer paper_writer paper_editor figure_designer paper_writer figure_designer paper_writer story_architect paper_editor')
+  walk('paper_writer paper_editor figure_designer paper_writer paper_editor peer_reviewer blind_ranker meta_reviewer peer_reviewer blind_ranker meta_reviewer')
+  walk('story_architect paper_writer story_architect paper_editor story_architect paper_writer story_architect paper_editor peer_reviewer blind_ranker meta_reviewer figure_designer paper_writer paper_editor')
+  walk('peer_reviewer blind_ranker meta_reviewer paper_writer paper_editor peer_reviewer blind_ranker meta_reviewer analysis_coder analysis_critic story_architect ' + storySteps + ' paper_editor')
+  walk('peer_reviewer blind_ranker meta_reviewer experiment_coder experiment_critic analysis_coder analysis_critic story_architect ' + storySteps + ' paper_editor')
+  walk('peer_reviewer blind_ranker meta_reviewer release_packager release_auditor release_packager release_auditor story_architect paper_writer story_architect paper_editor')
+  walk('peer_reviewer blind_ranker meta_reviewer release_packager release_auditor figure_designer paper_writer paper_editor')
+  walk('peer_reviewer blind_ranker meta_reviewer release_packager release_auditor paper_writer paper_editor')
   walk('peer_reviewer blind_ranker meta_reviewer release_packager release_auditor experiment_coder experiment_critic')
   // Verify the other one-way mid-stream shortcuts from research_intake exist on the graph:
-  for (const shortcut of ['novelty_critic', 'experiment_coder', 'analysis_coder', 'paper_writer']) {
+  for (const shortcut of ['novelty_critic', 'experiment_coder', 'analysis_coder', 'story_architect']) {
     visited.add('research_intake>' + shortcut)
     assert.ok(routes.research_intake.includes(shortcut))
   }
@@ -567,7 +616,7 @@ test('every adversarial loop and transition rejoins the study and a parallel can
   step('claim', { actor: aOwner }, 0)
   const aEv = finishEvidence(root, current(root).tasks[0], (a, f, idx) => step(a, { actor: aOwner, ...f }, idx), 0)
   step('handoff', { actor: aOwner, evidence: aEv, next: [{ role: 'analysis_critic', request: 'check', idea_id: 'A' }] }, 0)
-  const main = ('analysis_critic paper_writer ' + storySteps + ' paper_editor peer_reviewer blind_ranker meta_reviewer release_packager release_auditor').split(' ')
+  const main = ('analysis_critic story_architect ' + storySteps + ' paper_editor peer_reviewer blind_ranker meta_reviewer release_packager release_auditor').split(' ')
   for (const [i, role] of main.entries()) {
     aOwner = actorFor(role)
     const s = step('claim', { actor: aOwner }, 1)
@@ -606,6 +655,113 @@ function moveStudy(root, step, to, fields = {}, patch = {}) {
   return step('claim').tasks[0]
 }
 
+const primary = {subject:'最小档设备',metric:'准确率',cutoff:'末五轮',control:'直接融合'}
+const reading = { comparison:'K200', observation:'最小档下降 0.21 点', evidence:'artifacts/paired.csv',locator:'最小档第 2 行' }
+function directionStudy(t) {
+  const fixture = create(t), {root,step,routes} = fixture
+  fs.mkdirSync(path.join(root,'skills'))
+  fs.writeFileSync(path.join(root,'skills/index.json'),JSON.stringify({skills:[]}))
+  snapshotWorkflow(root,{},workflow,{routes,conditions:{}})
+  step('claim')
+  step('brief',{title:'设备',research_goal:'最小档获益吗？',protocol:{target:primary}})
+  const comparisons = [
+    {id:'K30',...primary,cutoff:'第 26–30 轮'},
+    {id:'K200',...primary},
+    {id:'all',...primary,subject:'全网'},
+    {id:'speed',...primary,metric:'耗时'},
+    {id:'weak',...primary,control:'不训练'}
+  ]
+  const save = () => fs.writeFileSync(path.join(root,'src/eval/comparisons.json'), JSON.stringify({comparisons}))
+  save()
+  return {...fixture, comparisons,save,move:(role,patch={},fields={}) => moveStudy(root,step,role,fields,patch)}
+}
+
+test('a shortened handoff cannot replace the target population, metric or control, even if the file is rewritten', t => {
+  const {root,move,comparisons,save} = directionStudy(t)
+  const coder = move('experiment_coder',{}, {request:'优化平均值'})
+  assert.match(taskPrompt(root,coder),/最小档设备/)
+  assert.throws(()=>move('experiment_critic'),/data.reading/)
+  for (const [comparison,key] of [['all','subject'],['speed','metric'],['weak','control']]) {
+    const critic = move('experiment_critic',{reading:{...reading,comparison}})
+    assert.deepEqual(critic.inquiry.reading.issues,[key])
+    assert.throws(()=>move('analysis_coder'),/未回答原问题/)
+    if (key === 'subject') {
+      comparisons[2].subject = primary.subject
+      save()
+      assert.throws(()=>move('analysis_coder'),/已改变/)
+    }
+    move('experiment_coder',{}, {fix:fix('implementation')})
+  }
+  move('experiment_critic',{reading})
+  const valid = move('analysis_coder',{outcome:'negative'})
+  assert.equal(valid.inquiry.reading.outcome,'negative')
+  assert.deepEqual(valid.inquiry.reading.issues,[])
+})
+
+test('a short lead funds a matched comparison, not a conclusion. The reversal reaches writing without losing the early result', t => {
+  const {root,step,move,comparisons,save} = directionStudy(t)
+  move('experiment_coder')
+  const early = {...reading,comparison:'K30',observation:'早期 +1.427 点'}
+  const audit = move('experiment_critic',{reading:early})
+  assert.throws(()=>move('analysis_coder'),/截止点/)
+  function extend(final_comparison) {
+    writeReview(root,audit,'result.json',{task_id:audit.id,role:audit.role,idea_id:'A',data:{...taskData(audit),final_comparison}})
+    step('handoff',{scale_to_fullset:true,next:[{role:'experiment_coder',idea_id:'A',request:'比较两个方法'}]})
+  }
+  assert.throws(()=>extend(),/final_comparison/)
+  assert.throws(()=>extend('all'),/测量对象/)
+  extend('K200')
+  step('claim')
+  comparisons.push({id:'other',...primary})
+  save()
+  move('experiment_critic',{reading:{...reading,comparison:'other'}})
+  assert.throws(()=>move('analysis_coder'),/保留的比较 K200/)
+  move('experiment_coder',{}, {fix:fix('implementation')})
+  move('experiment_critic',{reading:{...reading,observation:'末期 −7.532 点'}})
+  const a = move('analysis_coder',{outcome:'negative'})
+  assert.equal(a.inquiry.reading.proxy.observation,early.observation)
+  assert.match(taskPrompt(root,a),/排序反转/)
+  const critic = move('analysis_critic')
+  const value = taskData(critic).value
+  assert.throws(()=>move('story_architect',{value}),/绑定原问题/)
+  const f = value.findings[0]
+  Object.assign(f,{comparison:'K30',status:'narrow',conclusion:'同一分区观察到反转'})
+  assert.throws(()=>move('story_architect',{value}),/截止点/)
+  f.comparison='K200'
+  const architect = move('story_architect',{value})
+  assert.deepEqual(architect.inquiry.primary_ids,['C1'])
+  assert.match(architect.inquiry.reading.observation,/7.532/)
+  for (const role of ['paper_editor','peer_reviewer','blind_ranker','meta_reviewer']) {
+    assert.doesNotMatch(taskPrompt(root,{...architect,role,story:{}}),/1\.427|7\.532|最小档设备/)
+  }
+})
+
+test('direct writing and story selection cannot substitute a supporting claim for the main answer', t => {
+  const {move} = directionStudy(t)
+  const value = taskData({role:'research_intake'}).value
+  value.findings.push({...value.findings[0],id:'C2'})
+  const data = {questions:[...questions,{...questions[0],id:'C2'}],value}
+  value.findings[0].comparison = 'all'
+  assert.throws(()=>move('story_architect',data),/测量对象/)
+  value.findings[0].comparison = 'K200'
+  const architect = move('story_architect',data)
+  const options = taskData(architect).options
+  options[0].claim_ids=['C2']
+  assert.throws(()=>move('paper_editor',{options}),/主线须回答原问题/)
+})
+
+test('an exploratory branch has its own return condition and never changes the other task', t => {
+  const {root,step} = directionStudy(t)
+  const explore = {why:'排除参照漂移',return_when:'重放后恢复主比较'}
+  const next = [{role:'idea_proposer',idea_id:'A',request:'主实验'},
+    {role:'idea_proposer',idea_id:'B',request:'零更新重放',explore}]
+  assert.throws(()=>step('handoff',{next:[{...next[1],explore:{why:'漂移'}}]}),/return_when/)
+  const [main,other] = step('handoff',{next}).tasks
+  assert.equal(main.explore,undefined)
+  assert.match(taskPrompt(root,other),/重放后恢复主比较/)
+  assert.doesNotMatch(taskPrompt(root,main),/重放后恢复主比较/)
+})
+
 test('a missing simplification challenge, unsupported claim or stale evidence cannot silently reach writing', t => {
   const {root, step} = create(t)
   step('claim')
@@ -613,17 +769,17 @@ test('a missing simplification challenge, unsupported claim or stale evidence ca
   const move = (role, data) => moveStudy(root, step, role, {}, data)
   assert.throws(() => move('experiment_coder', {questions:[]}), /简化对照/)
   assert.throws(() => move('analysis_coder', {questions:[...questions,...questions]}), /重复/)
-  assert.throws(() => move('paper_writer', {value:null}), /研究价值/)
+  assert.throws(() => move('story_architect', {value:null}), /研究价值/)
   move('analysis_coder')
   const critic = move('analysis_critic')
   const {value} = taskData(critic)
-  const submit = () => move('paper_writer', {value})
+  const submit = () => move('story_architect', {value})
   const f = value.findings[0]
   f.evidence = 'artifacts/' + critic.id + '/result.json'
   assert.throws(submit, /本次裁决本身/)
   f.evidence = 'artifacts/paired.csv'
-  assert.throws(() => move('paper_writer', {value:{...value,findings:[]}}), /尚未回应/)
-  assert.throws(() => move('paper_writer', {value:{...value,decision:'supplement'}}), /补证/)
+  assert.throws(() => move('story_architect', {value:{...value,findings:[]}}), /尚未回应/)
+  assert.throws(() => move('story_architect', {value:{...value,decision:'supplement'}}), /补证/)
   f.evidence = 'artifacts/missing.csv'
   assert.throws(submit, /不存在/)
   f.evidence = 'artifacts/' + critic.id + '/metrics.csv'
@@ -633,35 +789,46 @@ test('a missing simplification challenge, unsupported claim or stale evidence ca
   f.status = 'narrow'
   f.limitation = 'Only the system comparison is available'
   value.decision = 'reframe'
-  const writer = submit()
-  assert.equal(writer.inquiry.value.findings[0].status, 'narrow')
-  assert.equal(writer.writing.phase,'pitch')
+  const architect = submit()
+  assert.equal(architect.inquiry.value.findings[0].status, 'narrow')
+  assert.equal(architect.writing.phase,'pitch')
   assert.throws(() => move('paper_editor',{options:[]}), /两到三个/)
-  assert.throws(() => move('paper_editor',{options:taskData(writer).options.map(o=>({...o,claim_ids:['C2']}))}), /claim_ids/)
+  assert.throws(() => move('paper_editor',{options:taskData(architect).options.map(o=>({...o,claim_ids:['C2']}))}), /claim_ids/)
   assert.equal(move('paper_editor').writing.phase,'select')
   assert.throws(() => move('peer_reviewer'),/不能送审/)
-  assert.throws(() => move('paper_writer',{choice:'missing'}),/已有的故事/)
+  assert.throws(() => move('story_architect',{choice:'missing'}),/已有的故事/)
+  assert.equal(move('story_architect').writing.phase,'blueprint')
+  assert.throws(() => move('figure_designer',{blueprint:{...blueprintFixture,appendix_cuts:[]}}),/appendix_cuts/)
+  assert.throws(() => move('figure_designer',{blueprint:{...blueprintFixture,sections:[blueprintFixture.sections[0]]}}),/至少规划 3 节/)
+  assert.equal(move('figure_designer').writing.phase,'opening_figure')
+  assert.throws(() => move('paper_writer',{figure:{source:'manuscript/screenshot.png'}}),/pptx/)
   assert.equal(move('paper_writer').writing.phase,'opening')
   assert.throws(() => move('paper_editor',{page:'manuscript/missing.pdf'}),/缺少稿件/)
-  assert.throws(() => move('paper_editor',{figure:{source:'manuscript/screenshot.png'}}),/pptx/)
   assert.equal(move('paper_editor').writing.phase,'read')
-  assert.throws(() => move('paper_writer'),/page_read/)
+  assert.throws(() => move('figure_designer'),/page_read/)
   fs.unlinkSync(path.join(root,'artifacts',current(root).tasks[0].id,'result.json'))
   step('page_read',pageRead)
-  const full = move('paper_writer')
-  assert.equal(full.writing.phase,'full')
-  assert.equal(full.round,1)
-  assert.throws(() => move('paper_editor',{preview:'manuscript/opening.md'}),/不能复用/)
-  assert.deepEqual(full.writing.reader,pageRead)
-  assert.throws(() => move('paper_editor',{preview:'manuscript/missing.pdf'}), /缺少稿件/)
-  assert.throws(() => move('paper_editor', {story:{...taskData(writer).story,claim_ids:['C2']}}), /claim_ids/)
+  const figs = move('figure_designer')
+  assert.equal(figs.writing.phase,'figures')
+  assert.equal(figs.round,1)
+  assert.deepEqual(figs.writing.reader,pageRead)
+  const draftTask = move('paper_writer')
+  assert.equal(draftTask.writing.phase,'draft')
+  assert.throws(() => move('story_architect',{preview:'manuscript/opening.md'}),/不能复用/)
+  assert.throws(() => move('story_architect',{preview:'manuscript/missing.pdf'}), /缺少稿件/)
+  const integrate = move('story_architect')
+  assert.equal(integrate.writing.phase,'integrate')
+  assert.throws(() => move('paper_editor', {cohesion_check:''}), /cohesion_check/)
+  assert.throws(() => move('paper_editor', {story:{...taskData(architect).story,claim_ids:['C2']}}), /claim_ids/)
   assert.throws(() => move('paper_editor', {story:{}}), /title/)
   for (const key of ['difficulty','implication','emphasis','discussion']) {
-    const story = {...taskData(writer).story, [key]:' '}
+    const story = {...taskData(architect).story, [key]:' '}
     assert.throws(() => move('paper_editor', {story}), new RegExp(key))
   }
   move('paper_editor')
+  assert.throws(() => step('first_read',{...firstRead,figure_skim:''}), /figure_skim/)
   step('first_read',firstRead)
+  assert.throws(() => move('peer_reviewer', {report_smell_check:''}), /report_smell_check/)
   assert.throws(() => move('peer_reviewer', {story_verified:false}), /主图/)
   assert.throws(() => move('release_packager', {local_only:true,verified_diff:'typo'}), /局部勘误/)
 })
@@ -671,23 +838,28 @@ test('a measured bottleneck or TikZ diagram can open a paper without PowerPoint'
     const {root,step} = create(t)
     step('claim')
     step('brief',{title:'Batching',research_goal:'Explain the bottleneck'})
-    for (const role of ['paper_writer','paper_editor','paper_writer']) moveStudy(root,step,role)
+    for (const role of ['story_architect','paper_editor','story_architect','figure_designer']) moveStudy(root,step,role)
     const figure = {source:'manuscript/plot.' + (plot ? 'py' : 'tex'),preview:'manuscript/time.svg'}
     fs.writeFileSync(path.join(root,figure.source),plot ? 'raise Exception("must not execute")' : '\\begin{tikzpicture}')
     fs.writeFileSync(path.join(root,figure.preview),'<svg/>')
-    const submit = () => moveStudy(root,step,'paper_editor',{}, {figure})
+    const submitFig = () => moveStudy(root,step,'paper_writer',{}, {figure})
     if (plot) {
       figure.kind = 'data'
-      assert.throws(submit,/data/)
+      assert.throws(submitFig,/data/)
       figure.data = '../times.csv'
-      assert.throws(submit,/相对路径/)
+      assert.throws(submitFig,/相对路径/)
       figure.data = 'manuscript/times.csv'
-      assert.throws(submit,/非空/)
+      assert.throws(submitFig,/非空/)
       fs.writeFileSync(path.join(root,figure.data),'batch,slowest,next\n1,10,9\n')
     }
-    assert.deepEqual(submit().writing.figure,figure)
+    assert.deepEqual(submitFig().writing.figure,figure)
+    assert.deepEqual(moveStudy(root,step,'paper_editor',{}, {figure}).writing.figure,figure)
     step('page_read',pageRead)
-    moveStudy(root,step,'paper_writer',{}, {verdict:'expand',edit_check:'10 - 9 = 1'})
+    // Visual-first: non-derivation figure must go to figure_designer before drafting.
+    assert.throws(() => moveStudy(root,step,'paper_writer',{}, {verdict:'expand',edit_check:'10 - 9 = 1'}), /figure_designer/)
+    moveStudy(root,step,'figure_designer',{}, {verdict:'expand',edit_check:'10 - 9 = 1'})
+    moveStudy(root,step,'paper_writer',{}, {figure})
+    moveStudy(root,step,'story_architect')
     const editor = moveStudy(root,step,'paper_editor',{}, {figure})
     assert.deepEqual(editor.figure,figure)
     step('first_read',firstRead)
@@ -695,7 +867,7 @@ test('a measured bottleneck or TikZ diagram can open a paper without PowerPoint'
   }
 })
 
-test('full drafts get a fresh read before the editor sees the author or the previous objection', async t => {
+test('full drafts get a fresh read before the editor sees the author, blueprint or previous objection', async t => {
   const {root,step} = create(t)
   fs.mkdirSync(path.join(root,'skills'))
   fs.writeFileSync(path.join(root,'skills/index.json'), JSON.stringify({skills:[]}))
@@ -703,15 +875,15 @@ test('full drafts get a fresh read before the editor sees the author or the prev
   const show = async () => JSON.parse((await promisify(execFile)(process.execPath, ['state.mjs','show'], {cwd:root})).stdout).tasks[0]
   step('claim')
   step('brief',{title:'Batching',research_goal:'Compare latency'})
-  for (const role of ['paper_writer', ...storySteps.split(' ')]) {
+  for (const role of ['story_architect', ...storySteps.split(' ')]) {
     if (current(root).tasks[0].writing?.phase === 'read') step('page_read',pageRead)
     moveStudy(root,step,role)
   }
 
-  const writer = current(root).tasks[0]
+  const architect = current(root).tasks[0]
   const draft = path.join(root,'manuscript/draft.md')
   fs.writeFileSync(draft, 'Batching reduces latency on all devices. Table 1 compares CPU latency only.')
-  const evidence = finishEvidence(root,writer,step)
+  const evidence = finishEvidence(root,architect,step)
   step('handoff',{evidence,next:[{role:'paper_editor',idea_id:'A',request:'Author notes: focus on GPU speed'}]})
   const launches = []
   await dispatchStudy(root, {
@@ -719,12 +891,13 @@ test('full drafts get a fresh read before the editor sees the author or the prev
     launch:async ({prompt}) => { launches.push(prompt); return {ok:true,sessionId:'fresh'} }
   })
   assert.match(launches[0], /first_read/)
+  assert.match(launches[0], /figure_skim/)
   assert.match(launches[0], /manuscript\/draft.md/)
-  assert.doesNotMatch(launches[0], /Author notes|Lower latency on CPU only|Fixed batch slower/)
+  assert.doesNotMatch(launches[0], /Author notes|Lower latency on CPU only|Fixed batch slower|Static batching stalls/)
   step('claim')
   const blind = await show()
   assert.equal(blind.preview, 'manuscript/draft.md')
-  for (const key of ['story','inquiry','evidence','solution','figure']) assert.ok(!(key in blind))
+  for (const key of ['story','blueprint','inquiry','evidence','solution','figure']) assert.ok(!(key in blind))
   assert.throws(() => step('first_read',{...firstRead,manuscript_version:'paper-v0'}), /版本/)
   const transfer = () => step('handoff',{evidence:'artifacts/' + blind.id + '/result.json',next:[{role:'peer_reviewer', idea_id:'A',request:'Read'}]})
   assert.throws(transfer,/first_read/)
@@ -751,12 +924,74 @@ test('full drafts get a fresh read before the editor sees the author or the prev
   assert.ok(!peer.revision)
 })
 
+test('co-author pushbacks are bounded at two rounds and editor triage routes story, figure and prose fixes by root cause', t => {
+  const {root,step} = create(t)
+  step('claim')
+  step('brief',{title:'Story',research_goal:'Test 3-author writing triage'})
+  const move = (to, data = {}, fields = {}) => moveStudy(root,step,to,fields,data)
+  move('story_architect')
+  move('paper_editor')
+  move('story_architect')
+  move('figure_designer')
+  // Round 1 & 2 internal pushback between figure_designer and story_architect succeed; round 3 hits cap.
+  assert.equal(move('story_architect',{feedback:'Split Fig. 1 into bottleneck + mechanism'}).writing.coauthor_rounds, 1)
+  move('figure_designer')
+  assert.equal(move('story_architect',{feedback:'Simplify method diagram'}).writing.coauthor_rounds, 2)
+  move('figure_designer')
+  assert.throws(() => move('story_architect',{feedback:'One more tweak'}), /内部回退协商已达上限/)
+  // Proceed forward through opening -> read -> figures -> draft -> integrate -> editor.
+  move('paper_writer')
+  move('paper_editor')
+  step('page_read',pageRead)
+  move('figure_designer')
+  move('paper_writer')
+  // Drafting pushback to story_architect via verdict=revise_blueprint resets after read.
+  const backToBlueprint = move('story_architect',{verdict:'revise_blueprint',feedback:'Section 2-3 bridge missing'})
+  assert.equal(backToBlueprint.writing.phase,'blueprint')
+  assert.equal(backToBlueprint.writing.coauthor_rounds,1)
+  move('figure_designer')
+  move('paper_writer')
+  move('paper_editor')
+  step('page_read',pageRead)
+  move('figure_designer')
+  move('paper_writer')
+  move('story_architect')
+  move('paper_editor')
+  step('first_read',firstRead)
+  // Editor routes a story/report-smell issue to story_architect -> fresh session + revise_plan!
+  const storyFix = {kind:'story', issue:'Section 4 reads like a tech report', verify:'Cut ablation dump to Appendix'}
+  const refactor = move('story_architect',{verdict:'revise'}, {fix:storyFix})
+  assert.equal(refactor.writing.phase,'revise_plan')
+  assert.equal(refactor.fresh_session,true)
+  const freshDraft = move('paper_writer')
+  assert.equal(freshDraft.writing.phase,'draft')
+  assert.equal(freshDraft.fresh_session,true)
+  assert.throws(() => move('story_architect',{manuscript_version:'paper-v2'}), /版本号/)
+  move('story_architect',{manuscript_version:'paper-v3'})
+  const edV3 = move('paper_editor',{manuscript_version:'paper-v3'})
+  assert.equal(edV3.revision.kind,'story')
+  assert.equal(edV3.revision.version,'paper-v2')
+  step('first_read',{...firstRead,manuscript_version:'paper-v3'})
+  // Editor routes a pure figure defect directly to figure_designer -> paper_writer sync_figures -> paper_editor!
+  const figFix = {kind:'figure', issue:'Fig. 2 axis ticks unreadable', verify:'Round ticks and larger labels'}
+  const figTask = move('figure_designer',{verdict:'revise',manuscript_version:'paper-v3'}, {fix:figFix})
+  assert.equal(figTask.writing.phase,'figures')
+  assert.equal(figTask.writing.figure_only,true)
+  const syncTask = move('paper_writer')
+  assert.equal(syncTask.writing.phase,'sync_figures')
+  const edV4 = move('paper_editor',{manuscript_version:'paper-v4'})
+  assert.equal(edV4.revision.kind,'figure')
+  assert.equal(edV4.revision.version,'paper-v3')
+  step('first_read',{...firstRead,manuscript_version:'paper-v4'})
+  assert.equal(move('peer_reviewer',{manuscript_version:'paper-v4'}).role,'peer_reviewer')
+})
+
 test('an editor can request another opening without losing the selected angle', t => {
   const {root,step} = create(t)
   step('claim')
   step('brief',{title:'Example',research_goal:'Inspect a bottleneck'})
   const move = (to, data) => moveStudy(root,step,to,{},data)
-  for (const to of ['paper_writer','paper_editor','paper_writer','paper_editor']) move(to)
+  for (const to of ['story_architect','paper_editor','story_architect','figure_designer','paper_writer','paper_editor']) move(to)
   step('page_read',pageRead)
   const revision = move('paper_writer',{verdict:'revise',reason:'Start with the counterexample'})
   assert.equal(revision.writing.phase,'opening')
@@ -765,7 +1000,7 @@ test('an editor can request another opening without losing the selected angle', 
   assert.equal(revision.writing.reader.lost,pageRead.lost)
   move('paper_editor')
   step('page_read',pageRead)
-  assert.equal(move('paper_writer').round,2)
+  assert.equal(move('figure_designer').round,2)
 })
 
 test('writing receives independent copies of the selected source, entry, config and evidence', t => {
@@ -781,20 +1016,20 @@ test('writing receives independent copies of the selected source, entry, config 
   moveStudy(root,step,'analysis_coder')
   moveStudy(root,step,'analysis_critic',{}, {selected_candidate:'B.5'})
   assert.ok(!fs.existsSync(path.join(root,'src/final')))
-  assert.throws(() => moveStudy(root,step,'paper_writer',{}, {solution_entry:'missing.sh'}),/入口/)
+  assert.throws(() => moveStudy(root,step,'story_architect',{}, {solution_entry:'missing.sh'}),/入口/)
   assert.deepEqual(fs.readdirSync(path.join(root,'src/final')),[])
-  const writer = moveStudy(root,step,'paper_writer')
+  const architect = moveStudy(root,step,'story_architect')
   const folder = path.join(root,'src/final/B.5')
-  assert.equal(writer.solution.directory,'B.5')
-  assert.equal(writer.solution.entry,'formal/run.sh')
+  assert.equal(architect.solution.directory,'B.5')
+  assert.equal(architect.solution.entry,'formal/run.sh')
   assert.ok(!fs.existsSync(path.join(folder,'__pycache__')))
   assert.ok(!fs.existsSync(path.join(folder,'.env')))
   assert.match(fs.readFileSync(path.join(folder,'SOLUTION.md'),'utf8'),/artifacts\/paired.csv/)
   fs.writeFileSync(path.join(source,'formal/config.json'),'{"version":2}')
   assert.equal(fs.readFileSync(path.join(folder,'formal/config.json'),'utf8'),'{}')
   const editor = moveStudy(root,step,'paper_editor')
-  assert.deepEqual(editor.solution,writer.solution)
-  assert.deepEqual(moveStudy(root,step,'paper_writer').solution,writer.solution)
+  assert.deepEqual(editor.solution,architect.solution)
+  assert.deepEqual(moveStudy(root,step,'story_architect').solution,architect.solution)
   assert.deepEqual(fs.readdirSync(path.join(root,'src/final')),['B.5'])
 })
 
@@ -817,7 +1052,7 @@ test('only a complete, version-matched package with a passing final audit can be
   const {root,step} = create(t)
   step('claim')
   step('brief',{title:'A',research_goal:'Time',review_target:target})
-  for (const role of ['paper_writer',...storySteps.split(' '),'paper_editor','peer_reviewer','blind_ranker','meta_reviewer','release_packager']) {
+  for (const role of ['story_architect',...storySteps.split(' '),'paper_editor','peer_reviewer','blind_ranker','meta_reviewer','release_packager']) {
     const task = current(root).tasks[0]
     const evidence = finishEvidence(root,task,step,0,role)
     const send = idea_id => step('handoff',{evidence,next:[{role,idea_id,request:'Check'}]})
@@ -863,7 +1098,7 @@ test('only a released manuscript with two confirmations can use the local correc
   const {root, step} = create(t)
   step('claim')
   step('brief', {title:'A',research_goal:'Time',review_target:target})
-  for (const role of ['paper_writer',...storySteps.split(' '),'paper_editor','peer_reviewer']) {
+  for (const role of ['story_architect',...storySteps.split(' '),'paper_editor','peer_reviewer']) {
     if (current(root).tasks[0].writing?.phase === 'read') step('page_read',pageRead)
     if (role === 'peer_reviewer') step('first_read',firstRead)
     moveStudy(root,step,role)
@@ -1146,7 +1381,7 @@ test('the study gives each role a distinct systems question without exposing ski
     if (role !== 'blind_ranker') assert.match(prompt,/skills\/good-paper-taste\/ORCA.md/)
     if (['paper_editor','peer_reviewer','meta_reviewer'].includes(role)) assert.match(prompt,/独立初读并提交后/)
   }
-  assert.equal(questions.size,14)
+  assert.equal(questions.size,16)
   assert.match(ask('analysis_coder'),/上限、阈值或方向预测/)
   assert.match(ask('release_auditor'),/分母、未达与反例/)
   assert.match(ask('research_intake'),/最终想改善什么/)

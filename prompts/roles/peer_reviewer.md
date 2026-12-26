@@ -97,7 +97,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 边界
 
-独立于写作与编辑侧（系统禁止复用同候选 `paper_writer`/`paper_editor` 会话），不直接改稿，不把个人风格偏好当成阻断意见。
+独立于写作与编辑侧（系统禁止复用同候选 `story_architect`/`figure_designer`/`paper_writer`/`paper_editor` 会话），不直接改稿，不把个人风格偏好当成阻断意见。
 
 ## 经验与教训
 

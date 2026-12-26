@@ -5,11 +5,15 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 - **ResearchCopilot（项目科研工作台）**：右侧栏项目面板，展示并控制当前 Orca 项目中的研究运行。标题“科研工作台”右侧显示与 Orca 项目同名的项目名，下面以小字显示项目全局绝对地址。研究记录保存在项目 `.research/runs/<run_id>/`，面板只读取/操作同一份记录，关闭后重新打开不会丢失状态。
 - **Dashboard（全局科研工作台）**：应用本地补丁后，从 Orca 左侧导航栏打开全屏页面，显示跨项目的统计、列表和全局设置。
 
-## 0.5.0 在 Orca 中开展研究
+## 0.6.0 在 Orca 中开展研究
+
+立项后，右侧「研究方向」按分支列出原问题、当前任务、已有读数与对照。用「只看事实」隐藏判断，展开「依据与范围」查看记录位置。研究中出现负结果和实测对象不符时，面板会区分这两种情况。日常修正由角色自主处理，用户不需要守着面板。
+
+立项官从明确的测量约定提取 [protocol.target](rules/intake.md)。新研究的程序会核对登记的测量对象、指标、截止点与指定对照，并把短程读数和正式复验一起交分析。程序按比较文件的字段值核对，实际执行是否符合记录仍由角色查原件。没有明确测量标准的研究沿用问题、对照和反例。旧运行保留创建时的规则与历史数据，侧栏按已有材料显示，不补造判断。
 
 1. 打开 Dashboard 的「全局设置 → 研究流程」，选择全局默认流程或具体科研项目，点击「修改工作流文件」。也可以在项目右侧点击「编辑工作流」查看或修改项目中的 `.research_copilot/WORKFLOW.md`。[默认工作流](WORKFLOW.md)定义交接路径，[共享记忆规范](STATE.md)定义如何认领任务、记录证据和处理分支。项目已有自定义工作流时保留原文件。协作图须按默认模板一行写一条箭头。
 2. 选择负责立项官（`research_intake`）的 Agent，点击「开始研究」。插件只打开前置立项官；它一次性与你确认研究目标、硬约束与只读契约 `memory/problem.json`，单向投入自主流水线后即退场，不再接收下游回环。
-3. 内置流程的 01–06 共 6 个阶段各配置 2 个异构 Agent（加上前置立项官与独立盲排员共 14 个角色），共享项目根目录下的公共工作区（`./src/`、`./manuscript/`、`./literature/`、`./logs/`），在 `.research/runs/<id>/` 中通过“正方建构 ⚔️ 反方质疑与放行”持续自主迭代直到 `release_auditor` 完成最终交付。
+3. 内置流程包含 1 个前置立项官、6 个科研阶段（其中 04 写作阶段为「故事大纲作者 + 图表设计师 + 正文执笔人」三作者协作组对阵独立读者编辑）与 1 个独立盲排员（共 16 个角色），共享项目根目录下的公共工作区（`./src/`、`./manuscript/`、`./literature/`、`./logs/`），在 `.research/runs/<id>/` 中通过“正方建构 ⚔️ 反方质疑与放行”持续自主迭代直到 `release_auditor` 完成最终交付。
 4. 右侧研究流程图用蓝线和光点标出当前角色的可选路径。鼠标指向流程图时，按住 Shift 滚动滚轮可以左右移动。面板列出研究契约与红线、各分支任务、阶段内博弈轮次、认领会话、待答问题和交付物。页面刷新只读取状态，暂停或取消时还需由执行者停止在途计算。
 
 | 阶段 | 正方（建构 / 执行） | 反方（博弈 / 裁决） | 数量 |
@@ -18,7 +22,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 | 01 构思 | [方案构思者](../../prompts/roles/idea_proposer.md)（Antigravity） | [查新与立项裁判](../../prompts/roles/novelty_critic.md)（Codex） | 2 |
 | 02 实验 | [实验工程师](../../prompts/roles/experiment_coder.md)（Claude） | [实验审计官](../../prompts/roles/experiment_critic.md)（Codex） | 2 |
 | 03 分析 | [分析工程师](../../prompts/roles/analysis_coder.md)（Claude） | [机制质疑官](../../prompts/roles/analysis_critic.md)（Codex） | 2 |
-| 04 写作 | [论文作者](../../prompts/roles/paper_writer.md)（Claude） | [独立读者编辑](../../prompts/roles/paper_editor.md)（Antigravity） | 2 |
+| 04 写作 | [故事大纲作者](../../prompts/roles/story_architect.md)（Gemini Carbon）+ [图表设计师](../../prompts/roles/figure_designer.md)（Gemini Neon）+ [正文执笔人](../../prompts/roles/paper_writer.md)（Gemini Helium） | [独立读者编辑](../../prompts/roles/paper_editor.md)（Codex GPT-6.3-Astra） | 4 |
 | 05 评审 | [独立审稿人](../../prompts/roles/peer_reviewer.md)（Codex） | [盲排员](../../prompts/roles/blind_ranker.md)（Claude）→ [元评审主席](../../prompts/roles/meta_reviewer.md)（Antigravity） | 3 |
 | 06 交付 | [交付整理员](../../prompts/roles/release_packager.md)（Claude） | [一致性审计官](../../prompts/roles/release_auditor.md)（Codex） | 2 |
 

@@ -122,8 +122,16 @@ export type AgentModelCatalog = {
   message?: string
 }
 
+type Scope = { subject:string; metric:string; cutoff:string; control?:string }
 type Inquiry = {
   source: string
+  primary_ids?: string[]
+  reading?: { comparison:string; measured:Scope; issues:string[]; observation:string; evidence:string; locator:string
+    proxy?: { observation:string; evidence:string; locator:string; final_comparison:string }
+    source:string; review?:string; final_comparison?:string; control_check?:string; outcome?:string }
+  reconsider?: { objection:string; evidence:string }
+  control_check?:string
+  outcome?:string
   questions: Array<{ id: string; claim: string; alternative: string; control: string; falsifier: string }>
   assessment?: string
   value?: {
@@ -131,15 +139,18 @@ type Inquiry = {
     headline: string
     strongest_objection: string
     findings: Array<{ id: string; status: 'keep' | 'narrow' | 'drop' | 'open'; observation: string
-      control_result: string; tested: boolean; conclusion?: string; limitation?: string; evidence: string; locator: string }>
+      control_result: string; tested: boolean; conclusion?: string; limitation?: string; evidence: string; locator: string; comparison?:string }>
   }
 }
 
 export type RunDetail = {
   workflow?: {
     rev?: number
+    problem?: { research_question?:string; protocol?: { target?:Scope; [key:string]:unknown }; [key:string]:unknown }
     plan: { title: string; research_goal: string; review_target?: { venue: string; edition: string; direction: string; type?: 'conference' | 'journal' }; steps: Record<string, string> }
-    tasks: Array<{ id: string; role: string; idea_id: string; owner?: string; state: string; question?: string; evidence?: string; compared_version?: string; inquiry?: Inquiry }>
+    tasks: Array<{ id: string; role: string; idea_id: string; owner?: string; state: string; question?: string; evidence?: string; compared_version?: string; inquiry?: Inquiry
+      explore?: { why:string; return_when:string }; fix?: {kind:string; issue:string; verify:string}
+      pivot?: {idea_id:string; observation?:string; objection?:string; evidence:string} }>
     conclusions?: Record<string, Inquiry>
     solutions?: Record<string, { idea: string; directory: string; entry: string | null; source: string | null }>
     blocker?: string

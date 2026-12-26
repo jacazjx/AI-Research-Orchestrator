@@ -72,11 +72,22 @@ const roleAgents: Record<string, string> = {
   novelty_critic: 'codex',
   experiment_coder: 'claude', experiment_critic: 'codex',
   analysis_coder: 'claude', analysis_critic: 'codex',
-  paper_writer: 'claude',
+  story_architect: 'antigravity', figure_designer: 'antigravity',
+  paper_writer: 'antigravity', paper_editor: 'codex',
   peer_reviewer: 'codex',
   blind_ranker: 'claude',
   release_packager: 'claude', release_auditor: 'codex'
 }
+const roleModels: Record<string, string> = {
+  story_architect: 'gemini-4-carbon',
+  figure_designer: 'gemini-4-neon',
+  paper_writer: 'gemini-helium',
+  paper_editor: 'gpt-6.3-astra'
+}
+const autoDefaultRoles = new Set([
+  'story_architect', 'figure_designer', 'paper_writer', 'paper_editor',
+  'peer_reviewer', 'blind_ranker', 'meta_reviewer'
+])
 const legacyRoleAgents: Record<string, string> = {
   subset_coding: 'claude', fullset_coding: 'claude', ablation_coding: 'claude',
   paper_enhancer: 'claude', peer_reviewer: 'codex', meta_reviewer: 'codex'
@@ -274,8 +285,11 @@ function writeGlobalAgentOverrides(overrides: Record<string, Record<string, any>
   writeGlobalPayload(overrides, readGlobalAgentCards())
 }
 
-function baseAgentMap(): Record<string, { agent: string }> {
-  return Object.fromEntries(workflowRoleIds.map(id => [id, { agent: roleAgents[id] || defaultAgent }]))
+function baseAgentMap(): Record<string, { agent: string; model?: string }> {
+  return Object.fromEntries(workflowRoleIds.map(id => [
+    id,
+    { agent: roleAgents[id] || defaultAgent, ...(roleModels[id] ? { model: roleModels[id] } : {}) }
+  ]))
 }
 
 function mergeAgentEntry(base: unknown, globalEntry: unknown, projectEntry: unknown): Record<string, any> {
@@ -354,8 +368,11 @@ async function projectDefaults(orca: OrcaWorkerApi, project: string) {
   const local = asRecord(projects[project])
   const defaults = readGlobalAgentOverrides()
   for (const role of Object.keys(currentLabels(project))) {
-    if (['peer_reviewer', 'blind_ranker', 'meta_reviewer'].includes(role)) {
-      defaults[role] ??= { agent: roleAgents[role] || defaultAgent }
+    if (autoDefaultRoles.has(role)) {
+      defaults[role] ??= {
+        agent: roleAgents[role] || defaultAgent,
+        ...(roleModels[role] ? { model: roleModels[role] } : {})
+      }
     }
     if (local[role] === null) delete defaults[role]
     else if (local[role]) defaults[role] = local[role]

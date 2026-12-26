@@ -139,7 +139,7 @@ test('run detail reads a pre-intake study with its original entry and assignment
     const detail = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
     assert.deepEqual(detail.workflow.graph.routes.human, ['idea_proposer'])
     assert.equal(detail.workflow.roleLabels.research_intake, undefined)
-    assert.equal(Object.keys(detail.run.agents).length, 12)
+    assert.equal(Object.keys(detail.run.agents).length, 14)
     assert.equal(detail.run.agents.idea_proposer.agent, 'codex')
     assert.equal(detail.run.phase, 'experimentation')
     assert.equal(fs.readFileSync(path.join(dir, 'WORKFLOW.md'), 'utf8'), original)
@@ -777,7 +777,7 @@ test('the previous 13-role workflow still opens and new snapshots add blind rank
     fs.writeFileSync(path.join(root,'roles.json'),JSON.stringify(roster))
     fs.writeFileSync(path.join(root,'WORKFLOW.md'),old)
     const previous = await worker.request('run.detail',scope)
-    assert.equal(Object.keys(previous.run.agents).length,13)
+    assert.equal(Object.keys(previous.run.agents).length,15)
     assert.deepEqual(previous.workflow.graph.routes.peer_reviewer,['meta_reviewer'])
     assert.equal(previous.workflow.roleLabels.blind_ranker,undefined)
   } finally {
@@ -805,6 +805,45 @@ test('new snapshots include the correction route without rewriting the old proje
     assert.equal(fs.readFileSync(file,'utf8'),previous)
     assert.ok(fs.existsSync(path.join(root,'decisions.mjs')))
   } finally {
+    fs.rmSync(project,{recursive:true,force:true})
+  }
+})
+
+test('legacy 14-role templates upgrade new snapshots to the 3-author writing team without editing disk or frozen runs', async () => {
+  const project = makeProject({withRun:false})
+  const worker = await mountWorker(main,{host:mockHost({capabilities:CAPS,results:baseHostResults(project)})})
+  try {
+    const legacy14 = fs.readFileSync(fileURLToPath(new URL('../WORKFLOW.md',import.meta.url)),'utf8')
+      .replace(/  subgraph writing\[[\s\S]*?  end/,
+        '  subgraph writing["写作 · Writing & Rebuttal"]\n    paper_writer["论文作者"] -->|故事候选、试读页或全文| paper_editor["独立读者编辑"]\n    paper_editor -->|选定主线、通过试读或要求修订| paper_writer\n  end')
+      .replace(/research_intake -->\|已有完备实验或初稿，进入故事与写作\| story_architect/,
+        'research_intake -->|已有完备实验或初稿，直接写作修订| paper_writer')
+      .replace(/analysis_critic -->\|复核主张并确定论文中心，进写作\| story_architect/,
+        'analysis_critic -->|复核主张并确定论文中心，进写作| paper_writer')
+      .replace(/  meta_reviewer -->\|需重构故事[\s\S]*?paper_writer/,
+        '  meta_reviewer -->|需修稿与逐条回应| paper_writer')
+      .replace(/  release_auditor -->\|方法、结论或主线错配[\s\S]*?paper_writer/,
+        '  release_auditor -->|数字引文或方法描述错配，回修稿| paper_writer')
+    const file = path.join(project,'.research_copilot','WORKFLOW.md')
+    fs.mkdirSync(path.dirname(file))
+    fs.writeFileSync(file,legacy14)
+    const {root,id} = prepareStudy(project,{},fileURLToPath(new URL('../skills/',import.meta.url)), path.join(project,'library.json'))
+    const scope = {projectPath:project,workspaceId:'w1',runId:id}
+    const upgraded = await worker.request('run.detail',scope)
+    assert.equal(Object.keys(upgraded.run.agents).length,16)
+    assert.deepEqual(upgraded.workflow.graph.routes.story_architect.sort(),['figure_designer','paper_editor','paper_writer'])
+    assert.equal(fs.readFileSync(file,'utf8'),legacy14)
+    const roster = JSON.parse(fs.readFileSync(path.join(root,'roles.json'),'utf8'))
+    delete roster.story_architect
+    delete roster.figure_designer
+    fs.writeFileSync(path.join(root,'roles.json'),JSON.stringify(roster))
+    fs.writeFileSync(path.join(root,'WORKFLOW.md'),legacy14)
+    const frozen = await worker.request('run.detail',scope)
+    assert.equal(Object.keys(frozen.run.agents).length,14)
+    assert.equal(frozen.workflow.roleLabels.story_architect,undefined)
+    assert.equal(frozen.workflow.roleLabels.figure_designer,undefined)
+  } finally {
+    await worker.deactivate()
     fs.rmSync(project,{recursive:true,force:true})
   }
 })
@@ -900,7 +939,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     const targets = role => links.filter(link => link[1] === role).map(link => link[2]).sort()
     const diagramRoles = [...new Set(links.flatMap(link => [link[1], link[2]]))]
       .filter(role => role !== 'human' && role !== 'outputs').sort()
-    assert.equal(diagramRoles.length, 14)
+    assert.equal(diagramRoles.length, 16)
     const profiles = await worker.request('roles.list', {})
     assert.deepEqual(await worker.request('roles.list', null), profiles)
     assert.deepEqual(profiles.map(p => p.id).sort(), diagramRoles)
@@ -942,20 +981,22 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       const routing = profile.sections.find(s => s.title === '判断与交接').body
       for (const dest of targets(profile.id)) assert.ok(routing.includes(dest === 'outputs' ? 'deliver' : dest), profile.id + ' → ' + dest)
     }
-    assert.deepEqual(targets('research_intake'), ['analysis_coder', 'experiment_coder', 'idea_proposer', 'novelty_critic', 'paper_writer'])
+    assert.deepEqual(targets('research_intake'), ['analysis_coder', 'experiment_coder', 'idea_proposer', 'novelty_critic', 'story_architect'])
     assert.deepEqual(targets('idea_proposer'), ['novelty_critic'])
     assert.deepEqual(targets('novelty_critic'), ['experiment_coder', 'idea_proposer'])
     assert.deepEqual(targets('experiment_coder'), ['experiment_critic'])
     assert.deepEqual(targets('experiment_critic'), ['analysis_coder', 'experiment_coder', 'idea_proposer'])
     assert.deepEqual(targets('analysis_coder'), ['analysis_critic'])
-    assert.deepEqual(targets('analysis_critic'), ['analysis_coder', 'experiment_coder', 'idea_proposer', 'paper_writer'])
-    assert.deepEqual(targets('paper_writer'), ['paper_editor'])
-    assert.deepEqual(targets('paper_editor'), ['analysis_coder', 'paper_writer', 'peer_reviewer', 'release_packager'])
+    assert.deepEqual(targets('analysis_critic'), ['analysis_coder', 'experiment_coder', 'idea_proposer', 'story_architect'])
+    assert.deepEqual(targets('story_architect'), ['figure_designer', 'paper_editor', 'paper_writer'])
+    assert.deepEqual(targets('figure_designer'), ['paper_writer', 'story_architect'])
+    assert.deepEqual(targets('paper_writer'), ['figure_designer', 'paper_editor', 'story_architect'])
+    assert.deepEqual(targets('paper_editor'), ['analysis_coder', 'figure_designer', 'paper_writer', 'peer_reviewer', 'release_packager', 'story_architect'])
     assert.deepEqual(targets('peer_reviewer'), ['blind_ranker'])
     assert.deepEqual(targets('blind_ranker'), ['meta_reviewer'])
-    assert.deepEqual(targets('meta_reviewer'), ['analysis_coder', 'experiment_coder', 'paper_writer', 'peer_reviewer', 'release_packager'])
+    assert.deepEqual(targets('meta_reviewer'), ['analysis_coder', 'experiment_coder', 'figure_designer', 'paper_writer', 'peer_reviewer', 'release_packager', 'story_architect'])
     assert.deepEqual(targets('release_packager'), ['release_auditor'])
-    assert.deepEqual(targets('release_auditor'), ['experiment_coder', 'outputs', 'paper_writer', 'release_packager'])
+    assert.deepEqual(targets('release_auditor'), ['experiment_coder', 'figure_designer', 'outputs', 'paper_writer', 'release_packager', 'story_architect'])
     assert.equal(host.calls.find(c => c.method === 'editor.open').params.path, '.research_copilot/WORKFLOW.md')
     const customized = workflow.replace('experiment_critic -->|可信负结果，回构思演化| idea_proposer',
       'experiment_critic -->|证据需补查| novelty_critic')
@@ -997,11 +1038,19 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.ok(fs.existsSync(path.join(dir, 'review.mjs')))
     const roster = JSON.parse(fs.readFileSync(path.join(dir, 'roles.json'), 'utf8'))
     assert.deepEqual(Object.keys(roster).sort(), diagramRoles)
+    assert.equal(roster.story_architect.agent, 'antigravity')
+    assert.equal(roster.story_architect.model, 'gemini-4-carbon')
+    assert.equal(roster.figure_designer.agent, 'antigravity')
+    assert.equal(roster.figure_designer.model, 'gemini-4-neon')
+    assert.equal(roster.paper_writer.agent, 'antigravity')
+    assert.equal(roster.paper_writer.model, 'gemini-helium')
+    assert.equal(roster.paper_editor.agent, 'codex')
+    assert.equal(roster.paper_editor.model, 'gpt-6.3-astra')
     assert.equal(roster.blind_ranker.agent, 'claude')
     assert.equal(roster.meta_reviewer.agent, 'antigravity')
     assert.equal(roster.peer_reviewer.agent, 'codex')
     assert.equal(roster.peer_reviewer.model, 'gpt-test')
-    assert.equal(fs.readdirSync(path.join(dir, 'prompts', 'roles')).length, 14)
+    assert.equal(fs.readdirSync(path.join(dir, 'prompts', 'roles')).length, 16)
     const activeProfiles = await worker.request('roles.list', scope)
     assert.doesNotMatch(activeProfiles.find(p=>p.id==='experiment_critic').sections.at(-1).body,/evidence-audit/)
     for (const p of activeProfiles) {
@@ -1070,7 +1119,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.equal(reset.detail.run.agents.experiment_coder.agent, '')
     assert.equal(reset.detail.run.agents.experiment_coder.model, null)
     assert.deepEqual(reset.detail.workflow.tasks, first.workflow.tasks)
-    assert.equal(Object.keys(first.workflow.roleSessions).length, 14)
+    assert.equal(Object.keys(first.workflow.roleSessions).length, 16)
     assert.deepEqual(first.workflow.roleSessions.research_intake, [
       { task_id: 't0', idea_id: 'seed', session_id: 'fixture-chat' }
     ])
@@ -1092,7 +1141,8 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     cli('session1', ['apply', '-'], {
       action: 'brief', task: 't0', rev: 2, title: '新方向', research_goal: '检验推理耗时',
       constraints: ['严禁改动评测划分'], non_goals: ['不做模型蒸馏'],
-      protocol: { status: 'draft', immutable_paths: ['src/eval/metrics.py'] },
+      protocol: { status: 'draft', immutable_paths: ['src/eval/metrics.py'],
+        target: {subject:'端侧设备',metric:'推理耗时',cutoff:'预算终点'} },
       request: '先比较相关工作'
     })
     assert.deepEqual(JSON.parse(cli('session1', ['problem'])).constraints, ['严禁改动评测划分'])
@@ -1102,6 +1152,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     const secondPrompt = cli('session1', ['prompt', 't4-1'])
     assert.match(secondPrompt, /全自主执行模式/)
     assert.match(secondPrompt, /研究目标：检验推理耗时/)
+    assert.match(secondPrompt, /端侧设备.*预算终点/)
     assert.match(secondPrompt, /严禁改动评测划分/)
     assert.match(secondPrompt, /不做模型蒸馏/)
     assert.match(secondPrompt, /src\/eval\/metrics\.py/)
@@ -1125,6 +1176,7 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     cli('session2', ['apply', '-'], { action: 'wait', task: 't4-1', rev: 5, message: '是否换假设？' })
     const detail = await worker.request('run.detail', target)
     assert.equal(detail.workflow.rev, 6)
+    assert.deepEqual(detail.workflow.problem.protocol.target, {subject:'端侧设备',metric:'推理耗时',cutoff:'预算终点'})
     assert.equal(detail.workflow.tasks[0].owner, 'session2')
     assert.equal(detail.workflow.tasks[0].role, 'novelty_critic')
     assert.deepEqual(detail.workflow.plan.steps, { 't4-1': '核对差异' })

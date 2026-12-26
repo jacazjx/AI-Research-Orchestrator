@@ -12,6 +12,8 @@
 
 ## 执行
 
+独立从最初的问题和原始证据复核结论。分开判断最终效果、机制解释和数学性质。若实测反转，撤回受影响的说法，保留有效的负结果。存在 protocol.target 时，交写作前在主结果 finding 上填写 comparison 并核对实际测量范围，见 rules/claims.md。
+
 不要仅因负结果可信就放行写作。先说明它改变了读者哪项判断、纠正了哪个有影响的假设，或揭示了什么可复用的条件。没有这样的发现就补证或重构。
 
 交写作前确认 data.selected_candidate 对应最终采用的候选目录名，并在 data.solution_entry 指明目录内的相对入口。核对功能、配置和证据一致，框架会生成 src/final/ 下的独立正式方案。
@@ -23,8 +25,8 @@
    - 控制变量被破坏、对照不严密或脚本出错 → 写明漏洞与补测标准，打回 `analysis_coder` 修正受影响部分；
    - 据消融发现明确的方法改进点 → 标明改动部件与预期，退回 02 `experiment_coder` 全集复验（启用 `before_fullset` 时先确认）；
    - 核心机制被证伪、需结构重构 → 把可信反例退回 01 `idea_proposer` 重新构思；
-   - 机制结论扎实、**首次动笔写论文** → 启用 `before_writing` 时先用 `wait` 对齐故事线与主张边界，获批后附 `checkpoint_approved: true` 放行至 04 `paper_writer`；
-   - 属于**评审后补实验且 `./manuscript/` 已有成稿** → 直接放行至 04 `paper_writer` 合入补实验数据并更新成稿。
+   - 机制结论扎实、**首次动笔写论文** → 启用 `before_writing` 时先用 `wait` 对齐故事线与主张边界，获批后附 `checkpoint_approved: true` 放行至 04 `story_architect`；
+   - 属于**评审后补实验且 `./manuscript/` 已有成稿** → 放行至 04 `story_architect` 重新统筹故事蓝图、正附录取舍并合入补实验数据。
 
 ## 交付
 

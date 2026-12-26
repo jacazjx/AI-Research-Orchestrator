@@ -68,7 +68,7 @@
 
 ## 边界
 
-独立于作者、编辑、审稿人与元评审（系统禁止复用同候选的 `paper_writer`/`paper_editor`/`peer_reviewer` 会话，且每次盲排必须新开会话），只读脱敏盲排包，不输出录用概率，不猜测候选身份。
+独立于写作三人组、编辑、审稿人与元评审（系统禁止复用同候选的 `story_architect`/`figure_designer`/`paper_writer`/`paper_editor`/`peer_reviewer` 会话，且每次盲排必须新开会话），只读脱敏盲排包，不输出录用概率，不猜测候选身份。
 
 ## 经验与教训
 

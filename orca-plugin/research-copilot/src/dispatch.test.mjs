@@ -77,3 +77,24 @@ test('a claimed task is left alone and a paused or pre-dispatcher study is never
   assert.deepEqual(await dispatchStudy(root, io), [])
   assert.equal(io.launches.length, 0)
 })
+
+test('story refactors and select/read tasks launch fresh sessions instead of reusing stale chats', async (t) => {
+  const root = study(t)
+  const io = fakeIo()
+  const stateFile = path.join(root, 'memory', 'state.json')
+  const state = JSON.parse(fs.readFileSync(stateFile, 'utf8'))
+  state.role_sessions.story_architect = [{ idea_id: 'idea-1', session_id: 'old-architect' }]
+  state.role_sessions.paper_editor = [{ idea_id: 'idea-1', session_id: 'old-editor' }]
+  state.tasks = [
+    { id: 't9-1', role: 'story_architect', idea_id: 'idea-1', state: 'ready', round: 2, fresh_session: true, writing: { phase: 'revise_plan' } },
+    { id: 't9-2', role: 'paper_editor', idea_id: 'idea-1', state: 'ready', round: 1, writing: { phase: 'select', options: [] } }
+  ]
+  fs.writeFileSync(stateFile, JSON.stringify(state, null, 2))
+  const planFile = path.join(root, 'memory', 'plan.json')
+  const plan = JSON.parse(fs.readFileSync(planFile, 'utf8'))
+  plan.steps = { 't9-1': '重构故事蓝图', 't9-2': '盲选故事' }
+  fs.writeFileSync(planFile, JSON.stringify(plan, null, 2))
+  const dispatched = await dispatchStudy(root, io)
+  assert.deepEqual(dispatched.map(d => d.via), ['launch', 'launch'])
+  assert.equal(io.sends.length, 0)
+})

@@ -18,7 +18,7 @@
 
 **ResearchCopilot** 是构建在 [Orca](https://orca.so/) 多 Agent 平台上的自主科研插件与协作框架（受 [ScientistTwo (arXiv:2609.19644)](https://arxiv.org/abs/2609.19644) 启发）。
 
-不同于把整个科研流程塞进单个聊天窗口的做法，ResearchCopilot 将科研拆解为 **1 个立项官 + 6 阶段 × 2 个异构博弈角色 + 1 个独立盲排员（共 14 个角色）**：由不同 Agent（如 Claude、Codex、Antigravity）分别担任建构者、盲排员与裁判，在统一的项目工作区与共享记忆账本上**全自主迭代**——从立项、查新、实验、消融、分步写作、盲排校准与仲裁，直到四项一致性审计通过并交付论文 PDF 与可复现源码。
+不同于把整个科研流程塞进单个聊天窗口的做法，ResearchCopilot 将科研拆解为 **1 个立项官 + 6 个科研阶段（04 写作阶段为「故事大纲作者 + 图表设计师 + 正文执笔人」三作者协作组对阵独立读者编辑，其余阶段为双 Agent 博弈）+ 1 个独立盲排员（共 16 个角色）**：由不同 Agent 与模型分别担任建构者、盲排员与裁判，在统一的项目工作区与共享记忆账本上**全自主迭代**——从立项、查新、实验、消融、视觉先行的三作者协作写作、盲排校准与仲裁，直到四项一致性审计通过并交付论文 PDF 与可复现源码。
 
 ---
 
@@ -44,9 +44,9 @@
 
 ## 核心功能
 
-### 1. 6 阶段双 Agent 博弈（正方建构 ⚔️ 反方放行）
+### 1. 6 阶段异构博弈 + 三作者视觉先行写作组（正方建构 ⚔️ 反方放行）
 
-立项官（`research_intake`）一次性与你确认研究目标、硬约束与只读契约后即退场；下游 12 个角色在 6 个阶段中各自成对博弈，评审阶段另由盲排员独立排序。系统在认领时自动拦截同候选跨跳自审（例如作者不能兼任审稿人，实验工程师不能兼任审计官）。
+立项官（`research_intake`）一次性与你确认研究目标、硬约束与只读契约后即退场；下游 15 个角色在 6 个阶段中协作博弈，其中 04 写作阶段将论文作者拆分为**故事大纲作者 + 图表设计师 + 正文执笔人**三作者协作组（视觉先行、有界回退、大纲总装）对阵独立读者编辑，评审阶段另由盲排员独立排序。系统在认领时自动拦截同候选跨跳自审（写作三人组均不能兼任编辑、审稿人或审计官）。
 
 | 阶段 | 正方（建构 / 执行） | 反方（独立质疑 / 裁决） | 阶段把关重点 |
 | --- | --- | --- | --- |
@@ -54,7 +54,7 @@
 | **01 构思** | [方案构思者](prompts/roles/idea_proposer.md) | [查新与立项裁判](prompts/roles/novelty_critic.md) | 登记主张、最强简化对照与推翻条件；独立原文查新 |
 | **02 实验** | [实验工程师](prompts/roles/experiment_coder.md) | [实验审计官](prompts/roles/experiment_critic.md) | 锁定基线与划分，重跑已知答案样例，独立复算原始日志 |
 | **03 分析** | [分析工程师](prompts/roles/analysis_coder.md) | [机制质疑官](prompts/roles/analysis_critic.md) | 单变量消融与替代解释排查，裁决保留、收窄、补证或重构 |
-| **04 写作** | [论文作者](prompts/roles/paper_writer.md) | [独立读者编辑](prompts/roles/paper_editor.md) | 先选故事，再试读含实测图、机制图或推导的首页，通过后再扩写全文 |
+| **04 写作** | [故事大纲作者](prompts/roles/story_architect.md) + [图表设计师](prompts/roles/figure_designer.md) + [正文执笔人](prompts/roles/paper_writer.md) | [独立读者编辑](prompts/roles/paper_editor.md) | 先选冲突故事、定蓝图与正附录删减清单，视觉先行做首图与全套图表，看图执笔、大纲总装，编辑做只看图表测试并按根因分流退修 |
 | **05 评审** | [独立审稿人](prompts/roles/peer_reviewer.md) | [盲排员](prompts/roles/blind_ranker.md) → [元评审主席](prompts/roles/meta_reviewer.md) | 独立初读、分层对标目标会议或期刊、三趟脱敏盲排与等级一致性检验，输出阻断问题清单与投稿判断 |
 | **06 交付** | [交付整理员](prompts/roles/release_packager.md) | [一致性审计官](prompts/roles/release_auditor.md) | 整理可独立使用的完整成果包，核验论文、图表、代码和实验结果 |
 
@@ -82,7 +82,7 @@
 
 - 同一投稿目标的 10 篇正式论文对照池（`venue_full`）每项研究只建立一次，后续复审与元评审强制使用 `venue_delta` 增量复核；评审以**阻断性问题清单**与 **投稿准备度（`readiness`）** 为核心，分数降为可选。
 - 规则拆分为通用必读的 [STATE.md](orca-plugin/research-copilot/STATE.md) 与按阶段按需注入的 `rules/`（`intake`、`claims`、`experiments`、`writing`、`solution`）和 [SCORING.md](orca-plugin/research-copilot/SCORING.md)，避免无关长文本稀释关键约束。
-- [GoodPaperTaste](orca-plugin/research-copilot/skills/good-paper-taste/SKILL.md) 贯穿 14 个角色，从系统约束推出可检验的预测，用对照、反例和代价组织论文。盲排员只依据匿名卡片判断。
+- [GoodPaperTaste](orca-plugin/research-copilot/skills/good-paper-taste/SKILL.md) 贯穿 16 个角色，从系统约束推出可检验的预测，用对照、反例和代价组织论文。盲排员只依据匿名卡片判断。
 - 内置可自定义的共享技能库（`skills/`），支持在 Dashboard 中一键启停、编辑与新增，新建研究时自动快照隔离。
 
 ---
@@ -159,6 +159,7 @@ python scripts/orca_dashboard_left_patch.py revert    # 关闭自动恢复并还
 
 立项官锁定 `memory/problem.json` 并交接给下游后，研究自动进入 **01–06 全自主博弈流水线**：
 
+- **查看研究方向**：流程图上方按分支展示原问题、当前任务、约定与实测、反例和下一步。点击「只看事实」可隐藏角色判断。对已登记主比较的实验，框架在扩大投入和采纳结论前核对测量对象、指标、终点与指定对照。详见[主张与比较规则](orca-plugin/research-copilot/rules/claims.md)。
 - **随时查看进展**：在侧边栏查看流程图高亮节点、当前计划、主张验证状态、交接记录和经验教训；点击「全图」可缩放浏览全部 14 个角色与并行分支。
 - **直达任意角色会话**：在「角色会话」列表中点击即可切换到对应 Agent 的实时聊天窗口。
 - **动态改派分工**：研究进行中可随时在项目设置页调整任意角色的 Agent/模型，修改将在下一次交接自动生效，不打断当前在途任务。

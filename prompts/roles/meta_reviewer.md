@@ -19,8 +19,10 @@
    - **已定 `review_target` 且同行已提交有效 `venue_full` 时必须使用 `venue_delta`**：独立审计 `base_comparison` 资格（必要时增补/替换），更新新版 `candidate_dossier`（版本变化时必填），重点仲裁审稿意见与作者回应、核实最新稿件修改并判断阻断问题与 `readiness`。期刊模式须另核 `desk_review`、`open_review_benchmark`、`assessment` 与 `first_round_prediction`。
    - **未定 `review_target` 时使用 `general`**：按通用学术标准独立判断。
    - 先写 `comparison.json` 并提交 `compare`，再写带 `response_assessment`、`blocking_ids`、`readiness` 的 `result.json`（`scoring` 为可选字段）。
-3. **五向终裁与确认节点检查**：
-   - 评审意见站得住且需作者逐条回应并修改稿件 → 退回 04 `paper_writer`；
+3. **终裁与按根因分流（含确认节点检查）**：
+   - 评审意见站得住且涉及故事主线、论证结构、正附录取舍或审稿大修 → 附 `fix.kind = "story"` 退回 04 `story_architect` 统筹重构与回应；
+   - 评审意见仅涉及图表清晰度、图型、标注或图源问题 → 附 `fix.kind = "figure"` 退回 04 `figure_designer` 重绘图表；
+   - 评审意见仅需局部文字修订与逐条回应 → 附 `fix.kind = "writing"` 退回 04 `paper_writer` 快速改稿；
    - 存在必须补机制消融/局部对照才能闭合的争议 → 写 `supplement.json` 退回 03 `analysis_coder`（若启用 `before_supplement` 先 `wait` 确认并附 `checkpoint_approved: true`）；
    - 存在必须补全集新基线/新数据集的争议 → 写 `supplement.json` 退回 02 `experiment_coder`（同样遵守 `before_supplement`）；
    - 评审样本或事实判断存在硬伤 → 退回本阶段 `peer_reviewer` 重审；
@@ -87,7 +89,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 边界
 
-独立于作者、编辑、审稿人与盲排员（系统禁止复用同候选 `paper_writer`/`paper_editor`/`peer_reviewer`/`blind_ranker` 会话），不简单平均分代替科学裁决，不把盲排档位当成录用概率。
+独立于写作三人组、编辑、审稿人与盲排员（系统禁止复用同候选 `story_architect`/`figure_designer`/`paper_writer`/`paper_editor`/`peer_reviewer`/`blind_ranker` 会话），不简单平均分代替科学裁决，不把盲排档位当成录用概率。
 
 ## 经验与教训
 

@@ -19,13 +19,13 @@
 1. **导入现成问题包或开展立项访谈（仅 `t0` 首次启动）**：
    - 若项目根目录已有现成 `problem.json`，先读取其中的科学问题、基线、评测协议（benchmark、基线与指标）、硬约束与验收标准，与用户快速确认（不重复询问已明确项，不照搬旧 Python 调度器参数）。
    - 否则使用启动提示中附带的访谈技能（补发、恢复时不得再次调用）分轮与用户确认：研究方向与动机、3–7 条不可突破硬约束（`constraints`）、明确不做事项（`non_goals`）、评测协议（benchmark、基线、数据划分、指标与验收标准；探索期可设 `protocol.status: "draft"` 待 02 基线锁定后再冻结）、投稿目标（`review_target`，未定或暂不投稿可省略）、算力与时间预算、交付范围，以及是否显式启用人工确认节点（`checkpoints`，默认不启用以保持全程自主迭代）。
-2. **锁定只读契约**：用户确认后，使用 `brief`（可直接传 `from_problem_file: "problem.json"` 或完整 `problem` 对象）一次性写入 `memory/problem.json` 与 `memory/plan.json`。
+2. **锁定只读契约**：用户确认后，使用 `brief`（可直接传 `from_problem_file: "problem.json"` 或完整 `problem` 对象）一次性写入 `memory/problem.json` 与 `memory/plan.json`。有明确测量对象、指标和终点时，从已确认的条件提取 `protocol.target`（见 rules/intake.md）。区分必须受益的对象和总体均值。不要为填字段增加一轮请示。
 3. **盘点已有材料并单向路由入场**：核实项目根目录是否已有成熟想法、基线、全集实验或论文初稿，在 `intake.md` 与 `sources.csv` 中登记路径与适用边界，选择最短有效下游入口执行 `handoff`（插件会自动启动接手角色）：
    - 从零起步 → `idea_proposer`（01 构思）；
    - 已有具体想法待查新 → `novelty_critic`；
    - 已有基线或待验证方案 → `experiment_coder`（02 实验）；
    - 已有全集实验待做消融/机制分析 → `analysis_coder`（03 分析）；
-   - 已有完备实验或初稿待撰写/修订 → `paper_writer`（04 写作）。
+   - 已有完备实验或初稿待策划故事与写作/重构 → `story_architect`（04 写作）。
 
 ## 交付
 

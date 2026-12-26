@@ -24,10 +24,12 @@ function writeLedger(root, ledger) {
   fs.renameSync(temp, ledgerFile(root))
 }
 
-// Independent readers always start clean. Other roles continue the idle chat
-// that already worked on this branch, which keeps its context.
+// Independent readers, story refactors, and fresh-blueprint drafts always start
+// clean to avoid carrying stale caveats or prior draft phrasing. Other roles
+// continue the idle chat that already worked on this branch.
 function reusableSession(state, task) {
-  if (readsManuscript(task) || isBlindRanker(task.role) || task.writing?.phase === 'read') return null
+  if (task.fresh_session || readsManuscript(task) || isBlindRanker(task.role) ||
+      ['select', 'read'].includes(task.writing?.phase)) return null
   const row = (state.role_sessions?.[task.role] || []).find(r => r.idea_id === task.idea_id && !r.task_id && r.session_id)
   return row ? 'orca_session_id:' + row.session_id : null
 }

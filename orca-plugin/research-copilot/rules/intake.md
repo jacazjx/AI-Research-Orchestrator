@@ -16,6 +16,7 @@
     "deliverables": ["可复现源码", "消融分析", "论文 PDF"],
     "protocol": {
       "status": "draft",
+      "target": {"subject":"OpenML-CC18 留出集", "metric":"median_latency_ms", "cutoff":"单卡 4 小时"},
       "baseline": "LightGBM 默认基线（待 02 锁定）",
       "immutable_paths": ["src/eval/metrics.py"],
       "metrics": ["accuracy（越高越好）", "median_latency_ms（越低越好）"],
@@ -26,6 +27,8 @@
 }
 ```
 
+- 有明确主比较时，立项官从已确认的条件直接写入 `protocol.target`。subject 指最终测量对象，metric 指核心指标，cutoff 指何时判断。固定对照时另写 control。其余验收条件仍写入 constraints 或 acceptance，由裁判结合原件核对。以原问题为准，不能根据哪个分数更漂亮选指标。已有材料直入写作也遵守主比较约定。
+- 纯理论或测量条件未定时可以省略 target，沿主张和反例推进。将来按原有用户确认流程锁定协议时再补齐，不能猜测。更新 target 时整项提交。
 - 可选 `checkpoints`（`before_fullset`、`before_writing`、`before_supplement`）只在用户明确要求时启用。
 - 读 WORKFLOW.md 选择最短有效入口：从零起步交构思，已有想法交查新，已有基线交实验，已有全集结果交分析，已有完备实验或初稿交写作。
 - 直接交实验、分析或写作时按 `rules/claims.md` 登记 `data.questions`；直接交写作还要提交 `data.value`。

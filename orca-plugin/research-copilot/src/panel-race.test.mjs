@@ -25,7 +25,7 @@ function mount(request, animation = {}) {
     setTimeout() {}
   }
   vm.runInNewContext(script.replace(entry,
-    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, renderDeliveries, renderStudy, launchProblemAgent, renderRoleGuide, studyActivity, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
+    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, renderDeliveries, renderStudy, renderDirection, facts: value => directionFacts = value, launchProblemAgent, renderRoleGuide, studyActivity, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
   const panel = context.panel
   Object.assign(panel.state, { projectPath: '/project', workspaceId: 'ws', selectedRunId: 'old', detail: detail('old'), note: 'previous note' })
   return panel
@@ -127,6 +127,28 @@ test('the panel separates accepted bundles from working drafts and keeps audit m
   assert.doesNotMatch(panel.renderStudy(d),/audit\/result.json|open-solution/)
 })
 
+test('the direction card shows facts before interpretation, separates branches and tolerates earlier runs', () => {
+  const p = mount()
+  const target = {subject:'小设备',metric:'准确率',cutoff:'R200'}
+  const reading = {measured:{...target,subject:'服务器'},observation:'下降 <2%',evidence:'results.csv',locator:'第 4 行'}
+  const d = {run:{run_id:'r'},workflow:{problem:{research_question:'谁受益？',protocol:{target}},roleLabels:{},
+    plan:{steps:{a:'比较',b:'恢复原模型',c:'重放'}},tasks:[
+      {id:'a',idea_id:'A',role:'analysis_coder',inquiry:{reading:{...reading,measured:target,review:'checked',outcome:'negative'}}},
+      {id:'b',idea_id:'B',role:'experiment_critic',inquiry:{reading}},
+      {id:'c',idea_id:'C',role:'experiment_coder',explore:{why:'找原因',return_when:'恢复学习'}}]}}
+  const html = p.renderDirection(d)
+  assert.match(html,/谁受益？[\s\S]*比较不符 · 对象[\s\S]*小设备[\s\S]*服务器[\s\S]*有效负结果/)
+  assert.match(html,/探索中[\s\S]*恢复学习/)
+  p.facts(true)
+  const facts = p.renderDirection(d)
+  assert.doesNotMatch(facts,/比较不符|有效负结果|探索中|下降 <2%/)
+  assert.match(facts,/恢复原模型[\s\S]*小设备[\s\S]*服务器[\s\S]*下降 &lt;2%[\s\S]*results.csv/)
+  p.facts(false)
+  delete d.workflow.problem.protocol.target
+  d.workflow.tasks = [{id:'a',idea_id:'A',role:'analysis_coder'}]
+  assert.match(p.renderDirection(d),/尚待判断/)
+})
+
 test('completed plan prioritizes its source, folds lengthy material and escapes text', () => {
   const panel = mount()
   const workflow = {directory:'root',tasks:[],outputs:{A:'result.json'},roleLabels:{},lessons:[],
@@ -218,19 +240,20 @@ test('the panel settings present current role profiles by module', () => {
   const app = mount()
   const bundle = JSON.parse(fs.readFileSync(new URL('../role-prompts.json', import.meta.url), 'utf8'))
   const roles = Object.keys(bundle).filter(name => name.startsWith('roles/'))
-  assert.equal(roles.length, 14)
+  assert.equal(roles.length, 16)
   const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))
   app.state.profiles = roles.map(prompt => roleProfile(bundle[prompt], prompt.split('/')[1].slice(0, -3), graph).profile)
   app.state.profileId = 'release_auditor'
   const view = app.renderRoleGuide()
-  assert.equal((view.match(/<option /g) || []).length, 14)
+  assert.equal((view.match(/<option /g) || []).length, 16)
   assert.equal((view.match(/<optgroup /g) || []).length, 7)
   assert.match(view, /Release Auditor/)
   assert.match(view, /查看 result\.json 格式/)
   assert.match(view, /<pre>[\s\S]*release_auditor[\s\S]*blocking_issues[\s\S]*<\/pre>/)
   assert.match(view, /可沟通角色/)
   assert.match(view, /交付整理员<\/code> 双向交接/)
-  assert.match(view, /数字引文或方法描述错配，回修稿，可交给 <code>论文作者<\/code>/)
+  assert.match(view, /方法、结论或主线错配，回重构修稿，可交给 <code>故事大纲作者<\/code>/)
+  assert.match(view, /局部错配或已放行稿勘误，回执笔修订，可交给 <code>正文执笔人<\/code>/)
   assert.doesNotMatch(view, /\{\{workflow\./)
   assert.doesNotMatch(view, /meta_idea_refiner|idea_generator|validation_filter/)
 })
@@ -244,8 +267,10 @@ test('workflow map uses the run graph, marks all branches and follows the active
     { role:'experiment_coder', state:'active' }, { role:'idea_proposer', state:'waiting' }
   ]}}
   const map = panel.flowDiagram(d, { novelty_critic: 'active' })
-  assert.equal((map.match(/data-map-node=/g) || []).length, 16)
+  assert.equal((map.match(/data-map-node=/g) || []).length, 18)
   assert.equal((map.match(/class="wf-edge/g) || []).length, edgeCount)
+  assert.match(map, /story_architect/)
+  assert.match(map, /figure_designer/)
   assert.match(map, /experiment_coder" class="wf-node[^"]*current active/)
   assert.match(map, /idea_proposer" class="wf-node[^"]*current waiting/)
   assert.match(map, /wf-edge moving/)
@@ -353,7 +378,7 @@ test('pre-intake maps start at ideation without an empty intake column', () => {
   const map = panel.flowDiagram({run:{status:'running'}, workflow:{graph, roleLabels,
     tasks:[{role:'experiment_coder',state:'active'}]}})
   assert.doesNotMatch(map, /research_intake|立项/)
-  assert.equal((map.match(/data-map-node=/g) || []).length, 15)
+  assert.equal((map.match(/data-map-node=/g) || []).length, 17)
   assert.match(map, /human → idea_proposer/)
   assert.match(map, /idea_proposer → experiment_coder/)
   assert.match(map, /experiment_coder" class="wf-node[^"]*current active/)
@@ -366,7 +391,7 @@ test('the running study exposes all current roles on draggable agent cards', () 
   const run = {run_id:'old',agents:Object.fromEntries(ids.map(id => [id, {agent:id === 'experiment_coder' ? 'codex' : ''}]))}
   Object.assign(panel.state, {detail:{run,workflow:{}},installedAgentsLoaded:true,installedAgents:[{id:'codex'}]})
   const view = panel.renderReassignCard(run)
-  assert.equal((view.match(/data-role-drag=/g) || []).length, 14)
+  assert.equal((view.match(/data-role-drag=/g) || []).length, 16)
   assert.match(view, /data-drop-agent="__auto__"/)
   assert.match(view, /data-action="card-settings"/)
   assert.doesNotMatch(view, /meta_idea_refiner|limitation_verifier|validation_filter/)

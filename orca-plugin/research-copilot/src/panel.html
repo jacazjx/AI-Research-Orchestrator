@@ -127,6 +127,19 @@
       .card-title { font-size: 13px; font-weight: 650; margin: 0; color: var(--orca-foreground, #e5e7eb); }
       .card-desc { font-size: 11px; color: var(--orca-muted-foreground, #9ca3af); margin: 2px 0 0; line-height: 1.4; }
       .card-body { padding: 0 12px 12px; }
+      .direction { font-size:12.5px; line-height:1.55; overflow-wrap:anywhere; }
+      .direction .question { font-size:14px; font-weight:600; line-height:1.6; }
+      .direction .row { justify-content:space-between; gap:5px; flex-wrap:wrap; }
+      .direction .branch { border-top:1px solid var(--tone-neutral-line); margin-top:10px; padding-top:10px; }
+      .direction .fact { margin-top:6px; white-space:pre-line; }
+      .direction .fact > b { color:var(--orca-muted-foreground,#a1a1aa); font-size:11.5px; font-weight:500; margin-right:8px; }
+      .direction .scope { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:1px; margin:8px 0; border-radius:7px; overflow:hidden; }
+      .direction .scope div { padding:7px 9px; background:var(--tone-neutral-soft); }
+      .direction .scope .different { background:var(--tone-warning-soft); }
+      .direction .scope small { display:block; font-size:11px; margin-bottom:2px; color:var(--orca-muted-foreground,#a1a1aa); }
+      .direction details { margin-top:9px; }
+      .direction summary { color:var(--tone-accent); cursor:pointer; font-size:12px; }
+      .direction .switch { font-size:11px; color:var(--tone-accent); border:0; background:none; padding:3px 0; cursor:pointer; }
       .card[data-card="study-plan"] { --rp-line:color-mix(in srgb,var(--orca-foreground,#fff) 11%,transparent); --rp-muted:var(--orca-muted-foreground,#a1a1aa); }
       .card[data-card="study-plan"] .card-head { padding-bottom:8px; }
       .card[data-card="study-plan"] .card-desc { color:inherit; font-size:14px; font-weight:600; line-height:1.5; margin-top:6px; overflow-wrap:anywhere; }
@@ -1825,14 +1838,15 @@
         }
 
         // Layout only. The run's copy of WORKFLOW.md supplies every actual edge.
-        var mapW = 1560, mapH = 348;
+        var mapW = 1560, mapH = 396;
         var originalNodes = {
           human: [72, 118, 'person'],
           research_intake: [228, 118, 'search'],
           idea_proposer: [408, 118, 'idea'], novelty_critic: [408, 224, 'check'],
           experiment_coder: [588, 118, 'code'], experiment_critic: [588, 224, 'check'],
           analysis_coder: [768, 118, 'list'], analysis_critic: [768, 224, 'check'],
-          paper_writer: [948, 118, 'edit'], paper_editor: [948, 224, 'doc'],
+          story_architect: [948, 112, 'list'], figure_designer: [948, 166, 'chart'],
+          paper_writer: [948, 220, 'edit'], paper_editor: [948, 274, 'doc'],
           peer_reviewer: [1128, 118, 'search'], blind_ranker: [1128, 178, 'list'], meta_reviewer: [1128, 238, 'check'],
           release_packager: [1308, 118, 'list'], release_auditor: [1308, 224, 'check'],
           outputs: [1472, 224, 'flag']
@@ -1841,7 +1855,7 @@
         function useLayout(graph) {
           mapNodes = { ...originalNodes };
           mapW = 1560;
-          mapH = 348;
+          mapH = 396;
           for (const [id,node] of Object.entries(graph.layout || {})) {
             const base = originalNodes[id];
             if (base && base[0] === node.x && base[1] === node.y) continue;
@@ -1857,6 +1871,7 @@
           code: 'M7 6l-5 6 5 6M17 6l5 6-5 6M14 4l-4 16',
           idea: 'M9 17h6c0-4 4-4 4-9A7 7 0 0 0 5 8c0 5 4 5 4 9M10 21h4',
           list: 'M4 5h1M9 5h11M4 12h1M9 12h11M4 19h1M9 19h11',
+          chart: 'M3 3v18h18M7 15l4-4 3 3 5-6',
           doc: 'M5 2h9l5 5v15H5zM14 2v6h5M9 12h6M9 16h4',
           edit: 'M4 16L17 3l4 4L8 20l-5 1zM14 6l4 4',
           flag: 'M5 22V3q4-2 8 0t7 0v10q-3 2-7 0t-8 0'
@@ -1868,26 +1883,36 @@
         ];
 
         // The starting role can skip stages. Keep those links below the stage captions.
-        var shortcutY = { experiment_coder: 84, analysis_coder: 72, paper_writer: 60 };
+        var shortcutY = { experiment_coder: 84, analysis_coder: 72, story_architect: 60, paper_writer: 60 };
         var mapDetours = {
           'human>idea_proposer': 'M136 118 H342',
           'research_intake>novelty_critic': 'M292 126 H308 Q318 126 318 136 V214 Q318 224 328 224 H342',
           'novelty_critic>experiment_coder': 'M472 224 H490 Q500 224 500 214 V128 Q500 118 510 118 H522',
           'experiment_critic>analysis_coder': 'M652 224 H670 Q680 224 680 214 V128 Q680 118 690 118 H702',
-          'analysis_critic>paper_writer': 'M832 224 H850 Q860 224 860 214 V128 Q860 118 870 118 H882',
-          'paper_editor>analysis_coder': 'M884 224 H868 Q858 224 858 214 V134 Q858 124 848 124 H834',
-          'paper_editor>peer_reviewer': 'M1012 224 H1030 Q1040 224 1040 214 V128 Q1040 118 1050 118 H1062',
-          'paper_editor>release_packager': 'M1012 216 H1022 Q1032 216 1032 206 V72 Q1032 62 1042 62 H1298 Q1308 62 1308 72 V97',
+          'analysis_critic>story_architect': 'M832 224 H848 Q858 224 858 214 V122 Q858 112 868 112 H882',
+          'analysis_critic>paper_writer': 'M832 224 H882',
+          'story_architect>paper_writer': 'M1012 118 H1018 Q1024 118 1024 124 V208 Q1024 214 1018 214 H1014',
+          'paper_writer>story_architect': 'M884 214 H876 Q870 214 870 208 V124 Q870 118 876 118 H882',
+          'story_architect>paper_editor': 'M1012 110 H1025 Q1031 110 1031 116 V260 Q1031 266 1025 266 H1014',
+          'paper_editor>story_architect': 'M884 268 H868 Q862 268 862 262 V116 Q862 110 868 110 H882',
+          'paper_editor>figure_designer': 'M884 262 H874 Q868 262 868 256 V172 Q868 166 874 166 H882',
+          'paper_editor>analysis_coder': 'M884 274 H862 Q852 274 852 264 V134 Q852 124 842 124 H834',
+          'paper_editor>peer_reviewer': 'M1012 274 H1038 Q1048 274 1048 264 V128 Q1048 118 1058 118 H1062',
+          'paper_editor>release_packager': 'M1012 282 H1030 Q1040 282 1040 272 V72 Q1040 62 1050 62 H1298 Q1308 62 1308 72 V97',
           'meta_reviewer>peer_reviewer': 'M1192 230 H1200 Q1210 230 1210 220 V128 Q1210 118 1200 118 H1194',
           'meta_reviewer>release_packager': 'M1192 242 H1216 Q1226 242 1226 232 V128 Q1226 118 1236 118 H1242',
-          'experiment_critic>idea_proposer': 'M588 243 V278 Q588 288 578 288 H332 Q322 288 322 278 V128 Q322 118 332 118 H342',
-          'analysis_critic>idea_proposer': 'M768 243 V294 Q768 304 758 304 H324 Q314 304 314 294 V128 Q314 118 324 118 H342',
+          'experiment_critic>idea_proposer': 'M588 243 V314 Q588 324 578 324 H332 Q322 324 322 314 V128 Q322 118 332 118 H342',
+          'analysis_critic>idea_proposer': 'M768 243 V328 Q768 338 758 338 H324 Q314 338 314 328 V128 Q314 118 324 118 H342',
           'analysis_critic>experiment_coder': 'M704 224 H688 Q678 224 678 214 V134 Q678 124 668 124 H654',
-          'meta_reviewer>paper_writer': 'M1064 238 H1048 Q1038 238 1038 228 V134 Q1038 124 1028 124 H1014',
-          'meta_reviewer>analysis_coder': 'M1128 257 V282 Q1128 292 1118 292 H868 Q858 292 858 282 V134 Q858 124 848 124 H834',
-          'meta_reviewer>experiment_coder': 'M1128 257 V298 Q1128 308 1118 308 H688 Q678 308 678 298 V134 Q678 124 668 124 H654',
-          'release_auditor>paper_writer': 'M1308 243 V312 Q1308 322 1298 322 H1048 Q1038 322 1038 312 V134 Q1038 124 1028 124 H1014',
-          'release_auditor>experiment_coder': 'M1308 243 V324 Q1308 334 1298 334 H676 Q666 334 666 324 V134 Q666 124 656 124 H654'
+          'meta_reviewer>story_architect': 'M1064 232 H1052 Q1042 232 1042 222 V112 Q1042 102 1032 102 H1014',
+          'meta_reviewer>figure_designer': 'M1064 238 H1052 Q1042 238 1042 228 V176 Q1042 166 1032 166 H1014',
+          'meta_reviewer>paper_writer': 'M1064 244 H1052 Q1042 244 1042 234 V230 Q1042 220 1032 220 H1014',
+          'meta_reviewer>analysis_coder': 'M1128 257 V318 Q1128 328 1118 328 H860 Q850 328 850 318 V134 Q850 124 840 124 H834',
+          'meta_reviewer>experiment_coder': 'M1128 257 V334 Q1128 344 1118 344 H688 Q678 344 678 334 V134 Q678 124 668 124 H654',
+          'release_auditor>story_architect': 'M1308 243 V348 Q1308 358 1298 358 H1056 Q1046 358 1046 348 V122 Q1046 112 1036 112 H1014',
+          'release_auditor>figure_designer': 'M1308 243 V356 Q1308 366 1298 366 H1050 Q1040 366 1040 356 V180 Q1040 170 1030 170 H1014',
+          'release_auditor>paper_writer': 'M1308 243 V364 Q1308 374 1298 374 H1044 Q1034 374 1034 364 V234 Q1034 224 1024 224 H1014',
+          'release_auditor>experiment_coder': 'M1308 243 V374 Q1308 384 1298 384 H676 Q666 384 666 374 V134 Q666 124 656 124 H654'
         };
 
         function workflowPath(a, b, routes) {
@@ -1896,7 +1921,7 @@
           const fixed = from === originalNodes[a] && to === originalNodes[b];
           if (fixed && a === routes.human[0] && shortcutY[b]) {
             var top = shortcutY[b];
-            return 'M' + x + ' 99 V' + (top+10) + ' q0 -10 10 -10 H' + (u-10) + ' q10 0 10 10 V97';
+            return 'M' + x + ' 99 V' + (top+10) + ' q0 -10 10 -10 H' + (u-10) + ' q10 0 10 10 V' + (v - 21);
           }
           var detour = mapDetours[a + '>' + b];
           if (fixed && detour) return detour;
@@ -1972,7 +1997,7 @@
           var bands = graph.routes.research_intake ? mapBands : mapBands.slice(1);
           bands.filter(band => Object.keys(graph.routes).some(id =>
             mapNodes[id] === originalNodes[id] && mapNodes[id][0] === band[0])).forEach(function (band) {
-            svg += '<rect class="wf-band" x="' + (band[0]-79) + '" y="17" width="158" height="254" rx="15"/>' +
+            svg += '<rect class="wf-band" x="' + (band[0]-79) + '" y="17" width="158" height="292" rx="15"/>' +
               '<text class="wf-caption" text-anchor="middle" x="' + band[0] + '" y="42">' + band[1] + '</text>';
           });
           Object.keys(graph.routes).forEach(function (a) {
@@ -2351,6 +2376,86 @@
           return card('study-deliveries','研究成果','',html);
         }
 
+        var directionFacts = false;
+        function renderDirection(d) {
+          var flow = d.workflow, problem = flow.problem || {}, plan = flow.plan;
+          var goal = problem.research_question || plan.research_goal;
+          if (!goal) return '';
+          var target = (problem.protocol || {}).target;
+          var axes = {subject:'对象',metric:'指标',cutoff:'截止点',control:'对照'};
+          var branches = flow.tasks.concat(Object.keys(flow.conclusions || {}).map(function (id) {
+            return { idea_id:id, inquiry:flow.conclusions[id], done:true };
+          }));
+          if (!branches.length) return '';
+          function fact(label, value) {
+            return value ? '<div class="fact"><b>' + esc(label) + '</b>' + esc(value) + '</div>' : '';
+          }
+          function describe(row, keys) {
+            return keys.map(function (k) { return row[k] || '未记录'; }).join(' · ');
+          }
+          var body = '<div class="direction"><div class="row"><span class="small">立项问题</span>' +
+            '<button type="button" class="switch" data-action="direction-facts" aria-pressed="' + directionFacts + '">' +
+            (directionFacts ? '显示判断' : '只看事实') + '</button></div><div class="question">' + esc(goal) + '</div>';
+          function branch(t) {
+            var q = t.inquiry || {}, value = q.value, reading = q.reading, pivot = t.pivot;
+            var findings = value && value.findings || [];
+            var finding = findings.find(function (f) { return q.primary_ids ? q.primary_ids.includes(f.id) : ['keep','narrow'].includes(f.status); });
+            var question = (q.questions || []).find(function (x) { return !finding || x.id === finding.id; });
+            var keys = target ? Object.keys(target) : [];
+            var diff = reading && target ? keys.filter(function (k) { return reading.measured[k] !== target[k]; }) : [];
+            var proxy = diff.length === 1 && diff[0] === 'cutoff';
+            var outcome = reading && reading.outcome || q.outcome;
+            var status = '尚待判断', tone = 'neutral', priority = 3;
+            if (diff.length && !proxy) { status = '比较不符 · ' + diff.map(function(k){return axes[k];}).join('、'); tone = 'danger'; priority = 0; }
+            else if (reading && reading.proxy && reading.proxy.final_comparison !== reading.comparison) { status = '复验编号不符'; tone = 'danger'; priority = 0; }
+            else if (t.fix || q.reconsider) { status = '修正待验证'; tone = 'warning'; priority = 1; }
+            else if (proxy) { status = '非正式终点'; tone = 'warning'; priority = 1; }
+            else if (t.explore) { status = '探索中'; tone = 'accent'; }
+            else if (value) { status = value.decision === 'reframe' ? '已调整主线' : '已有结论'; tone = 'accent'; }
+            else if (outcome === 'negative') { status = '有效负结果'; tone = 'accent'; priority = 2; }
+            else if (outcome === 'inconclusive') { status = '证据不足'; tone = 'warning'; priority = 2; }
+            else if (reading) { status = reading.review ? '比较条件已核对' : '读数待复核'; tone = 'accent'; }
+            var name = t.done ? '已交付' : flow.roleLabels[t.role] || t.role;
+            var html = '<div class="branch"><div class="row"><strong>' + esc(t.idea_id + ' · ' + name) + '</strong>' +
+              (directionFacts ? '' : badge(status,tone)) + '</div>';
+            if (!t.done) html += fact('当前任务',plan.steps[t.id]);
+            if (target && reading) {
+              var shown = diff.length ? diff : keys;
+              html += '<div class="scope"><div><small>约定</small>' + esc(describe(target,shown)) +
+                '</div><div class="' + (diff.length ? 'different' : '') + '"><small>实际比较</small>' +
+                esc(describe(reading.measured,shown)) + '</div></div>';
+            } else if (target) html += fact('约定',describe(target,keys));
+            var proxyRead = reading && reading.proxy;
+            if (proxyRead && proxyRead.final_comparison !== reading.comparison) html += fact('约定复验 / 实际',proxyRead.final_comparison + ' / ' + reading.comparison);
+            html += fact('先前读数',proxyRead && proxyRead.observation);
+            html += fact('已观察',reading && reading.observation || finding && finding.observation || pivot && pivot.observation);
+            html += fact('对照',finding && finding.control_result || reading && reading.control_check || q.control_check || question && question.control);
+            if (finding && finding.limitation) html += fact('限制',finding.limitation);
+            if (!directionFacts) {
+              html += fact('最强质疑',value && value.strongest_objection || q.reconsider && q.reconsider.objection || pivot && pivot.objection);
+              html += fact('当前结论',finding && finding.conclusion || value && value.headline);
+              if (t.explore) html += fact('探索用途',t.explore.why) + fact('何时返回',t.explore.return_when);
+              if (t.fix) html += fact('修正事项',t.fix.issue) + fact('怎样验证',t.fix.verify);
+              else if (reading && reading.final_comparison && target) html += fact('待复验',reading.final_comparison + ' · ' + target.cutoff);
+              else if (!t.done && question && !t.explore) html += fact('推翻条件',question.falsifier);
+            }
+            var evidence = reading || finding || pivot;
+            var detail = fact('待检验',question && question.claim) + fact('替代解释',question && question.alternative) +
+              fact('比较编号',finding && finding.comparison || reading && reading.comparison) +
+              fact('原始依据',evidence && [evidence.evidence,evidence.locator].filter(Boolean).join(' · ')) +
+              fact('先前依据',proxyRead && [proxyRead.evidence,proxyRead.locator].join(' · ')) +
+              fact('分析依据',reading && finding && [finding.evidence,finding.locator].join(' · ')) +
+              fact('复核记录',q.assessment || reading && reading.review || q.reconsider && q.reconsider.evidence) +
+              fact('任务来源',t.evidence || q.source);
+            var key = JSON.stringify([flow.directory,d.run.run_id,'direction',t.id || t.idea_id]);
+            if (detail) html += '<details data-plan-fold="' + esc(key) + '"' + (planOpen.has(key) ? ' open' : '') +
+              '><summary>依据与范围</summary>' + detail + '</details>';
+            return {html:html + '</div>', priority: t.done ? 4 : priority};
+          }
+          body += branches.map(branch).sort(function(a,b){return a.priority-b.priority;}).map(function(row){return row.html;}).join('');
+          return card('study-direction','研究方向','',body + '</div>');
+        }
+
         function renderPlan(flow, run) {
           var plan = flow.plan, problem = flow.problem || {}, proto = problem.protocol || {};
           var venue = problem.review_target || plan.review_target;
@@ -2400,7 +2505,12 @@
             tasks.forEach(function (task) {
               var key = run.status === 'paused' ? 'paused' : taskPhase(flow,task);
               var waiting = key === 'waiting' || !!taskHints[key];
-              var writing = task.writing && ({pitch:'试讲故事',select:'编辑选题',opening:'制作首页',read:'独立试读',full:'扩写全文'})[task.writing.phase];
+              var writing = task.writing && ({
+                pitch:'试讲故事', select:'编辑选题', blueprint:'故事蓝图',
+                opening_figure:'首图设计', opening:'制作首页', read:'独立试读',
+                figures:'图表设计', draft:'正文执笔', integrate:'叙事总装',
+                revise_plan:'蓝图重构', sync_figures:'图表同步', full:'扩写全文'
+              })[task.writing.phase];
               var phase = key === 'waiting' ? '待确认' : taskNames[key];
               body += '<div class="rp-task' + (waiting ? ' waiting' : '') + '"><div class="rp-row"><strong>' +
                 esc((flow.roleLabels[task.role] || task.role) + (writing ? ' · ' + writing : '')) + '</strong>' + badge(phase,waiting ? 'warning' : 'accent') +
@@ -3026,6 +3136,7 @@
           }
 
           if (d && d.workflow) {
+            html.push(renderDirection(d));
             html.push(renderDeliveries(d));
             html.push(renderFlowCard(d));
             html.push(renderStudy(d));
@@ -3330,6 +3441,7 @@
           var actionBtn = target.closest('[data-action]');
           if (!actionBtn || actionBtn.disabled) return;
           var action = actionBtn.getAttribute('data-action');
+          if (action === 'direction-facts') { directionFacts = !directionFacts; render(); return; }
           if (action === 'open-delivery') {
             if (actionBtn.getAttribute('data-run-id') !== state.selectedRunId) return;
             var epoch = workspaceRevision, selectedRun = state.selectedRunId;

@@ -9,13 +9,14 @@ import { publishSolution } from './solution.mjs'
 // Shared public project workspace directories at the project root (./).
 export const WORKSPACE_DIRS = ['src', 'manuscript', 'literature', 'logs']
 
-// 1 intake coordinator + 6 stages x 2 adversarial agents + 1 blind ranker = 14 roles.
+// 1 intake coordinator + 6 stages (3+1 writing studio, 2x adversarial elsewhere) + 1 blind ranker = 16 roles.
 export const WORKFLOW_ROLES = {
   research_intake: '立项官',
   idea_proposer: '方案构思者', novelty_critic: '查新与立项裁判',
   experiment_coder: '实验工程师', experiment_critic: '实验审计官',
   analysis_coder: '分析工程师', analysis_critic: '机制质疑官',
-  paper_writer: '论文作者', paper_editor: '独立读者编辑',
+  story_architect: '故事大纲作者', figure_designer: '图表设计师',
+  paper_writer: '正文执笔人', paper_editor: '独立读者编辑',
   peer_reviewer: '独立审稿人', blind_ranker: '盲排员', meta_reviewer: '元评审主席',
   release_packager: '交付整理员', release_auditor: '一致性审计官'
 }
@@ -25,6 +26,7 @@ const ROLE_STAGE = {
   idea_proposer: 'ideas', novelty_critic: 'ideas',
   experiment_coder: 'experiment', experiment_critic: 'experiment',
   analysis_coder: 'analysis', analysis_critic: 'analysis',
+  story_architect: 'writing', figure_designer: 'writing',
   paper_writer: 'writing', paper_editor: 'writing',
   peer_reviewer: 'review', blind_ranker: 'review', meta_reviewer: 'review',
   release_packager: 'release', release_auditor: 'release'
@@ -50,6 +52,8 @@ export const ROLE_RULES = {
   experiment_critic: ['rules/experiments.md', 'rules/claims.md'],
   analysis_coder: ['rules/experiments.md', 'rules/claims.md'],
   analysis_critic: ['rules/experiments.md', 'rules/claims.md', 'rules/solution.md'],
+  story_architect: ['rules/writing.md', 'rules/claims.md', 'rules/solution.md'],
+  figure_designer: ['rules/writing.md', 'rules/experiments.md', 'rules/solution.md'],
   paper_writer: ['rules/writing.md', 'rules/claims.md', 'rules/solution.md'],
   paper_editor: ['rules/writing.md'],
   peer_reviewer: ['SCORING.md'],
@@ -70,11 +74,11 @@ const CONFLICT_ROLES = {
   novelty_critic: ['idea_proposer'],
   experiment_critic: ['experiment_coder'],
   analysis_critic: ['analysis_coder'],
-  paper_editor: ['paper_writer'],
-  peer_reviewer: ['paper_writer', 'paper_editor'],
-  blind_ranker: ['paper_writer', 'paper_editor', 'peer_reviewer', 'blind_ranker', 'meta_reviewer'],
-  meta_reviewer: ['paper_writer', 'paper_editor', 'peer_reviewer', 'blind_ranker'],
-  release_auditor: ['release_packager', 'paper_writer', 'experiment_coder', 'analysis_coder']
+  paper_editor: ['story_architect', 'figure_designer', 'paper_writer'],
+  peer_reviewer: ['story_architect', 'figure_designer', 'paper_writer', 'paper_editor'],
+  blind_ranker: ['story_architect', 'figure_designer', 'paper_writer', 'paper_editor', 'peer_reviewer', 'blind_ranker', 'meta_reviewer'],
+  meta_reviewer: ['story_architect', 'figure_designer', 'paper_writer', 'paper_editor', 'peer_reviewer', 'blind_ranker'],
+  release_auditor: ['release_packager', 'story_architect', 'figure_designer', 'paper_writer', 'experiment_coder', 'analysis_coder']
 }
 
 export const VALID_CHECKPOINTS = ['before_fullset', 'before_writing', 'before_supplement']
@@ -140,6 +144,12 @@ function normalizeProtocol(patch, currentProtocol) {
   if (patch.immutable_paths !== undefined) next.immutable_paths = stringList(patch.immutable_paths, 'immutable_paths')
   if (patch.metrics !== undefined) next.metrics = stringList(patch.metrics, 'metrics')
   if (patch.acceptance !== undefined) next.acceptance = patch.acceptance ?? null
+  if (patch.target === null) delete next.target
+  else if (patch.target !== undefined) {
+    const keys = ['subject', 'metric', 'cutoff']
+    if (patch.target.control !== undefined) keys.push('control')
+    next.target = Object.fromEntries(keys.map(k => [k, text(patch.target[k], 'protocol.target.' + k)]))
+  }
   return next
 }
 
@@ -209,7 +219,7 @@ function checkCriticContract(root, task, problem, evidenceRel) {
 function checkpointFor(fromRole, toRole, change) {
   if (fromRole === 'experiment_critic' && toRole === 'experiment_coder' && change.scale_to_fullset === true) return 'before_fullset'
   if (fromRole === 'analysis_critic' && toRole === 'experiment_coder') return 'before_fullset'
-  if (fromRole === 'analysis_critic' && toRole === 'paper_writer') return 'before_writing'
+  if (fromRole === 'analysis_critic' && ['story_architect', 'paper_writer'].includes(toRole)) return 'before_writing'
   if (['paper_editor', 'meta_reviewer'].includes(fromRole) && ['analysis_coder', 'experiment_coder'].includes(toRole)) return 'before_supplement'
   return null
 }
@@ -560,6 +570,7 @@ function formatContractBlock(problem, role) {
   }
   const proto = problem.protocol || {}
   const protoParts = []
+  if (proto.target) lines.push('原问题的主比较（任务简写不得替换它）：' + JSON.stringify(proto.target))
   if (proto.baseline) protoParts.push('基线=' + (typeof proto.baseline === 'string' ? proto.baseline : JSON.stringify(proto.baseline)))
   if (proto.metrics?.length) protoParts.push('指标=' + proto.metrics.join(' / '))
   if (proto.immutable_paths?.length) protoParts.push('只读协议路径（严禁修改）=' + proto.immutable_paths.join(', '))
@@ -592,10 +603,17 @@ function projectProblemHint(projectRoot, task) {
 }
 
 const writingInstructions = {
-  pitch: '只交 2–3 个有不同发现或解释的故事。不要起草全文。',
-  select: '比较故事，选一个有证据且值得读的切入点，或要求重想。不要送审。',
-  opening: '仅制作试读首页，用实测图、机制图或具体推导呈现核心困难，交编辑试读。不要展开全文。',
-  read: '只看试读页和图，先提交 page_read，再读作者意图和依据。不要送审。',
+  pitch: '只交 2–3 个有真实冲突和不同发现的故事候选。不要起草全文。',
+  select: '盲选最有吸引力且证据成立的故事切入点，或要求重想。不要送审。',
+  blueprint: '从已有日志和结论产出完整故事蓝图（冲突、贯穿例子、逐节悬念链、正附录删减清单、唯一术语表、图表规划），交 figure_designer 审图并先做首图。不要写大段正文。',
+  opening_figure: '先审阅蓝图图表规划（可回商拆图），锁定全篇配色并制作可编辑首图，打开导出版在栏宽下自检后交 paper_writer。',
+  opening: '按蓝图与首图制作独立可读的开篇试读页，交编辑试读（遇逻辑或图表断点可回商大纲或画图）。不要展开全文。',
+  read: '先合上蓝图只读试读页和首图，提交 page_read 后再查蓝图与图源并决定放行补图或退修。不要送审。',
+  figures: '视觉先行补齐全部定稿主图与关键表（或按退修意见重绘），逐图在栏宽下自检后交 paper_writer 看图执笔或同步重编。',
+  draft: '看图按蓝图写完整可编译论文（遵守每段单论点、一般现在时与附录删减清单，遇断点可回商大纲或画图），编译通过后交 story_architect 总装。',
+  integrate: '对照蓝图通读编译后的全文与全套图表，检查主线、正附录裁切、术语一致与节间拉力，通过后交 paper_editor 全文盲读。',
+  revise_plan: '先合上旧稿重审原问题、反例与退修意见，更新故事蓝图决定正附录归属与改图范围，再分派 figure_designer 或 paper_writer。',
+  sync_figures: '核对更新后的图表引用、图注与符号一致，递增稿件版本并重编 paper.pdf，直接交 paper_editor 复读。',
   full: '沿试读通过的故事展开全文，处理编辑反驳并删去无关细节。'
 }
 
@@ -640,22 +658,33 @@ export function taskPrompt(root, task) {
       : '',
     '公共项目工作区（项目根目录）：' + projectRoot + '（共享目录：src/ 源码、manuscript/ 论文、literature/ 文献、logs/ 实验原始日志）',
     '本次研究记录目录：' + root + '（存放 memory/、state.mjs 与轻量任务交付 artifacts/' + task.id + '/）',
-    blind ? '' : '研究目标：' + (plan.research_goal || '待与用户确认，先用 brief 写入 research_goal 与 memory/problem.json 研究契约。'),
+    blind ? '' : '研究目标：' + (problem.research_question || plan.research_goal || '待与用户确认，先用 brief 写入 research_goal 与 memory/problem.json 研究契约。'),
     ...(blind ? [] : formatContractBlock(problem, task.role)),
     projectProblemHint(projectRoot, task),
     task.role === 'release_packager' ? '请在项目根目录下的 deliverables/' + path.basename(root) + '/' + task.id + '/ 整理可独立使用的成果包，按 rules/delivery.md 填写包内 delivery.json。' : '',
     task.delivery ? '请从这一版成果包独立核对并复现：' + JSON.stringify(task.delivery) : '',
     task.figure && !blind ? '当前首图或推导及来源：' + JSON.stringify(task.figure) : '',
+    task.blueprint && !blind ? '当前故事蓝图：' + JSON.stringify(task.blueprint) : '',
     task.writing ? '本次写作任务（优先于通用角色说明）：' + writingInstructions[task.writing.phase] : '',
     task.writing?.phase === 'read'
       ? '只读 ' + task.writing.page + '，认领后按 rules/writing.md 提交 page_read。'
       : task.writing ? JSON.stringify(task.writing) : '',
     task.writing?.phase === 'read' ? '' : blind
-      ? '请先独立阅读稿件 ' + (task.manuscript_version || '当前版本') + ' ' + (task.preview || 'manuscript/') +
-        '，认领后用 first_read 记录发现、最强反例和正文位置。再用 node state.mjs show 查看证据和待核问题。'
+      ? (task.role === 'paper_editor'
+        ? '请先独立阅读稿件 ' + (task.manuscript_version || '当前版本') + ' ' + (task.preview || 'manuscript/') +
+          '：先只看标题、摘要、全部图表与图注完成只看图表测试（figure_skim），再通读全文，认领后用 first_read 记录 figure_skim、发现、最强反例和正文位置。再用 node state.mjs show 查看蓝图、证据和待核问题。'
+        : '请先独立阅读稿件 ' + (task.manuscript_version || '当前版本') + ' ' + (task.preview || 'manuscript/') +
+          '，认领后用 first_read 记录发现、最强反例和正文位置。再用 node state.mjs show 查看证据和待核问题。')
       : '当前任务：' + plan.steps[task.id],
     task.inquiry && !isReviewer(task.role) && task.role !== 'paper_editor'
       ? '本分支的主张、最强简化对照与研究价值判断：' + JSON.stringify(task.inquiry) : '',
+    !blind && task.explore ? '探索用途与返回条件：' + JSON.stringify(task.explore) : '',
+    !blind && task.pivot ? '上个方案留下的反例（仅供重新构思）：' + JSON.stringify(task.pivot) : '',
+    !blind && task.inquiry?.reading?.proxy ? '先比较早期与正式读数，若排序反转重审选型，撤回受影响的表述，保留独立成立的结果。' : '',
+    !blind && task.inquiry?.reading?.issues.length
+      ? '实测与约定有差异：' + task.inquiry.reading.issues.join('、') + '。若只有时间窗不同，保留配对预算进入正式复验。对象、指标或约定对照错误时停止扩大，按实际原因用 fix 退回修正，优先复用原始记录。' : '',
+    !blind && problem.protocol?.target && ['experiment_coder','experiment_critic','analysis_critic','research_intake'].includes(task.role)
+      ? '按 rules/claims.md 绑定主比较。实验交审写 data.reading，短程升全集写 data.final_comparison，交作者时在主结果 finding 写 comparison。' : '',
     task.fix && !blind ? '按根因修复：' + JSON.stringify(task.fix) : '',
     task.correction && !blind ? '仅复核交付勘误，若影响科学结论则恢复完整评审：' + JSON.stringify(task.correction) : '',
     task.solution && task.role !== 'paper_editor' && !isReviewer(task.role) ? '论文采用的正式方案：src/final/' + task.solution.directory + '/SOLUTION.md。以该目录的实现和配置为准。' : '',
@@ -667,7 +696,7 @@ export function taskPrompt(root, task) {
         : '初读后，本研究还没有该投稿目标的对照样本时建立 venue_full（目标场所至少 10 篇跨年份正式论文及全部摘要卡，OpenReview 场所建议加 3–5 篇被拒样本），已有时用 venue_delta 引用。产出以问题清单和 readiness 为主，分数可选。')
       : '初读后，未指定 review_target，使用 general 模式。产出以问题清单和 readiness 为主，分数可选。') : '',
     task.role === 'meta_reviewer' ? '完成 first_read 后再用 node state.mjs show 查阅盲排结果、同行意见和待核问题。' : '',
-    blind ? '独立初读后再用 node state.mjs problem 和 plan 核对研究契约与交接要求，查看上游材料。若有硬约束，放行时按 STATE.md 提交 contract_check。' : '接手和交接前都要运行 node state.mjs problem 与 node state.mjs plan 核对研究契约与目标。如果任务偏离契约，先澄清，不得自行放宽标准或改题。',
+    blind ? '独立初读后再用 node state.mjs problem 和 plan 核对研究契约与交接要求，查看上游材料。若有硬约束，放行时按 STATE.md 提交 contract_check。' : '接手和交接前都要运行 node state.mjs problem 与 node state.mjs plan 核对原问题。交接漏掉关键条件时自行恢复。按实际对象、指标、截止点与最强反例判断，偏离时主动修正受影响任务，不等用户提醒。',
     '将源码、论文、文献、原始日志直接写入项目根目录对应公共目录，并在 ' + path.join(root, 'artifacts', task.id) + ' 写入 result.json 与任务附件；交接时 evidence 指向已落盘的 artifacts/' + task.id + '/result.json。',
     '认领会自动登记你的窗口，系统会自动拦截同候选跨跳自审。咨询前运行 node state.mjs contacts ' + task.role + '，仅联系名单中的直接相邻角色。上游可回问，只有下游可接手任务。其他信息从共享材料获取。',
     '请阅读 prompts/common.md 和本次角色文件 ' + file + '。只执行已分配的职责。',
@@ -740,8 +769,8 @@ function nextRoundFor(task, toRole, plan, change, item) {
   if (!sameStage) return 1
   const currentRound = task.round || 1
   if (!CRITIC_ROLES.has(task.role)) return currentRound
-  if (task.writing?.phase === 'select' && item.writing?.phase === 'opening') return currentRound
-  if (task.writing?.phase === 'read' && item.writing?.phase === 'full') return currentRound
+  if (task.writing?.phase === 'select' && ['blueprint', 'opening'].includes(item.writing?.phase)) return currentRound
+  if (task.writing?.phase === 'read' && ['figures', 'draft', 'full'].includes(item.writing?.phase)) return currentRound
   if (isLocalRepair(task, item)) return currentRound
   if (task.role === 'experiment_critic' && toRole === 'experiment_coder' && change.scale_to_fullset === true) {
     return 1
@@ -907,7 +936,10 @@ function updateMemory(root, change) {
         requireValue(!task.manuscript_version || version === task.manuscript_version, '稿件版本不一致')
         requireValue(!['comparison.json', 'result.json'].some(name => fs.existsSync(path.join(root, 'artifacts', task.id, name))),
           '独立初读必须早于场所比较和评分，先移走旧材料')
-        task.first_read = { manuscript_version: version, takeaway: text(change.takeaway, 'takeaway'),
+        const skim = task.role === 'paper_editor' ? text(change.figure_skim, 'figure_skim')
+          : (typeof change.figure_skim === 'string' && change.figure_skim.trim() ? change.figure_skim.trim() : undefined)
+        task.first_read = { manuscript_version: version, ...(skim && { figure_skim: skim }),
+          takeaway: text(change.takeaway, 'takeaway'),
           objection: text(change.objection, 'objection'), locator: text(change.locator, 'locator') }
         fs.writeFileSync(path.join(root, 'artifacts', task.id, 'first-read.json'), JSON.stringify(task.first_read, null, 2))
       } else if (action === 'compare') {
@@ -963,7 +995,7 @@ function updateMemory(root, change) {
               '已启用人工确认节点（' + cp + '），请先用 wait 征求用户确认，获批后附 checkpoint_approved: true 再交接')
           }
           const rawContext = nextContext(root, task, item, itemEvidence, change,
-            rel => checkEvidenceFile(root, rel), projectRootOf(root))
+            rel => checkEvidenceFile(root, rel), projectRootOf(root), problem.protocol?.target)
           if (item.role === 'release_auditor') {
             requireValue(task.role === 'release_packager' && task.approval && task.idea_id === item.idea_id,
               '请由交付整理员提交同一候选的已放行稿')
@@ -995,7 +1027,7 @@ function updateMemory(root, change) {
         }
         requireValue(new Set(next.map(t => t.role + '/' + t.idea_id)).size === next.length, '同一角色的并行候选需要不同编号')
         for (const child of next) {
-          if (child.role === 'paper_writer' && ['analysis_critic', 'research_intake'].includes(task.role)) {
+          if (['story_architect', 'paper_writer'].includes(child.role) && ['analysis_critic', 'research_intake'].includes(task.role)) {
             const {data} = JSON.parse(fs.readFileSync(path.join(root,child.evidence),'utf8'))
             child.solution = publishSolution(projectRootOf(root), {
               run:s.run, task:task.id, idea:child.idea_id, title:plan.title, inquiry:child.inquiry,

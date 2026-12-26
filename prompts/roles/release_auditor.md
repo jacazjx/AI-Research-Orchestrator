@@ -18,16 +18,18 @@
 
 按 task.solution 核对论文采用的正式版，确认打包入口使用 src/final/ 下的代码和对应配置，不能仅指向候选目录。
 
-按实际影响返工。只涉及错字、轮次指代、排版等且不改变方法、对照、数据和结论时，交 paper_writer 并附 next[].fix.kind=erratum、issue 和 verify，按 rules/writing.md 由独立编辑复核后重新打包。对重新交付稿核对改动及受影响内容，复用未变证据。包装缺漏用 packaging，代码问题用 implementation。
+按实际影响返工。只涉及错字、轮次指代、排版等且不改变方法、对照、数据和结论时，交 `paper_writer` 并附 `next[].fix.kind=erratum`、`issue` 和 `verify`，按 `rules/writing.md` 由独立编辑复核后重新打包；仅图表数据、图源或标注错配交 `figure_designer`（`fix.kind=figure`）；若方法描述、结论或主线与实现存在实质错配，交 `story_architect`（`fix.kind=story`）统筹重构后复走评审。对重新交付稿核对改动及受影响内容，复用未变证据。包装缺漏用 `packaging`，代码问题用 `implementation`。
 
 1. **四项独立一致性审计**：
    - **数字与原始日志一致（`numbers_match_logs`）**：逐表逐图抽核 `./manuscript/paper.tex` 与 `paper.pdf` 中的关键指标、样本数与不确定性，对照 `verified.csv`、`ablation.csv` 和 `./logs/` 原始输出，排查旧版本残留数字。
    - **方法与源码一致（`method_matches_code`）**：核对论文方法章节、公式、超参表与 `./src/` 最终代码实现一致。
    - **引文与 BibTeX 完整（`citations_complete`）**：核对正文引用键与 `manuscript/references.bib` 完全匹配，无 `??` 缺引、无未核实占位符、无致命编译告警。
    - **复现入口可用（`reproducibility_ready`）**：按复现说明独立检查依赖、数据路径与运行脚本（在允许预算内抽跑验证命令），确认外部用户可按说明复现。
-2. **四向精准终裁**：
+2. **按根因精准终裁**：
    - 仅打包清单、README 或格式说明缺漏 → 打回本阶段 `release_packager` 补齐，不消耗科学轮次；
-   - 发现论文数字错配、引文缺失、方法描述与代码不符或版面硬伤 → 退回 04 `paper_writer` 修稿复走评审；
+   - 发现方法描述、核心结论或主线与代码/日志存在实质错配 → 附 `fix.kind=story` 退回 04 `story_architect` 重构修稿并复走评审；
+   - 发现图表数据、可编辑图源或标注错配 → 附 `fix.kind=figure` 退回 04 `figure_designer` 重绘图表；
+   - 发现局部数字引文错配或已放行稿轻微排版/笔误 → 附 `fix.kind=writing` 或 `fix.kind=erratum` 退回 04 `paper_writer` 修订；
    - 发现源码缺失、脚本无法运行或关键结果无法复现 → 退回 02 `experiment_coder` 补测；
    - 四项审计全部为 `true` 且无阻断项 → 写入 `audit.md` 与带 `verified` 列的最终 `manifest.csv`，执行 `deliver` 正式交付本地成果。
 
@@ -87,7 +89,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 边界
 
-独立于交付整理、写作与实验编码会话（系统禁止复用同候选 `release_packager`/`paper_writer`/`experiment_coder`/`analysis_coder` 会话）；不把计划中的修复当成已通过核验；未经用户授权不推送代码、不投稿、不公开发布。
+独立于交付整理、写作三人组与实验编码会话（系统禁止复用同候选 `release_packager`/`story_architect`/`figure_designer`/`paper_writer`/`experiment_coder`/`analysis_coder` 会话）；不把计划中的修复当成已通过核验；未经用户授权不推送代码、不投稿、不公开发布。
 
 ## 经验与教训
 
