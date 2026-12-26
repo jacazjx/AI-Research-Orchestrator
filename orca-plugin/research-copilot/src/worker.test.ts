@@ -137,6 +137,10 @@ test('run detail reads a pre-intake study with its original entry and assignment
   const worker = await mountWorker(main, { host: mockHost({ capabilities: CAPS, results: baseHostResults(project) }) })
   try {
     const detail = await worker.request('run.detail', { runId: 'r1', projectPath: project, workspaceId: 'w1' })
+    assert.deepEqual(detail, JSON.parse(JSON.stringify(detail)))
+    assert.equal(detail.summary.updated_at, null)
+    assert.equal(detail.run.created_at, null)
+    assert.deepEqual(detail.workflow.plan.steps, {})
     assert.deepEqual(detail.workflow.graph.routes.human, ['idea_proposer'])
     assert.equal(detail.workflow.roleLabels.research_intake, undefined)
     assert.equal(Object.keys(detail.run.agents).length, 14)
@@ -146,6 +150,35 @@ test('run detail reads a pre-intake study with its original entry and assignment
   } finally {
     await worker.deactivate()
     fs.rmSync(project, { recursive: true, force: true })
+  }
+})
+
+test('the JSON snapshot reads current records independently of the graph and enforces workspace scope', async () => {
+  const project = makeProject({withRun:false})
+  const dir = path.join(project,'.research','runs','r1')
+  const memory = path.join(dir,'memory')
+  fs.mkdirSync(memory)
+  fs.writeFileSync(path.join(dir,'WORKFLOW.md'),'# incomplete graph')
+  fs.writeFileSync(path.join(memory,'state.json'),JSON.stringify({
+    status:'running',rev:19,tasks:[{id:'t6',role:'analysis_coder',state:'active',idea_id:'A'}]
+  }))
+  fs.writeFileSync(path.join(memory,'plan.json'),JSON.stringify({title:'Time',research_goal:'Test',steps:{t6:'Review'}}))
+  const worker = await mountWorker(main,{host:mockHost({capabilities:CAPS,results:baseHostResults(project)})})
+  const scope = {runId:'r1',projectPath:project,workspaceId:'w1'}
+  try {
+    await assert.rejects(()=>worker.request('run.detail',scope),/Mermaid/)
+    const text = await worker.request('run.snapshot',scope)
+    assert.equal(typeof text,'string')
+    const {run,workflow} = JSON.parse(text)
+    assert.equal(run.run_id,'r1')
+    assert.equal(workflow.rev,19)
+    assert.equal(workflow.plan.steps[workflow.tasks[0].id],'Review')
+    assert.equal(workflow.graph,undefined)
+    await assert.rejects(()=>worker.request('run.snapshot',{...scope,workspaceId:'w2'}),/工作区/)
+    await assert.rejects(()=>worker.request('run.snapshot',{...scope,runId:'../r1'}),/invalid run id/)
+  } finally {
+    await worker.deactivate()
+    fs.rmSync(project,{recursive:true,force:true})
   }
 })
 

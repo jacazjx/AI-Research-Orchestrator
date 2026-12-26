@@ -61,6 +61,68 @@ for (const rejectOld of [false, true]) {
   })
 }
 
+test('a rejected detail falls back to fresh JSON text and automatically returns to the full view', async () => {
+  const calls = []
+  const saved = {run:{run_id:'old',status:'completed'},workflow:{rev:8,tasks:[],roleLabels:{},
+    plan:{title:'Demo',steps:{}},outputs:{A:'result.json'}}}
+  let recovered = false
+  const panel = mount((kind,input)=>{
+    calls.push(kind)
+    assert.equal(input.runId,'old')
+    assert.equal(input.workspaceId,'ws')
+    assert.equal(input.projectPath,'/project')
+    if (kind === 'run.snapshot') return JSON.stringify(saved)
+    if (recovered) return detail('old')
+    throw new Error('run.detail answered with a non-JSON value')
+  })
+  panel.state.detail = null
+  await panel.refreshDetail('old')
+  assert.equal(panel.state.detail.workflow.rev,8)
+  assert.match(panel.state.detailWarning.message,/当前进度/)
+  const view = panel.renderStudy(panel.state.detail)
+  assert.match(view,/研究已完成/)
+  assert.doesNotMatch(view,/未关联独立成果目录|暂无经验|交接记录/)
+  recovered = true
+  await panel.refreshDetail('old')
+  assert.equal(panel.state.detailWarning,null)
+  assert.equal(panel.state.detail.coreOnly,undefined)
+  assert.deepEqual(calls,['run.detail','run.snapshot','run.detail'])
+})
+
+test('failure of both reads keeps the last valid view and timestamp only for the same run', async () => {
+  const panel = mount(kind=>{
+    if (kind === 'runs.list') return {projectPath:'/project',workspaceId:'ws',runs}
+    if (kind === 'run.detail') return null
+    if (kind === 'run.snapshot') return '{'
+    assert.fail(kind)
+  })
+  const cached = panel.state.detail
+  panel.state.lastUpdated = '09:15:00'
+  await panel.refreshList(undefined,true)
+  assert.equal(panel.state.detail,cached)
+  assert.equal(panel.state.lastUpdated,'09:15:00')
+  assert.match(panel.state.detailWarning.message,/上次/)
+  await panel.selectRun('new')
+  assert.equal(panel.state.detail,null)
+  assert.equal(panel.state.lastUpdated,null)
+  assert.match(panel.state.detailWarning.message,/暂时无法读取/)
+})
+
+test('a late fallback never replaces a newer selection', async () => {
+  const pending = deferred()
+  const panel = mount((kind,input)=>{
+    if (kind === 'run.snapshot') return pending.promise
+    if (input.runId === 'old') throw new Error('non-JSON value')
+    return detail(input.runId)
+  })
+  const first = panel.refreshDetail('old')
+  await panel.selectRun('new')
+  pending.resolve(JSON.stringify({...detail('old'),workflow:{}}))
+  await first
+  assert.equal(panel.state.detail.run.run_id,'new')
+  assert.equal(panel.state.detailWarning,null)
+})
+
 test('a list response does not restore the selection captured before a manual switch', async () => {
   const list = deferred()
   const panel = mount((kind, input) => {

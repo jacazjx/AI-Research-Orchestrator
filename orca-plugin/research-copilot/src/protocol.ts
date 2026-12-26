@@ -335,6 +335,11 @@ declare module 'orca' {
       input: { runId: string; projectPath: string; workspaceId: string }
       output: RunDetail
     }
+    /** Core run records as JSON text when the full panel response is rejected. */
+    'run.snapshot': {
+      input: { runId: string; projectPath: string; workspaceId: string }
+      output: string
+    }
     'delivery.open': {
       input: { runId: string; projectPath: string; workspaceId: string; edition: string; idea: string; item: string }
       output: { opened: boolean }

@@ -303,8 +303,8 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
   const phase = state.phase || (state.status === 'completed' ? 'completed' :
     plan.research_goal && focus ? studyPhase(focus.role) : 'conversation')
   const summary = {
-    run_id: path.basename(dir), adapter: 'agent', problem_id: null, title: plan.title,
-    phase, status: state.status, created_at: state.created_at, updated_at: state.updated_at,
+    run_id: path.basename(dir), adapter: 'agent', problem_id: null, title: plan.title ?? path.basename(dir),
+    phase, status: state.status, created_at: state.created_at ?? null, updated_at: state.updated_at ?? null,
     active_tasks: state.tasks.filter(t => t.state === 'active').length,
     error: state.status === 'failed' ? state.blocker ?? null : null,
     pending_gate: state.status === 'waiting_approval' ? { id: waiting?.id || 'conversation', message: waiting?.question || state.blocker || '等待用户回复' } : null
@@ -312,7 +312,7 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
   return {
     summary, run: { ...summary, outcome: null, research_question: plan.research_goal || null, ...(agents && { agents }) },
     workflow: { roleLabels, directory: dir, ...(graph && { graph }),
-      problem, plan, tasks: state.tasks, outputs: state.outputs,
+      problem, plan: { ...plan, steps: plan.steps ?? {} }, tasks: state.tasks, outputs: state.outputs ?? {},
       ...(includeLessons && { solutions: studySolutions(dir, state), deliveries: studyDeliveries(dir,state) }),
       ...(state.conclusions && { conclusions: state.conclusions }),
       ...(state.rev != null && { rev: state.rev }),

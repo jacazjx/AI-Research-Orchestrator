@@ -915,6 +915,7 @@
           selectedRunId: readStored('researchCopilot.selectedRunId', null),
           detail: null,
           detailLoading: false,
+          detailWarning: null,
           busy: null,
           refreshing: false,
           error: null,
@@ -953,6 +954,8 @@
           detailRevision++;
           state.detail = null;
           state.detailLoading = false;
+          state.detailWarning = null;
+          state.lastUpdated = null;
           state.note = '';
           state.selectedRoles = {};
           state.roleAnchor = null;
@@ -1260,7 +1263,8 @@
             if (next !== state.selectedRunId) resetRunDetail();
             state.selectedRunId = next;
             if (next) safeSet('researchCopilot.selectedRunId', next);
-            if (next) await refreshDetail(next, silent);
+            if (next) await refreshDetail(next);
+            else state.lastUpdated = fmtTime(new Date());
           } catch (e) {
             if (!silent && workspace === workspaceRevision && selection === selectionRevision) {
               state.error = '读取研究列表失败：' + errText(e);
@@ -1269,7 +1273,6 @@
             loadInFlight = false;
             state.refreshing = false;
             state.loaded = true;
-            state.lastUpdated = fmtTime(new Date());
             if (state.projectPath) {
               setTimeout(function () { void ensureProblemModels(false); }, 0);
             }
@@ -1287,18 +1290,36 @@
           }
         }
 
-        async function refreshDetail(runId, silent) {
+        async function refreshDetail(runId) {
           var revision = ++detailRevision;
           var workspace = workspaceRevision;
+          var input = { runId: runId, projectPath: state.projectPath, workspaceId: state.workspaceId };
           state.detailLoading = true;
           function isCurrent() {
             return revision === detailRevision && workspace === workspaceRevision && state.selectedRunId === runId;
           }
+          function accept(d, warning) {
+            if (!isCurrent()) return;
+            if (d?.run?.run_id !== runId) throw new Error('返回的研究编号不匹配');
+            state.detail = d;
+            state.detailWarning = warning;
+            state.lastUpdated = fmtTime(new Date());
+          }
           try {
-            var d = await orca.plugin.request('run.detail', { runId: runId, projectPath: state.projectPath, workspaceId: state.workspaceId });
-            if (isCurrent()) state.detail = d && d.run && d.run.run_id === runId ? d : null;
+            accept(await orca.plugin.request('run.detail', input), null);
           } catch (e) {
-            if (isCurrent() && (!silent || !currentDetail())) state.error = '读取运行详情失败：' + errText(e);
+            if (!isCurrent()) return;
+            try {
+              var snapshot = JSON.parse(await orca.plugin.request('run.snapshot', input));
+              if (!snapshot?.workflow) throw new Error('缺少研究进度');
+              snapshot.coreOnly = true;
+              accept(snapshot, { message:'已读取当前进度，完整详情将在下次刷新时重试。', reason:errText(e) });
+            } catch (retryError) {
+              if (isCurrent()) state.detailWarning = {
+                message: currentDetail() ? '刷新失败，暂时显示上次读取的记录。将自动重试。' : '暂时无法读取研究进度，将自动重试。',
+                reason: errText(e) + ' / ' + errText(retryError)
+              };
+            }
           } finally {
             if (isCurrent()) {
               state.detailLoading = false;
@@ -2330,7 +2351,7 @@
             if (revision !== workspaceRevision || state.selectedRunId !== runId) return;
             if (!result.ok) throw new Error(result.message || '无法切换会话');
             state.error = null;
-            await refreshDetail(runId, true);
+            await refreshDetail(runId);
           } catch (error) {
             if (revision === workspaceRevision && runId === state.selectedRunId) {
               state.error = errText(error);
@@ -2583,7 +2604,7 @@
               (task.owner ? '<code class="path">' + esc(task.owner) + '</code>' :
                 (run.status === 'paused' ? '' : '<code class="path">node state.mjs prompt ' + esc(task.id) + '</code>')));
           });
-          Object.keys(flow.outputs).forEach(function (id) {
+          if (!d.coreOnly) Object.keys(flow.outputs).forEach(function (id) {
             if (!(flow.deliveries || []).some(row => row.idea === id && row.edition !== 'working')) {
               live += callout('neutral', '历史研究 · ' + id, '本次记录未关联独立成果目录。');
             }
@@ -2598,6 +2619,9 @@
               contacts.join('') + '</div>';
           }
           live += '<code class="path">' + esc(flow.directory) + '</code></div>';
+          var overview = card('study-plan', '当前计划', plan.title, planned) +
+            card('study-status', '当前状态', flow.rev == null ? '' : '第 ' + flow.rev + ' 版', live);
+          if (d.coreOnly) return overview;
 
           var lessons = flow.lessons.slice().reverse().map(function (item) {
             return '<div class="event-main"><div class="event-head">' +
@@ -2622,8 +2646,7 @@
               (item.evidence ? '<div class="event-msg">依据 · ' + esc(item.evidence) + '</div>' : '') +
               (item.actor || item.session ? '<code class="path">' + esc(item.actor || item.session) + '</code>' : '') + '</div>';
           }).join('');
-          return card('study-plan', '当前计划', plan.title, planned) +
-            card('study-status', '当前状态', '第 ' + flow.rev + ' 版', live) +
+          return overview +
             card('study-history', '交接记录', history ? '最近 40 条，按时间倒序，完整记录见 memory/events.jsonl' : '',
               '<div class="stack">' + (history || '<div class="small muted">本研究创建于交接记录启用之前。</div>') + '</div>') +
             card('study-lessons', '经验与教训', lessons ? '最近 30 条，按时间倒序' : '',
@@ -3075,7 +3098,7 @@
               '</div>');
           }
           html.push('</div>');
-          html.push('<div class="live"><span class="live-dot"></span>' +
+          html.push('<div class="live">' + (state.detailWarning ? '' : '<span class="live-dot"></span>') +
             (state.refreshing ? '正在刷新…' : ('自动刷新 · 更新于 ' + esc(state.lastUpdated || '—'))) + '</div></div>');
           html.push('<div class="header-actions">');
           html.push('<button type="button" class="icon-btn" data-action="refresh" title="立即刷新" aria-label="刷新"' +
@@ -3089,6 +3112,10 @@
           }
           if (state.error) {
             html.push('<div class="banner tone-danger">' + esc(state.error) + '</div>');
+          }
+          if (state.detailWarning) {
+            html.push('<div role="status" class="banner tone-warning" title="' + esc(state.detailWarning.reason) + '">' +
+              esc(state.detailWarning.message) + '</div>');
           }
           if (state.notice) {
             html.push('<div class="banner tone-accent">' + esc(state.notice) + '</div>');

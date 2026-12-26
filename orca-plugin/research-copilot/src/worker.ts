@@ -964,10 +964,6 @@ function listRunsFromDisk(projectPath: string): RunSummary[] {
   return rows
 }
 
-function readDetailFromDisk(projectPath: string, runId: string): RunDetail | null {
-  return studyDetail(path.join(projectPath, '.research', 'runs', runId))
-}
-
 async function requireProject(orca: OrcaWorkerApi): Promise<{ projectPath: string | null; workspaceId: string | null }> {
   const ctx = await resolveFocusedContext(orca)
   return { projectPath: ctx.projectPath, workspaceId: ctx.workspaceId }
@@ -1532,21 +1528,32 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('skills.remove', (input) => skillLibrary('remove', input))
   orca.panels.handle('skills.restore', (input) => skillLibrary('restore', input))
 
-  orca.panels.handle('run.detail', async ({ runId, projectPath: expectedPath, workspaceId }) => {
+  async function readRun({runId, projectPath: expectedPath, workspaceId}, full: boolean): Promise<RunDetail> {
     if (!validRunId(runId)) throw new Error('invalid run id')
     const projectPath = await resolveRunWorkspace(orca, expectedPath, workspaceId, true)
     if (!projectPath) throw new Error('Orca 工作区已切换，请刷新研究记录')
-    const detail = readDetailFromDisk(projectPath, runId)
+    const detail = studyDetail(path.join(projectPath, '.research', 'runs', runId), full)
     if (!detail) throw new Error(`run not found: ${runId}`)
+    return detail
+  }
+
+  // A single string bypasses nested panel-value validation. No desktop session
+  // lookups, workflow parsing, history, or delivery inspection on the retry.
+  orca.panels.handle('run.snapshot', async input => JSON.stringify(await readRun(input, false)))
+
+  orca.panels.handle('run.detail', async input => {
+    const detail = await readRun(input, true)
     const sessions = detail.workflow?.roleSessions
     if (sessions && Object.values(sessions).some(rows => rows.length)) {
       try {
-        await describeSessions(desktopClient(orcaBin()), workspaceId, sessions)
+        await describeSessions(desktopClient(orcaBin()), input.workspaceId, sessions)
       } catch (error) {
         detail.workflow.sessionError = errorText(error)
       }
     }
-    return detail
+    // Project optional fields and shared references onto the JSON wire format
+    // before Orca validates the whole response, including live session data.
+    return JSON.parse(JSON.stringify(detail))
   })
 
   orca.panels.handle('study.openSession', async ({ runId, projectPath, workspaceId, role, ideaId, sessionId, terminalHandle }) => {
