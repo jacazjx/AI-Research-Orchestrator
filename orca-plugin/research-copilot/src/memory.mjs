@@ -358,11 +358,12 @@ export function roleProfile(source, role, graph, enabled) {
   const tips = skillLines(source).filter(line => !enabled || enabled.has(line.split('`')[1]))
   const guidance = isBlindRanker(role)
     ? '只按专用任务提示判断匿名卡片。不要读取技能库或其他材料。'
-    : '开始对应工作时，优先按上面的用途查阅已启用技能。用 node state.mjs skills 或 skills/index.json 定位，先读同目录 ORCA.md（如有）再读 SKILL.md，将有用的判断落实到交付物。无需为不相关的任务调用。'
+    : '优先使用 ResearchCopilot 在本次研究中启用的技能。先看本角色推荐，再查 node state.mjs skills 或 skills/index.json。' +
+      '同名或用途重叠时，选研究目录中的版本。仅在框架能力不足时用宿主平台（Harness）技能补足缺口，或按用户明确指定的技能执行。' +
+      '有独立初读要求时，提交初读结果后再查阅技能。'
   const markdown = source.split('## 推荐技能')[0].replace('{{workflow.contacts}}', () => entries.join('\n'))
     .replace('{{workflow.handoffs}}', () => transfers.join('\n'))
-    .trimEnd() + '\n\n## 推荐技能\n\n' + tips.join('\n') +
-    '\n\n' + guidance + '\n'
+    .trimEnd() + '\n\n## 推荐技能\n\n' + guidance + '\n\n' + tips.join('\n') + '\n'
   const [heading, ...parts] = markdown.trim().split(/^## /m)
   const [name, group] = heading.trim().split(/\r?\n\s*\r?\n/)
   const sections = parts.map(part => {
@@ -660,6 +661,8 @@ export function taskPrompt(root, task) {
       : '',
     '公共项目工作区（项目根目录）：' + projectRoot + '（共享目录：src/ 源码、manuscript/ 论文、literature/ 文献、logs/ 实验原始日志）',
     '本次研究记录目录：' + root + '（存放 memory/、state.mjs 与轻量任务交付 artifacts/' + task.id + '/）',
+    (blind ? '独立初读并提交后，' : '') +
+      '需要技能时先从本次研究的 skills/ 目录选用 ResearchCopilot 技能，宿主平台技能仅用于补足缺口或满足用户明确要求。',
     blind ? '' : '研究目标：' + (problem.research_question || plan.research_goal || '待与用户确认，先用 brief 写入 research_goal 与 memory/problem.json 研究契约。'),
     ...(blind ? [] : formatContractBlock(problem, task.role)),
     projectProblemHint(projectRoot, task),
@@ -705,7 +708,7 @@ export function taskPrompt(root, task) {
     blind ? '按 STATE.md 和 ' + ROLE_RULES[task.role].join('、') + ' 操作。先用 node state.mjs show 查版本号。'
       : '先读 STATE.md（所有角色必读）和本角色的专项规则：' + (ROLE_RULES[task.role] || ['WORKFLOW.md']).join('、') + '。其他规则文件与你无关，不必阅读。用 node state.mjs problem、plan、show 读契约、计划和状态，按需用 lessons 查阅经验。',
     '按 STATE.md 认领任务，未成功认领不得开始。',
-    '技能从共享研究目录的 skills/<id>/ 读取。若有 ORCA.md 先读跨平台说明，再读完整 SKILL.md 和所需参考资料。文件内相对路径从引用文件所在目录解析。未授权时不要安装依赖、执行脚本或保存凭据。',
+    '按索引路径读取技能。若有 ORCA.md 先读跨平台说明，再读完整 SKILL.md 和所需参考资料。文件内相对路径从引用文件所在目录解析。未授权时不要安装依赖、执行脚本或保存凭据。',
     enabledIds.has('good-paper-taste') ? [
       (blind ? '按要求独立初读并提交后，' : '') +
         '请用本次研究的 GoodPaperTaste 做科学判断。先读 skills/good-paper-taste/ORCA.md 和 SKILL.md，把判断写入已有产物。纯格式或文件操作无需重复分析。',

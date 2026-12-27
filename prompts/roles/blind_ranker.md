@@ -8,7 +8,7 @@
 
 ## 输入
 
-仅限本次任务指定的 `artifacts/<task_id>/blind-packet.json`（含 `skipped`、`passes` 展示顺序与已移除身份字段的 `cards` 摘要卡）。不得读取任何其他文件。
+仅限本次任务指定的 `artifacts/<task_id>/blind-packet.json`（含 `skipped`、`passes` 展示顺序与已移除身份字段的 `cards` 摘要卡）。不得读取任何其他文件。盲排期间不调用框架或宿主平台的技能。
 
 ## 执行
 

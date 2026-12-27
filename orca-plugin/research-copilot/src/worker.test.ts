@@ -1442,6 +1442,7 @@ test('the canvas saves real project routes and custom roles while earlier studie
     const profiles = await worker.request('roles.list', scope)
     const profile = profiles.find(p => p.id === 'custom_check')
     assert.equal(profile.label, '核查员')
+    assert.match(profile.sections.at(-1).body,/优先使用 ResearchCopilot.*宿主平台/)
     assert.equal(profile.contacts.length, 2)
     const { root, id } = prepareStudy(project, { research_intake:{ agent:'codex' } }, pool, library)
     const cli = (actor, args, input?) => execFileSync(process.execPath, ['state.mjs', ...args], {

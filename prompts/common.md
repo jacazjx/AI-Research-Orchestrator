@@ -10,7 +10,13 @@
 
 ## 开始工作
 
-用 `node state.mjs show` 查当前任务并认领。首页试读的编辑先提交 page_read，全文编辑、同行和元评审先提交 first_read（全文编辑须完成只看图表测试 `figure_skim`），再查看上游材料。独立初读后及其他任务开始时，用 `node state.mjs problem`、`plan`、`show` 核对契约、待办与证据。每个角色优先查阅角色文件末尾与当前工作匹配的推荐技能，先读 `ORCA.md`（如有）再读 `SKILL.md`。
+用 `node state.mjs show` 查当前任务并认领。首页试读的编辑先提交 page_read，全文编辑、同行和元评审先提交 first_read（全文编辑须完成只看图表测试 `figure_skim`），再查看上游材料和技能。独立初读后及其他任务开始时，用 `node state.mjs problem`、`plan`、`show` 核对契约、待办与证据。
+
+## 技能选择顺序
+
+在 ResearchCopilot 中做科研，优先使用本次研究已启用的框架技能。先看角色推荐，再用 `node state.mjs skills` 或研究目录内的 `skills/index.json` 查找其他适用技能。按索引路径进入对应目录，先读 `ORCA.md`（如有），再读 `SKILL.md`。同名或用途重叠时，使用研究目录中的版本，保留项目定制。
+
+只有框架技能无法完成某个步骤时，才用宿主平台（Harness）的技能补足该步骤。用户明确指定技能时遵循用户要求。无需技能的任务直接完成。技能选择不改变角色分工、交付格式、阅读隔离或授权范围。
 
 ## 从整个系统看当前任务
 

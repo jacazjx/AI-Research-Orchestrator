@@ -1395,6 +1395,32 @@ test('the study gives each role a distinct systems question without exposing ski
   for (const role of Object.keys(roles)) assert.doesNotMatch(ask(role),/good-paper-taste|GoodPaperTaste|系统视角：/)
 })
 
+test('role files and dispatched prompts prefer the study skill before a host equivalent', t => {
+  const {root,routes} = create(t)
+  fs.mkdirSync(path.join(root,'skills'))
+  fs.writeFileSync(path.join(root,'skills/index.json'),JSON.stringify({skills:[
+    {id:'paperdraw',path:'paperdraw/SKILL.md'},
+    {id:'project-plot',path:'project-plot/SKILL.md'}
+  ]}))
+  snapshotWorkflow(root,{},workflow,{routes,conditions:{}})
+  for (const role of Object.keys(roles)) {
+    const prompt = taskPrompt(root,{id:'t1',role})
+    const file = fs.readFileSync(path.join(root,'prompts/roles',role+'.md'),'utf8')
+    if (role === 'blind_ranker') {
+      assert.match(prompt,/盲排期间不调用框架或宿主平台的技能/)
+      assert.doesNotMatch(prompt,/paperdraw|project-plot|skills\//)
+      continue
+    }
+    assert.match(file,/优先使用 ResearchCopilot.*同名或用途重叠.*宿主平台（Harness）/)
+    assert.match(prompt,/先从本次研究的 skills\/ 目录选用 ResearchCopilot 技能/)
+    assert.match(prompt,/全部已启用共享技能：paperdraw、project-plot/)
+    assert.doesNotMatch(prompt,/good-paper-taste|GoodPaperTaste/)
+  }
+  const read = taskPrompt(root,{id:'t2',role:'paper_editor',writing:{phase:'read',page:'opening.pdf'}})
+  assert.match(read,/独立初读并提交后，.*先从本次研究的 skills\//)
+  assert.match(taskPrompt(root,{id:'t3',role:'figure_designer'}),/本角色建议优先查阅：paperdraw\n/)
+})
+
 test('each role recommends real catalog skills with concrete uses', () => {
   const catalog = JSON.parse(fs.readFileSync(new URL('../skills/index.json', import.meta.url),'utf8'))
   const bundle = JSON.parse(fs.readFileSync(new URL('../role-prompts.json', import.meta.url),'utf8'))
