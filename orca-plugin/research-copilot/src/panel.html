@@ -703,7 +703,7 @@
         background-size: 16px 16px;
       }
       .wf-view:active { cursor: grabbing; }
-      .wf-view.overview { height: auto; aspect-ratio: var(--map-ratio, 1560 / 348); min-height: 116px; }
+      .wf-view.overview { width: 100%; height: auto; aspect-ratio: var(--map-ratio, 1560 / 396); min-height: 116px; }
       .wf-node.long text { font-size: 12px; }
       .wf-node.current .symbol { opacity: 1; }
       .wf-stage { position: absolute; top: 0; left: 0; transform-origin: 0 0; display: block; max-width: none; }
@@ -1872,14 +1872,27 @@
           release_packager: [1308, 118, 'list'], release_auditor: [1308, 224, 'check'],
           outputs: [1472, 224, 'flag']
         };
-        var mapNodes = originalNodes;
+        var mapNodes = originalNodes, defaultNodes = originalNodes;
+        var compactWriting = false, standardColumns = true;
+        function hasTwoWriterRoles(routes) {
+          return !!(routes.paper_writer && routes.paper_editor && !routes.story_architect && !routes.figure_designer);
+        }
         function useLayout(graph) {
-          mapNodes = { ...originalNodes };
+          compactWriting = hasTwoWriterRoles(graph.routes);
+          standardColumns = true;
+          defaultNodes = { ...originalNodes };
+          if (compactWriting) {
+            defaultNodes.paper_writer = [948,118,'edit'];
+            defaultNodes.paper_editor = [948,224,'doc'];
+            if (!graph.routes.blind_ranker) defaultNodes.meta_reviewer = [1128,224,'check'];
+          }
+          mapNodes = { ...defaultNodes };
           mapW = 1560;
-          mapH = 396;
+          mapH = compactWriting ? 348 : 396;
           for (const [id,node] of Object.entries(graph.layout || {})) {
-            const base = originalNodes[id];
+            const base = defaultNodes[id];
             if (base && base[0] === node.x && base[1] === node.y) continue;
+            standardColumns = false;
             mapNodes[id] = [node.x, node.y, base ? base[2] : 'person'];
             mapW = Math.max(mapW, node.x + 90);
             mapH = Math.max(mapH, node.y + 70);
@@ -1936,15 +1949,36 @@
           'release_auditor>experiment_coder': 'M1308 243 V374 Q1308 384 1298 384 H676 Q666 384 666 374 V134 Q666 124 656 124 H654'
         };
 
+        // Frozen two-person writing stages have different ports and shorter return lanes.
+        var compactDetours = {
+          'analysis_critic>paper_writer': 'M832 224 H850 Q860 224 860 214 V128 Q860 118 870 118 H882',
+          'paper_editor>analysis_coder': 'M884 224 H868 Q858 224 858 214 V134 Q858 124 848 124 H834',
+          'paper_editor>peer_reviewer': 'M1012 224 H1034 Q1044 224 1044 214 V128 Q1044 118 1054 118 H1062',
+          'paper_editor>release_packager': 'M1012 216 H1022 Q1032 216 1032 206 V72 Q1032 62 1042 62 H1298 Q1308 62 1308 72 V97',
+          'experiment_critic>idea_proposer': 'M588 243 V278 Q588 288 578 288 H332 Q322 288 322 278 V128 Q322 118 332 118 H342',
+          'analysis_critic>idea_proposer': 'M768 243 V294 Q768 304 758 304 H324 Q314 304 314 294 V128 Q314 118 324 118 H342',
+          'release_auditor>paper_writer': 'M1308 243 V312 Q1308 322 1298 322 H1058 Q1048 322 1048 312 V128 Q1048 118 1038 118 H1014',
+          'release_auditor>experiment_coder': 'M1308 243 V324 Q1308 334 1298 334 H676 Q666 334 666 324 V134 Q666 124 656 124 H654'
+        };
+
         function workflowPath(a, b, routes) {
           var from = mapNodes[a], to = mapNodes[b];
           var x = from[0], y = from[1], u = to[0], v = to[1];
-          const fixed = from === originalNodes[a] && to === originalNodes[b];
+          const fixed = from === defaultNodes[a] && to === defaultNodes[b];
           if (fixed && a === routes.human[0] && shortcutY[b]) {
             var top = shortcutY[b];
             return 'M' + x + ' 99 V' + (top+10) + ' q0 -10 10 -10 H' + (u-10) + ' q10 0 10 10 V' + (v - 21);
           }
-          var detour = mapDetours[a + '>' + b];
+          var edge = a + '>' + b;
+          if (fixed && compactWriting) {
+            if (compactDetours[edge]) return compactDetours[edge];
+            if (edge === 'meta_reviewer>analysis_coder') return 'M1128 ' + (y+19) + ' V282 Q1128 292 1118 292 H850 Q840 292 840 282 V134 Q840 124 836 124 H834';
+            if (edge === 'meta_reviewer>experiment_coder') return 'M1128 ' + (y+19) + ' V298 Q1128 308 1118 308 H688 Q678 308 678 298 V134 Q678 124 668 124 H654';
+            if (edge === 'meta_reviewer>paper_writer') return 'M1064 ' + y + ' H1048 Q1038 ' + y + ' 1038 ' + (y-10) + ' V134 Q1038 124 1028 124 H1014';
+            if (!routes.blind_ranker && edge === 'meta_reviewer>release_packager') return 'M1192 224 H1210 Q1220 224 1220 214 V128 Q1220 118 1230 118 H1242';
+            if (!routes.blind_ranker && edge === 'meta_reviewer>peer_reviewer') return 'M1121 205V139';
+          }
+          var detour = mapDetours[edge];
           if (fixed && detour) return detour;
           var dx = Math.sign(u - x), dy = Math.sign(v - y);
           var offset = (routes[b] || []).includes(a) ? 7 : 0;
@@ -2017,8 +2051,8 @@
           svg += '</defs>';
           var bands = graph.routes.research_intake ? mapBands : mapBands.slice(1);
           bands.filter(band => Object.keys(graph.routes).some(id =>
-            mapNodes[id] === originalNodes[id] && mapNodes[id][0] === band[0])).forEach(function (band) {
-            svg += '<rect class="wf-band" x="' + (band[0]-79) + '" y="17" width="158" height="292" rx="15"/>' +
+            mapNodes[id] === defaultNodes[id] && mapNodes[id][0] === band[0])).forEach(function (band) {
+            svg += '<rect class="wf-band" x="' + (band[0]-79) + '" y="17" width="158" height="' + (compactWriting ? 254 : 292) + '" rx="15"/>' +
               '<text class="wf-caption" text-anchor="middle" x="' + band[0] + '" y="42">' + band[1] + '</text>';
           });
           Object.keys(graph.routes).forEach(function (a) {
@@ -2057,7 +2091,9 @@
             var name = taskNames[current[id]];
             return '<button type="button" class="' + current[id] + '" data-flow-focus="' + id + '">' + esc(name + ' · ' + labels[id]) + '</button>';
           }).join('');
-          return card('workflow-map', '研究流程', '', '<div class="wf-tools"><div class="wf-active">' +
+          var title = '研究流程 · ' + (Object.keys(d.workflow.graph.routes).length - 2) + ' 个角色' +
+            (d.workflow.frameworkVersion ? ' · v' + d.workflow.frameworkVersion : '');
+          return card('workflow-map', title, '', '<div class="wf-tools"><div class="wf-active">' +
             (tools || badge(STATUS_LABELS[d.run.status] || d.run.status, 'neutral')) + '</div>' +
             '<div class="wf-buttons"><button data-map-action="out" aria-label="缩小">−</button><button data-map-action="in" aria-label="放大">＋</button>' +
             '<button data-map-action="fit">全图</button><button data-map-action="follow">跟随</button></div></div>' +
@@ -2068,12 +2104,31 @@
         var camera = null;
         var flowObserver = null;
 
+        function visibleColumns(width) {
+          return Math.max(1, Math.round(width / 164));
+        }
+
         function mapPose(view, cam) {
           var w = view.clientWidth, h = view.clientHeight;
           var scale = cam.mode === 'fit' ? Math.min(w / mapW, h / mapH) : cam.zoom || Math.max(.83, Math.min(h / mapH, 1.32));
           function constrain(value, span, world) {
             if (world <= span) return (span - world) / 2;
             return Math.max(span - world, Math.min(0, value));
+          }
+          // In follow mode frame whole stage columns. For an even count show the
+          // next stage alongside the current one. Manual zoom and custom layouts stay free.
+          if (standardColumns && cam.mode !== 'fit' && !cam.zoom && w && h) {
+            var pitch = mapBands[1][0] - mapBands[0][0];
+            var columns = visibleColumns(w);
+            if (columns < mapBands.length + 2) {
+              var span = pitch * columns;
+              var left = Math.max(mapBands[0][0] - pitch * 1.5,
+                Math.min(cam.cx - Math.floor((columns - 1)/2) * pitch - pitch/2,
+                  mapBands[mapBands.length - 1][0] + pitch * 1.5 - span));
+              scale = w / span;
+              return {scale:scale, x:-left*scale, y:(h-mapH*scale)/2, focusX:cam.cx};
+            }
+            scale = Math.min(w / mapW, h / mapH);
           }
           return {
             scale: scale,
@@ -2085,6 +2140,11 @@
         function moveMap(view, animated) {
           if (!view.clientWidth || !camera) return;
           view.classList.toggle('overview', camera.mode === 'fit');
+          // Leave room for the bottom return lanes even on a short desktop.
+          var columns = visibleColumns(view.clientWidth);
+          var pitch = mapBands[1][0] - mapBands[0][0];
+          view.style.minHeight = standardColumns && camera.mode !== 'fit' && columns < mapBands.length + 2
+            ? Math.ceil(mapH * view.clientWidth / (columns * pitch) + 2) + 'px' : '';
           var pose = mapPose(view, camera);
           var canvas = view.querySelector('.wf-stage');
           var smooth = animated && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -2160,7 +2220,7 @@
             dot.setAttribute('opacity', String(Math.min(1, t*9, (1-t)*9)));
             if (camera.mode === 'follow') {
               // Ease into the wire from the current view, then land on the destination tile.
-              var x = (view.clientWidth / 2 - origin.x) / origin.scale;
+              var x = origin.focusX ?? (view.clientWidth / 2 - origin.x) / origin.scale;
               var y = (view.clientHeight / 2 - origin.y) / origin.scale;
               var enter = Math.min(t*4, 1), land = Math.max(0, t*4-3);
               camera.cx = (x + (point.x-x)*enter)*(1-land) + destination[0]*land;
@@ -3072,7 +3132,7 @@
             }
             return '<dt>' + esc(section.title) + '</dt><dd>' + body + '</dd>';
           }).join('');
-          return card('role-guide', '角色说明 · ' + profiles.length + ' 个角色', '按当前项目工作流生成，已启动的研究沿用各自的工作流。',
+          return card('role-guide', '角色说明 · ' + profiles.length + ' 个角色', '按当前项目工作流生成。研究中的实际分工见本次研究的流程图。',
             '<div class="role-guide"><select data-field="profileId" aria-label="查看角色说明">' + options + '</select>' +
             '<div class="role-byline">' + esc(active.english) + '</div><dl>' + fields + '</dl>' +
             '<code class="path">' + esc(active.prompt) + '</code></div>');

@@ -411,6 +411,62 @@ test('a stopped candidate does not hide another working task of the same role', 
   assert.equal(panel.studyActivity(d),'running')
 })
 
+test('frozen writing pairs use their original rows, return paths and saved coordinates', () => {
+  const panel = mount()
+  const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url),'utf8'))
+  const roleLabels = Object.fromEntries(Object.keys(graph.routes).map(id => [id,id]))
+  const d = {run:{status:'running'},workflow:{graph,roleLabels,tasks:[{role:'paper_writer',state:'active'}]}}
+  const modern = panel.flowDiagram(d)
+  const legacy = structuredClone(graph)
+  delete legacy.routes.story_architect
+  delete legacy.routes.figure_designer
+  for (const [id, targets] of Object.entries(legacy.routes)) {
+    legacy.routes[id] = targets.filter(to => to in legacy.routes)
+  }
+  legacy.routes.analysis_critic.push('paper_writer')
+  legacy.routes.research_intake.push('paper_writer')
+  d.workflow.graph = legacy
+  const pair = panel.flowDiagram(d)
+  assert.match(pair,/viewBox="0 0 1560 348"/)
+  assert.match(pair,/data-map-node="paper_writer"[^>]*translate\(948 118\)/)
+  assert.match(pair,/data-map-node="paper_editor"[^>]*translate\(948 224\)/)
+  assert.match(pair,/data-to="paper_writer" d="M832 224 [^"]*118 H882"/)
+  assert.match(pair,/data-to="paper_writer" d="M228 99 [^"]* V97"/)
+  assert.match(pair,/data-to="peer_reviewer" d="M1012 224 /)
+  assert.match(pair,/data-to="paper_writer" d="M1064 238 /)
+  assert.doesNotMatch(pair,/story_architect|figure_designer/)
+  delete legacy.routes.blind_ranker
+  legacy.routes.peer_reviewer = ['meta_reviewer']
+  const old = panel.flowDiagram(d)
+  assert.match(old,/data-map-node="meta_reviewer"[^>]*translate\(1128 224\)/)
+  assert.match(old,/data-to="paper_writer" d="M1064 224 /)
+  assert.equal((old.match(/data-map-node=/g) || []).length,15)
+  legacy.layout = {paper_writer:{x:920,y:152}}
+  assert.match(panel.flowDiagram(d),/data-map-node="paper_writer"[^>]*translate\(920 152\)/)
+  d.workflow.graph = graph
+  assert.equal(panel.flowDiagram(d),modern)
+})
+
+test('follow frames complete columns while fit keeps both endpoints visible on narrow panels', () => {
+  const panel = mount()
+  const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url),'utf8'))
+  const roleLabels = Object.fromEntries(Object.keys(graph.routes).map(id => [id,id]))
+  panel.flowDiagram({run:{status:'running'},workflow:{graph,roleLabels,tasks:[]}})
+  const centers = [72,228,408,588,768,948,1128,1308,1472]
+  for (const clientWidth of [288,350,478,540]) {
+    const view = {clientWidth,clientHeight:444}
+    for (const cx of centers) {
+      const {x,scale} = panel.mapPose(view,{mode:'follow',cx,cy:220})
+      const visible = centers.filter(u => x+(u+64)*scale>0 && x+(u-64)*scale<clientWidth)
+      assert.ok(visible.includes(cx))
+      assert.ok(visible.every(u => x+(u-64)*scale>=0 && x+(u+64)*scale<=clientWidth))
+    }
+    const fit = panel.mapPose(view,{mode:'fit',cx:948,cy:220})
+    assert.ok(fit.x + (72-64)*fit.scale >= 0 && fit.x + (1472+64)*fit.scale <= clientWidth)
+    assert.equal(panel.mapPose(view,{mode:'free',zoom:1.4,cx:948,cy:220}).scale,1.4)
+  }
+})
+
 test('review routes avoid the ranker and use different lanes for review and delivery', () => {
   const panel = mount()
   const graph = graphFor(fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8'))

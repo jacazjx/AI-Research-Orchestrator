@@ -146,6 +146,7 @@ type Inquiry = {
 export type RunDetail = {
   workflow?: {
     rev?: number
+    frameworkVersion?: string | null
     problem?: { research_question?:string; protocol?: { target?:Scope; [key:string]:unknown }; [key:string]:unknown }
     plan: { title: string; research_goal: string; review_target?: { venue: string; edition: string; direction: string; type?: 'conference' | 'journal' }; steps: Record<string, string> }
     tasks: Array<{ id: string; role: string; idea_id: string; owner?: string; state: string; question?: string; evidence?: string; compared_version?: string; inquiry?: Inquiry

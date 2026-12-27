@@ -4,6 +4,8 @@ import { isBlindRanker, readsManuscript } from './review.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import * as installedRuntime from './memory.mjs'
+import { frameworkVersion, installedVersion } from './upgrade.mjs'
 
 export const CLAIM_TIMEOUT_MS = 10 * 60 * 1000
 export const MAX_ATTEMPTS = 2
@@ -38,15 +40,17 @@ export function dispatchEnabled(root) {
   const file = path.join(root, 'memory', 'state.json')
   if (!fs.existsSync(file)) return false
   const state = JSON.parse(fs.readFileSync(file, 'utf8'))
-  return state.dispatcher === 'plugin' && ACTIVE.has(state.status)
+  return ACTIVE.has(state.status) && (state.dispatcher === 'plugin' ||
+    (state.dispatcher == null && installedVersion(root) === frameworkVersion))
 }
 
 // io: { launch({project, agent, model, effort, prompt}) -> {ok, sessionId?, terminalId?, message?},
 //       send(sessionId, prompt) -> boolean, notify(title, body) }
 export async function dispatchStudy(root, io, now = Date.now()) {
   if (!dispatchEnabled(root)) return []
-  // Use the study's own copy so a running study keeps the rules it started with.
-  const memory = await import(pathToFileURL(path.join(root, 'memory.mjs')).href)
+  // Do not reuse an ESM module cached before an on-disk upgrade.
+  const memory = installedVersion(root) === frameworkVersion
+    ? installedRuntime : await import(pathToFileURL(path.join(root, 'memory.mjs')).href)
   const state = memory.current(root)
   const roster = JSON.parse(fs.readFileSync(path.join(root, 'roles.json'), 'utf8'))
   const project = path.resolve(root, '..', '..', '..')

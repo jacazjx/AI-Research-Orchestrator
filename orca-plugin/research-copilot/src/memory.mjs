@@ -427,7 +427,9 @@ function decisionOf(root, evidence) {
 }
 
 export function readLessons(root, limit = 30) {
-  const lines = fs.readFileSync(memoryFile(root, 'lessons.jsonl'), 'utf8').trim().split('\n')
+  const file = memoryFile(root, 'lessons.jsonl')
+  if (!fs.existsSync(file)) return []
+  const lines = fs.readFileSync(file, 'utf8').trim().split('\n')
   return lines.slice(-limit).filter(Boolean).map(line => JSON.parse(line))
 }
 

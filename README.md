@@ -149,6 +149,8 @@ python scripts/orca_dashboard_left_patch.py revert    # 关闭自动恢复并还
 
 在 **全局设置 → 研究流程** 中选择默认流程或具体项目，点击 **「修改工作流文件」**。拖动角色调整位置，点选连线可以编辑条件或插入新角色。默认流程用于新项目，修改项目流程只影响之后启动的研究。右侧流程图用蓝线标出可选路径，按住 Shift 滚动滚轮可以左右移动。
 
+**升级插件时**，ResearchCopilot 自动备份并替换旧工程及各次研究中的框架文件，保留任务认领、实验记录、稿件和交付结果。流程图标题显示实际安装版本，原文件保存在工程的 `.research_copilot/backups/`。详见[工程自动升级](orca-plugin/research-copilot/README.md#工程自动升级)。
+
 ### 第二步：启动立项官，锁定研究契约
 
 1. 进入项目工作区，打开右侧 **ResearchCopilot** 面板。

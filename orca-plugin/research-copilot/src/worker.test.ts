@@ -4,7 +4,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { prepareStudy } from './workflow'
+import { prepareStudy, currentLabels, readWorkflow, roleProfiles, saveWorkflow, studyDetail, upgradeProject } from './workflow'
+import { frameworkVersion, installedVersion } from './upgrade.mjs'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 
@@ -796,7 +797,7 @@ test('manages the skill catalog without touching frozen runs', async () => {
   }
 })
 
-test('the previous 13-role workflow still opens and new snapshots add blind ranking without editing it', async () => {
+test('the previous 13-role project template is replaced and backed up on disk', async () => {
   const project = makeProject({withRun:false})
   const worker = await mountWorker(main,{host:mockHost({capabilities:CAPS,results:baseHostResults(project)})})
   try {
@@ -812,7 +813,8 @@ test('the previous 13-role workflow still opens and new snapshots add blind rank
     const current = await worker.request('run.detail',scope)
     assert.deepEqual(current.workflow.graph.routes.peer_reviewer,['blind_ranker'])
     assert.deepEqual(current.workflow.graph.routes.blind_ranker,['meta_reviewer'])
-    assert.equal(fs.readFileSync(file,'utf8'),old)
+    assert.match(fs.readFileSync(file,'utf8'),/peer_reviewer -->.*blind_ranker/)
+    assert.equal(fs.readFileSync(path.join(versionBackup(path.dirname(file)),'WORKFLOW.md'),'utf8'),old)
     const roster = JSON.parse(fs.readFileSync(path.join(root,'roles.json'),'utf8'))
     delete roster.blind_ranker
     fs.writeFileSync(path.join(root,'roles.json'),JSON.stringify(roster))
@@ -827,7 +829,57 @@ test('the previous 13-role workflow still opens and new snapshots add blind rank
   }
 })
 
-test('new snapshots include the correction route without rewriting the old project graph', () => {
+function versionBackup(root) {
+  return path.resolve(root,JSON.parse(fs.readFileSync(path.join(root,'framework-version.json'),'utf8')).backup)
+}
+
+test('opening a project replaces its installed run files once and keeps task ownership, evidence and settings', async () => {
+  const project = makeProject({withRun:false})
+  const pool = fileURLToPath(new URL('../skills/',import.meta.url))
+  const library = path.join(project,'library.json')
+  const { root, id } = prepareStudy(project,{research_intake:{agent:'codex',model:'local-choice'}},pool,library)
+  const cli = (...args) => JSON.parse(execFileSync(process.execPath,['state.mjs',...args],{
+    cwd:root,encoding:'utf8',env:{...process.env,ORCA_AGENT_SESSION_ID:'retained-owner'}
+  }))
+  cli('claim','t0','research_intake','0')
+  const oldState = cli('show')
+  const evidence = path.join(root,'artifacts/t0/notes.md')
+  fs.writeFileSync(evidence,'original observations')
+  const before = new Map(['state.json','problem.json','plan.json','events.jsonl'].map(file =>
+    [file,fs.readFileSync(path.join(root,'memory',file),'utf8')]))
+  const old = JSON.stringify({version:'0.6.1'})
+  fs.writeFileSync(path.join(root,'framework-version.json'),old)
+  fs.writeFileSync(path.join(root,'memory.mjs'),'old runtime')
+  fs.writeFileSync(path.join(root,'prompts/common.md'),'old prompts')
+  fs.writeFileSync(path.join(root,'rules/writing.md'),'old rules')
+  fs.rmSync(path.join(root,'skills/paperdraw'),{recursive:true})
+  const worker = await mountWorker(main,{host:mockHost({capabilities:CAPS,results:baseHostResults(project)})})
+  try {
+    await worker.request('runs.list',{})
+    const backup = versionBackup(root)
+    assert.equal(installedVersion(root),frameworkVersion)
+    assert.equal(installedVersion(backup),'0.6.1')
+    assert.equal(fs.readFileSync(path.join(backup,'memory.mjs'),'utf8'),'old runtime')
+    assert.equal(fs.readFileSync(path.join(backup,'prompts/common.md'),'utf8'),'old prompts')
+    assert.equal(fs.readFileSync(path.join(backup,'rules/writing.md'),'utf8'),'old rules')
+    assert.match(fs.readFileSync(path.join(root,'rules/writing.md'),'utf8'),/story_architect/)
+    assert.ok(fs.existsSync(path.join(root,'skills/paperdraw/SKILL.md')))
+    assert.equal(cli('show').tasks[0].owner,'retained-owner')
+    assert.deepEqual(cli('show'),oldState)
+    const detail = await worker.request('run.detail',{projectPath:project,runId:id,workspaceId:'w1'})
+    assert.equal(detail.workflow.frameworkVersion,frameworkVersion)
+    assert.equal(detail.run.agents.research_intake.model,'local-choice')
+    assert.equal(fs.readFileSync(evidence,'utf8'),'original observations')
+    assert.deepEqual(upgradeProject(project,{},pool,library),[])
+    assert.equal(versionBackup(root),backup)
+    for(const [file,data] of before) assert.equal(fs.readFileSync(path.join(root,'memory',file),'utf8'),data)
+  } finally {
+    await worker.deactivate()
+    fs.rmSync(project,{recursive:true,force:true})
+  }
+})
+
+test('upgraded project includes the correction route and preserves custom conditions', () => {
   const project = makeProject({withRun:false})
   try {
     const source = fs.readFileSync(fileURLToPath(new URL('../WORKFLOW.md', import.meta.url)), 'utf8')
@@ -843,14 +895,15 @@ test('new snapshots include the correction route without rewriting the old proje
     assert.match(frozen,/paper_editor -->.*analysis_coder/)
     assert.match(frozen,/保留项目条件/)
     assert.doesNotMatch(frozen,/旧规则/)
-    assert.equal(fs.readFileSync(file,'utf8'),previous)
+    assert.equal(fs.readFileSync(file,'utf8'),frozen)
+    assert.equal(fs.readFileSync(path.join(versionBackup(path.dirname(file)),'WORKFLOW.md'),'utf8'),previous)
     assert.ok(fs.existsSync(path.join(root,'decisions.mjs')))
   } finally {
     fs.rmSync(project,{recursive:true,force:true})
   }
 })
 
-test('legacy 14-role templates upgrade new snapshots to the 3-author writing team without editing disk or frozen runs', async () => {
+test('14-role projects replace the stored template while current-version custom runs keep their roster', async () => {
   const project = makeProject({withRun:false})
   const worker = await mountWorker(main,{host:mockHost({capabilities:CAPS,results:baseHostResults(project)})})
   try {
@@ -873,18 +926,116 @@ test('legacy 14-role templates upgrade new snapshots to the 3-author writing tea
     const upgraded = await worker.request('run.detail',scope)
     assert.equal(Object.keys(upgraded.run.agents).length,16)
     assert.deepEqual(upgraded.workflow.graph.routes.story_architect.sort(),['figure_designer','paper_editor','paper_writer'])
-    assert.equal(fs.readFileSync(file,'utf8'),legacy14)
+    assert.match(fs.readFileSync(file,'utf8'),/story_architect -->.*figure_designer/)
     const roster = JSON.parse(fs.readFileSync(path.join(root,'roles.json'),'utf8'))
     delete roster.story_architect
     delete roster.figure_designer
+    roster.paper_writer.label = '论文作者'
     fs.writeFileSync(path.join(root,'roles.json'),JSON.stringify(roster))
     fs.writeFileSync(path.join(root,'WORKFLOW.md'),legacy14)
     const frozen = await worker.request('run.detail',scope)
     assert.equal(Object.keys(frozen.run.agents).length,14)
     assert.equal(frozen.workflow.roleLabels.story_architect,undefined)
     assert.equal(frozen.workflow.roleLabels.figure_designer,undefined)
+    assert.equal(frozen.workflow.roleLabels.paper_writer,'论文作者')
+    assert.equal(frozen.run.agents.paper_writer.label,'论文作者')
+    fs.unlinkSync(path.join(root,'roles.json'))
+    const withoutRoster = await worker.request('run.detail',scope)
+    assert.equal(withoutRoster.workflow.roleLabels.paper_writer,'论文作者')
+    assert.deepEqual(withoutRoster.workflow.graph.routes,frozen.workflow.graph.routes)
+    assert.equal(fs.readFileSync(path.join(root,'WORKFLOW.md'),'utf8'),legacy14)
   } finally {
     await worker.deactivate()
+    fs.rmSync(project,{recursive:true,force:true})
+  }
+})
+
+test('old canvas projects adapt in settings and new studies without moving custom nodes or changing active work', () => {
+  const project = makeProject({withRun:false})
+  try {
+    const draft = readWorkflow(project)
+    const {nodes,routes,conditions} = draft
+    const removed = ['story_architect','figure_designer','blind_ranker']
+    for (const id of removed) {delete nodes[id]; delete routes[id]}
+    for (const [id, tos] of Object.entries(routes)) routes[id] = tos.filter(to=>!removed.includes(to))
+    routes.peer_reviewer = ['meta_reviewer']
+    routes.analysis_critic.push('paper_writer')
+    routes.research_intake.push('paper_writer')
+    conditions['analysis_critic>paper_writer'] = '保留作者约定的条件'
+    nodes.paper_writer = {x:948,y:118,label:'论文作者'}
+    nodes.paper_editor.y = nodes.meta_reviewer.y = 224
+    nodes.idea_proposer.x = 427
+    nodes.custom_check = {x:948,y:112,label:'项目核查员',duty:'复查来源'}
+    routes.custom_check = ['experiment_critic']
+    routes.experiment_coder = ['custom_check']
+    const custom = saveWorkflow(project,draft)
+    assert.equal(custom.nodes.story_architect,undefined)
+    const file = custom.file
+    // The old canvas has no schema marker. Surrounding notes can mention later roles.
+    const original = fs.readFileSync(file,'utf8').replace(/^  %% rc-workflow 2\r?\n/m,'')
+    fs.writeFileSync(file,original)
+    fs.unlinkSync(path.join(path.dirname(file),'framework-version.json'))
+    assert.doesNotMatch(original.split('```mermaid')[1].split('```')[0],/story_architect|figure_designer|blind_ranker/)
+    const adapted = readWorkflow(project)
+    assert.deepEqual(adapted.routes.peer_reviewer,['blind_ranker'])
+    assert.ok(adapted.routes.analysis_critic.includes('story_architect'))
+    assert.equal(adapted.conditions['analysis_critic>story_architect'],'保留作者约定的条件')
+    assert.equal(adapted.nodes.idea_proposer.x,427)
+    assert.deepEqual(adapted.nodes.custom_check,nodes.custom_check)
+    assert.deepEqual(adapted.routes.experiment_coder,['custom_check'])
+    assert.equal(adapted.nodes.paper_writer.y,220)
+    assert.equal(adapted.nodes.paper_editor.y,274)
+    assert.equal(adapted.nodes.meta_reviewer.y,238)
+    assert.equal(new Set(['story_architect','figure_designer','paper_writer','paper_editor','custom_check']
+      .map(id=>adapted.nodes[id].y)).size,5)
+    assert.equal(currentLabels(project).figure_designer,'图表设计师')
+    assert.deepEqual(roleProfiles(project).map(r=>r.id).sort(),Object.keys(adapted.nodes).sort())
+
+    const old = path.join(project,'.research','runs','r1')
+    fs.mkdirSync(path.join(old,'memory'))
+    fs.writeFileSync(path.join(old,'WORKFLOW.md'),original)
+    const task = {id:'t9',role:'paper_writer',state:'active',owner:'old-session',idea_id:'A'}
+    const state = JSON.stringify({rev:12,status:'running',tasks:[task]})
+    fs.writeFileSync(path.join(old,'memory/state.json'),state)
+    fs.writeFileSync(path.join(old,'memory/plan.json'),JSON.stringify({goal:'旧研究',steps:{t9:'写作'}}))
+    const {root} = prepareStudy(project,{},fileURLToPath(new URL('../skills/',import.meta.url)),path.join(project,'library.json'))
+    assert.deepEqual(studyDetail(root).workflow.graph.routes,adapted.routes)
+    assert.match(fs.readFileSync(file,'utf8'),/%% rc-workflow 2/)
+    const saved = saveWorkflow(project,adapted)
+    assert.deepEqual(saved.nodes,adapted.nodes)
+    assert.deepEqual(saved.routes,adapted.routes)
+    const previous = studyDetail(old).workflow
+    assert.equal(previous.roleLabels.paper_writer,'论文作者')
+    assert.equal(previous.roleLabels.story_architect,undefined)
+    assert.deepEqual(previous.tasks,[task])
+    assert.equal(previous.plan.research_goal,'旧研究')
+    assert.deepEqual(previous.lessons,[])
+    assert.equal(fs.readFileSync(path.join(old,'memory/state.json'),'utf8'),state)
+    assert.equal(fs.readFileSync(path.join(old,'WORKFLOW.md'),'utf8'),original)
+  } finally {
+    fs.rmSync(project,{recursive:true,force:true})
+  }
+})
+
+test('a pre-intake template gets the new entry and handoff rules without replacing project notes', () => {
+  const project = makeProject({withRun:false})
+  try {
+    const file = path.join(project,'.research_copilot','WORKFLOW.md')
+    fs.mkdirSync(path.dirname(file))
+    const legacy = fs.readFileSync(fileURLToPath(new URL('../WORKFLOW.md',import.meta.url)),'utf8')
+      .replace('human --> research_intake','human --> idea_proposer')
+      .replace(/^\s*research_intake -->.*$/gm,'')
+      .replace(/^4\. \*\*自动派发交接.*$/m,'4. **交接必达**：手动派发')
+      .replace(/\r?\n/g,'\r\n') + '\r\n保留项目备注'
+    fs.writeFileSync(file,legacy)
+    const {root} = prepareStudy(project,{},fileURLToPath(new URL('../skills/',import.meta.url)),path.join(project,'library.json'))
+    assert.deepEqual(studyDetail(root).workflow.graph.routes.human,['research_intake'])
+    const text = fs.readFileSync(path.join(root,'WORKFLOW.md'),'utf8')
+    assert.match(text,/自动派发交接/)
+    assert.match(text,/保留项目备注/)
+    assert.doesNotMatch(text,/手动派发/)
+    assert.equal(fs.readFileSync(file,'utf8'),text)
+  } finally {
     fs.rmSync(project,{recursive:true,force:true})
   }
 })

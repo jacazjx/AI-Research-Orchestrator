@@ -14,7 +14,8 @@ import { manageSkillLibrary } from './skills-library.mjs'
 
 const DISPATCH_INTERVAL_MS = Number(process.env.RESEARCH_COPILOT_DISPATCH_MS) || 20000
 import { describeSessions, desktopClient, openSession } from './session-links.mjs'
-import { currentLabels, readWorkflow, saveWorkflow, WORKFLOW_ROLES, isStudy, prepareStudy, projectWorkflow, reassignStudy, roleProfiles, studyDetail, studySolutions } from './workflow'
+import { currentLabels, readWorkflow, saveWorkflow, WORKFLOW_ROLES, isStudy, prepareStudy, projectWorkflow, reassignStudy, roleProfiles, studyDetail, studySolutions, upgradeProject } from './workflow'
+import { frameworkVersion } from './upgrade.mjs'
 import { studyDeliveries } from './delivery.mjs'
 import { solutionPath } from './solution.mjs'
 import fs from 'node:fs'
@@ -1334,6 +1335,32 @@ async function sendToSession(sessionId: string, text: string): Promise<boolean> 
   }
 }
 
+// Upgrade installed project files before any dispatch. This does not start agents.
+async function updateWorkspace(orca: OrcaWorkerApi, project: string, defaults?: object) {
+  if (!fs.existsSync(path.join(project,'.research_copilot','WORKFLOW.md')) &&
+      !existingDir(path.join(project,'.research','runs'))) return
+  try {
+    const roles = defaults || (await projectDefaults(orca,project)).defaults
+    const pool = process.env.RESEARCH_COPILOT_SKILL_POOL || pluginSkillPool()
+    const library = process.env.RESEARCH_COPILOT_SKILL_LIBRARY || path.join(os.homedir(),'.researchcopilot','skills-library.json')
+    const updates = upgradeProject(project,roles,pool,library)
+    for (const {run,backup} of updates) {
+      orca.log('ResearchCopilot ' + frameworkVersion + ' installed in ' + run + ', backup: ' + backup)
+      orca.panels.post('runs.changed',{runId:run,reason:'framework.upgrade'})
+    }
+  } catch (error) {
+    orca.log('Framework upgrade failed in ' + project + ': ' + errorText(error))
+  }
+}
+
+async function updateLocalProjects(orca: OrcaWorkerApi) {
+  const { projects, workspaces } = await fetchProjectsAndWorkspaces(orca)
+  const paths = new Set([...projects,...workspaces]
+    .filter(row => (!row.hostId || row.hostId === 'local') && row.path && path.isAbsolute(row.path))
+    .map(row => path.resolve(row.path)))
+  for (const project of paths) await updateWorkspace(orca,project)
+}
+
 // Scan every open workspace for studies whose handed-off tasks still need a session.
 let dispatching = false
 async function dispatchTick(orca: OrcaWorkerApi): Promise<void> {
@@ -1341,7 +1368,8 @@ async function dispatchTick(orca: OrcaWorkerApi): Promise<void> {
   dispatching = true
   try {
     const { workspaces } = await fetchProjectsAndWorkspaces(orca)
-    const projects = new Set(workspaces.map(ws => typeof ws.path === 'string' ? path.resolve(ws.path) : '').filter(Boolean))
+    const projects = new Set(workspaces.filter(ws => !ws.hostId || ws.hostId === 'local')
+      .map(ws => typeof ws.path === 'string' ? path.resolve(ws.path) : '').filter(Boolean))
     const io = {
       launch: ({ project, agent, model, effort, prompt }: any) => launchProblemAgentViaCli(agent, project, prompt, model, effort, false),
       send: sendToSession,
@@ -1350,6 +1378,7 @@ async function dispatchTick(orca: OrcaWorkerApi): Promise<void> {
     for (const project of projects) {
       const runs = path.join(project, '.research', 'runs')
       if (!existingDir(runs)) continue
+      await updateWorkspace(orca,project)
       for (const id of fs.readdirSync(runs)) {
         const root = path.join(runs, id)
         if (!dispatchEnabled(root)) continue
@@ -1412,6 +1441,7 @@ async function beginStudy(orca: OrcaWorkerApi, input: any) {
 export default function activate(orca: OrcaWorkerApi): void {
   const config = path.join(path.dirname(globalAgentsPath()), 'orca-patch', 'dashboard-auto.json')
   void checkDashboardUpdate(orca, config).catch(error => orca.log(errorText(error)))
+  void updateLocalProjects(orca).catch(error => orca.log(errorText(error)))
   dispatchTimer = setInterval(() => { void dispatchTick(orca) }, DISPATCH_INTERVAL_MS)
   dispatchTimer.unref?.()
   orca.panels.handle('research.begin', (input) => beginStudy(orca, input))
@@ -1487,6 +1517,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!ctx.projectPath) {
       return { projectPath: null, projectName: null, workspaceId: null, projectKey: null, submission: null, runs: [], problems: [] }
     }
+    const { defaults } = await projectDefaults(orca,ctx.projectPath)
+    if (!ctx.hostId || ctx.hostId === 'local') await updateWorkspace(orca,ctx.projectPath,defaults)
     let submission: SubmissionRow | null = null
     if (ctx.projectKey) {
       try {
@@ -1513,7 +1545,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       workspaceId: ctx.workspaceId,
       projectKey: ctx.projectKey,
       submission,
-      assignments: (await projectDefaults(orca, ctx.projectPath)).defaults,
+      assignments: defaults,
       runs: listRunsFromDisk(ctx.projectPath),
       problems: listProblemsFromDisk(ctx.projectPath),
       hideDefaultCards,
