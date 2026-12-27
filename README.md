@@ -7,6 +7,8 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/jacazjx/AI-Research-Orchestrator/releases/latest/download/ResearchCopilot.zip"><strong>下载最新版安装包（ZIP）</strong></a> ·
+  <a href="https://github.com/jacazjx/AI-Research-Orchestrator/releases/latest">版本说明</a> ·
   <a href="#页面示例展示">页面展示</a> ·
   <a href="#核心功能">核心功能</a> ·
   <a href="#安装说明">安装说明</a> ·
@@ -96,19 +98,35 @@
 - **Node.js**：`>= 18`（用于研究目录内的 `state.mjs` 共享记忆命令行）
 - **Python 3**（可选）：用于重新生成角色提示词，以及安装和恢复可选的左侧仪表盘入口
 
-### 1. 获取仓库
+### 1. 下载安装包
+
+[直接下载 ResearchCopilot.zip](https://github.com/jacazjx/AI-Research-Orchestrator/releases/latest/download/ResearchCopilot.zip) 或在 [Releases 页面](https://github.com/jacazjx/AI-Research-Orchestrator/releases) 选择版本。请下载 **ResearchCopilot.zip**，完整解压后再安装。`Source code` 是 GitHub 自动生成的源码归档。
+
+### 2. 安装到 Orca
+
+启动 Orca Desktop，在解压后的目录中操作。安装包已编译，无需克隆仓库、安装 Git 或自行构建。
+
+| 系统 | 安装方式 |
+|---|---|
+| Windows | 双击 `Install-Windows.cmd` |
+| macOS / Linux | 在解压目录打开终端，运行 `node install.mjs` |
+
+安装程序会显示 Orca 请求的权限。核对来源和权限后输入 `y` 并回车，直接回车可取消。安装完成后，从 Orca 右侧打开 **ResearchCopilot** 或 **Dashboard**。更新时下载新版安装包并重新安装，无需先卸载。
+
+也可以从解压目录运行 `orca plugin install ./research-copilot`，Linux 使用 `orca-ide`。如果 Orca 要求授权，请核对后执行它在本机给出的完整命令。
+
+<details>
+<summary>开发者从源码安装或使用热加载</summary>
 
 ```bash
 git clone https://github.com/jacazjx/AI-Research-Orchestrator.git
 cd AI-Research-Orchestrator
 ```
 
-### 2. 安装到 Orca
-
-**正式安装（推荐）**：
+从源码目录安装：
 
 ```bash
-orca plugin install ./orca-plugin/research-copilot --approve
+orca plugin install ./orca-plugin/research-copilot
 ```
 
 **开发热加载模式**（修改插件源码实时生效）：
@@ -117,15 +135,17 @@ orca plugin install ./orca-plugin/research-copilot --approve
 orca plugin dev watch ./orca-plugin/research-copilot
 ```
 
+</details>
+
 ### 3. 可选的左侧科研总览与更新恢复
 
 默认安装在右侧提供两个面板。Windows 桌面版可以把 Dashboard 移到左侧竖栏，点击后在全屏页面打开。项目科研工作台仍在右侧，不创建额外的项目或工作区。
 
-以下命令会修改本机 Orca 的界面文件。请在仓库根目录用 PowerShell 运行。首次安装时将 Electron 打包工具放在用户目录，日常启动不下载依赖。
+以下命令会修改本机 Orca 的界面文件。请在解压目录用 PowerShell 运行。源码安装时，改在仓库根目录使用 `scripts/orca_dashboard_left_patch.py`。首次安装时将 Electron 打包工具放在用户目录，日常启动不下载依赖。
 
 ```powershell
 npm install --prefix "$HOME/.researchcopilot/orca-patch/tools" --ignore-scripts --save-exact @electron/asar@3.4.1
-python scripts/orca_dashboard_left_patch.py enable
+python ./research-copilot/tools/orca_dashboard_left_patch.py enable
 ```
 
 第一次应用后重启 Orca。以后，插件启动时检查版本。版本变化后，如果本机 Orca 尚未就绪，插件会依次等待 1 秒、2.5 秒和 5 秒重试状态查询。确认运行版本与安装版本一致且入口丢失后，才会写入一次补丁。写入成功后，若 Orca 启动尚未超过 90 秒，插件会请求关闭并重新启动一次。5 秒内未退出时会强制关闭，未保存的操作可能中断。超过 90 秒后只更新文件，左侧入口在下次正常重启后生效。
@@ -133,9 +153,9 @@ python scripts/orca_dashboard_left_patch.py enable
 原始页面按版本文件名保存在 `~/.researchcopilot/orca-patch/`。若新版界面结构不再匹配，插件会提示并保留原版，可继续使用右侧 Dashboard。入口依赖本机安装的 Python、Node.js 和已启用的插件。
 
 ```powershell
-python scripts/orca_dashboard_left_patch.py status    # 查看当前状态
-python scripts/orca_dashboard_left_patch.py disable   # 关闭自动恢复，保留左侧入口
-python scripts/orca_dashboard_left_patch.py revert    # 关闭自动恢复并还原本版本页面，重启生效
+python ./research-copilot/tools/orca_dashboard_left_patch.py status    # 查看当前状态
+python ./research-copilot/tools/orca_dashboard_left_patch.py disable   # 关闭自动恢复，保留左侧入口
+python ./research-copilot/tools/orca_dashboard_left_patch.py revert    # 关闭自动恢复并还原本版本页面，重启生效
 ```
 
 ---
@@ -211,3 +231,9 @@ orca plugin validate . --json
 orca plugin check . --json
 orca plugin test . --json
 ```
+
+### 构建与发布安装包
+
+维护者在仓库根目录运行 `python scripts/release.py`。需要 Python 3.10+、Node.js、TypeScript 编译器 `tsc` 和 Orca CLI。脚本编译插件，装入面板、角色提示、技能和运行时文件，再解压验证。产物为 `dist/ResearchCopilot.zip`。
+
+发布新版时，更新 `orca-plugin.json` 的版本并编写 `scripts/release/vX.Y.Z.md`，提交并推送到 `main`。使用有发布权限的 Git 和 GitHub CLI 账号运行 `python scripts/release.py --publish`，脚本会构建、推送版本标签并上传安装包。首页的下载地址会跟随最新正式版。

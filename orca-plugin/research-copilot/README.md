@@ -214,12 +214,14 @@ orca plugin shot local.research-copilot --panel dashboard --out dashboard.png --
 
 ## 加载到 Orca
 
+直接使用请[下载预编译安装包](https://github.com/jacazjx/AI-Research-Orchestrator/releases/latest/download/ResearchCopilot.zip)。解压后，Windows 用户双击 `Install-Windows.cmd`，macOS 和 Linux 用户运行 `node install.mjs`。以下命令供使用源码的开发者参考。
+
 ```bash
 # 开发调试（每次保存自动重载）
 orca plugin dev watch ./orca-plugin/research-copilot
 
 # 或安装
-orca plugin install ./orca-plugin/research-copilot --approve
+orca plugin install ./orca-plugin/research-copilot
 ```
 
 Orca 默认将两个面板放在右侧。可按[仓库安装说明](../../README.md#安装说明)把 Dashboard 移至左侧竖栏，项目工作台仍在右侧。此方式直接修改本机安装文件，入口与全屏视图共用插件原有页面，不会注册额外的项目。
