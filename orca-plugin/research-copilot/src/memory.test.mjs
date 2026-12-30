@@ -87,7 +87,14 @@ function packageFixture(root, task) {
   return folder
 }
 
+const novelty = {
+  closest_work:'Adaptive batching (2024)', locator:'Section 3, eq. 2', overlap:'Choose batches by size',
+  difference:'Account for queue length', significance:'Decide when monitoring pays off',
+  distinguishing_test:'For equal sizes, only queue-aware scheduling changes batches under load'
+}
+
 function taskData(task, to) {
+  if (task.role === 'novelty_critic') return {questions, ...novelty, verdict:to === 'idea_proposer' ? 'reject_revise' : 'approve'}
   if (task.role === 'release_packager') return {manuscript_version:task.approval.version}
   if (task.role === 'release_auditor') return {manuscript_version:task.approval.version,decision:'deliver',
     checks:{numbers_match_logs:true,method_matches_code:true,citations_complete:true,reproducibility_ready:true},
@@ -222,7 +229,12 @@ function create(t) {
       const full = path.join(root, evidence)
       if (!fs.existsSync(full)) {
         fs.mkdirSync(path.dirname(full), { recursive: true })
-        fs.writeFileSync(full, JSON.stringify({ task_id: task.id, role: task.role, idea_id: task.idea_id, data: taskData(task, fields.next?.[0].role) }))
+        const data = taskData(task, fields.next?.[0].role)
+        if (task.role === 'novelty_critic' && fields.next.length > 1) {
+          data.candidates = Object.fromEntries(fields.next.map(({idea_id}) => [idea_id,
+            {candidate_id:idea_id, questions, verdict:'approve', ...novelty, difference:'Test ' + idea_id}]))
+        }
+        fs.writeFileSync(full, JSON.stringify({ task_id: task.id, role: task.role, idea_id: task.idea_id, data }))
       }
     }
     return apply(root, { action, rev: s.rev, task: task?.id, actor: task?.role || 'session',
@@ -761,6 +773,25 @@ test('an exploratory branch has its own return condition and never changes the o
   assert.equal(main.explore,undefined)
   assert.match(taskPrompt(root,other),/重放后恢复主比较/)
   assert.doesNotMatch(taskPrompt(root,main),/重放后恢复主比较/)
+})
+
+test('novelty approval preserves the comparison for the tested idea and drops it on redesign', t => {
+  const {root,step} = create(t)
+  step('claim')
+  step('brief', {title:'A', research_goal:'Latency'})
+  const move = (role, data, fields) => moveStudy(root, step, role, fields, data)
+  move('novelty_critic')
+  assert.throws(() => move('experiment_coder', {verdict:'reject_revise'}), /approve/)
+  assert.throws(() => move('experiment_coder', {}, {idea_id:'B'}), /同一候选/)
+  for (const key of Object.keys(novelty)) {
+    assert.throws(() => move('experiment_coder', {[key]:' '}), new RegExp(key))
+  }
+  for (const role of ['experiment_coder','experiment_critic','analysis_coder','analysis_critic']) {
+    assert.deepEqual(move(role).inquiry.novelty, novelty)
+  }
+  assert.equal(move('idea_proposer').inquiry, undefined)
+  assert.equal(move('novelty_critic').inquiry, undefined)
+  assert.equal(move('experiment_coder',{difference:'Switch by deadline'}).inquiry.novelty.difference, 'Switch by deadline')
 })
 
 test('a missing simplification challenge, unsupported claim or stale evidence cannot silently reach writing', t => {
@@ -1320,7 +1351,7 @@ test('problem.json enforces read-only contract lock, progressive protocol freeze
   const nc2 = runStep('claim', { actor: 's-critic' }).tasks[0]
   fs.writeFileSync(path.join(runDir, 'artifacts', nc2.id, 'result.json'), JSON.stringify({
     task_id: nc2.id, role: 'novelty_critic', idea_id: 'A.1',
-    data: { questions, verdict: 'approve', contract_check: { compliant: true, checked: 'All constraints & non_goals satisfied' } }
+    data: { questions, ...novelty, verdict: 'approve', contract_check: { compliant: true, checked: 'All constraints & non_goals satisfied' } }
   }))
   const advanced = runStep('handoff', {
     actor: 's-critic', evidence: 'artifacts/' + nc2.id + '/result.json',
@@ -1386,6 +1417,7 @@ test('retiring one branch removes only its plan, cancellation leaves no active i
     {role: 'experiment_coder', idea_id: 'A', request: 'test A'},
     {role: 'experiment_coder', idea_id: 'B', request: 'test B'}
   ] })
+  assert.deepEqual(current(root).tasks.map(t => t.inquiry.novelty.difference), ['Test A','Test B'])
   step('claim')
   step('plan', {request: 'test A2'})
   assert.deepEqual(Object.values(readPlan(root).steps), ['test A2', 'test B'])

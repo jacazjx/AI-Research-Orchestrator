@@ -488,7 +488,19 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
   const enteringWriting = ['story_architect', 'paper_writer'].includes(to)
   if (['research_intake', 'novelty_critic'].includes(from) &&
       ['experiment_coder', 'analysis_coder', 'story_architect', 'paper_writer'].includes(to)) {
-    inquiry = { questions: questions(result().questions), source: file }
+    const record = result()
+    const reviewing = from === 'novelty_critic' && !item.explore
+    const data = reviewing && record.candidates ? record.candidates[item.idea_id] : record
+    if (reviewing) {
+      check(data?.verdict === 'approve', '正式放行须有该候选的查新结论 verdict=approve')
+      check((data.candidate_id || task.idea_id) === item.idea_id, '只可放行查新通过的同一候选，并行时按编号填写 data.candidates')
+    }
+    inquiry = { questions: questions(data.questions), source: file }
+    if (reviewing) {
+      const keys = ['closest_work', 'locator', 'overlap', 'difference', 'significance', 'distinguishing_test']
+      fields(data, keys)
+      inquiry.novelty = Object.fromEntries(keys.map(key => [key, data[key]]))
+    }
   }
   if (from === 'experiment_critic' && to === 'experiment_coder' && !change.scale_to_fullset) {
     check(['implementation', 'design'].includes(item.fix?.kind), '请用 fix 区分实现错误和实验设计问题')

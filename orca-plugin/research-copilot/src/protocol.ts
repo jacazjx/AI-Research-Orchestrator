@@ -126,6 +126,7 @@ type Scope = { subject:string; metric:string; cutoff:string; control?:string }
 type Inquiry = {
   source: string
   primary_ids?: string[]
+  novelty?: { closest_work:string; locator:string; overlap:string; difference:string; significance:string; distinguishing_test:string }
   reading?: { comparison:string; measured:Scope; issues:string[]; observation:string; evidence:string; locator:string
     proxy?: { observation:string; evidence:string; locator:string; final_comparison:string }
     source:string; review?:string; final_comparison?:string; control_check?:string; outcome?:string }

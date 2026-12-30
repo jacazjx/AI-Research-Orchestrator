@@ -2,8 +2,8 @@
 
 从本次研究目录的 SKILL.md 了解怎样从目标找到限制、推出可检验的预测，再用证据决定取舍。按当前任务应用，遵守 STATE.md 的交接格式和角色阅读范围。系统视角贯穿全部阶段，不要求每个角色重复分析或写论文。没有足够材料时说明还不能判断什么。
 
-- 立项官把场景、最终目标与约束落进 research_question 和 protocol。构思者从限制推出最小干预，说明局部行动如何影响最终结果。
-- 查新角色把最强替代解释、对照和可推翻的条件放入 data.questions。核查外部工作的实质差异时用 research-novelty-positioning。
+- 立项官把场景、最终目标与约束落进 research_question 和 protocol。构思者在 candidate.md 中用 sources.csv 的编号区分原文发现和自己的推断，说清保留这一候选的理由。
+- 查新角色按 rules/claims.md 保留最强先例和预期增量，把替代解释、对照和可推翻的条件放入 data.questions。核查外部工作的实质差异时用 research-novelty-positioning。
 - 实验工程师按同一样本记录决策时可见的信息、动作、结果与代价。实验审计官按 control_check 核对比较条件和原始测量，区分科学失败与实现错误。
 - 分析工程师用 variants.csv 和 analysis.md 连接假设、预测、观测与反例。机制质疑官检查预测是否能区分解释，把成立范围和剩余疑问落入 value.findings。纯统计估计交 statistical-analysis。
 - 故事大纲作者从最接近的工作引出科学问题。蓝图里先写引言和方法核心段落，再决定哪些图表值得画。总装时先读成稿，可重排自己的大纲。

@@ -191,19 +191,23 @@ test('the panel separates accepted bundles from working drafts and keeps audit m
 
 test('the direction card shows facts before interpretation, separates branches and tolerates earlier runs', () => {
   const p = mount()
+  const novelty = {closest_work:'W1 <设备>', locator:'表 4', overlap:'已知差异', difference:'改用本地预算',
+    significance:'减少耗电', distinguishing_test:'固定网络负载'}
   const target = {subject:'小设备',metric:'准确率',cutoff:'R200'}
   const reading = {measured:{...target,subject:'服务器'},observation:'下降 <2%',evidence:'results.csv',locator:'第 4 行'}
   const d = {run:{run_id:'r'},workflow:{problem:{research_question:'谁受益？',protocol:{target}},roleLabels:{},
     plan:{steps:{a:'比较',b:'恢复原模型',c:'重放'}},tasks:[
-      {id:'a',idea_id:'A',role:'analysis_coder',inquiry:{reading:{...reading,measured:target,review:'checked',outcome:'negative'}}},
+      {id:'a',idea_id:'A',role:'analysis_coder',inquiry:{novelty,reading:{...reading,measured:target,review:'checked',outcome:'negative'}}},
       {id:'b',idea_id:'B',role:'experiment_critic',inquiry:{reading}},
       {id:'c',idea_id:'C',role:'experiment_coder',explore:{why:'找原因',return_when:'恢复学习'}}]}}
   const html = p.renderDirection(d)
   assert.match(html,/谁受益？[\s\S]*比较不符 · 对象[\s\S]*小设备[\s\S]*服务器[\s\S]*有效负结果/)
   assert.match(html,/探索中[\s\S]*恢复学习/)
+  assert.match(html,/查新时的预期增量[\s\S]*改用本地预算[\s\S]*减少耗电[\s\S]*已知差异[\s\S]*固定网络负载/)
   p.facts(true)
   const facts = p.renderDirection(d)
-  assert.doesNotMatch(facts,/比较不符|有效负结果|探索中|下降 <2%/)
+  assert.doesNotMatch(facts,/比较不符|有效负结果|探索中|下降 <2%|改用本地预算|减少耗电|已知差异|固定网络负载/)
+  assert.match(facts,/W1 &lt;设备&gt; · 表 4/)
   assert.match(facts,/恢复原模型[\s\S]*小设备[\s\S]*服务器[\s\S]*下降 &lt;2%[\s\S]*results.csv/)
   p.facts(false)
   delete d.workflow.problem.protocol.target

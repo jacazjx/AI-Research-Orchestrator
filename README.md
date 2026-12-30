@@ -53,7 +53,7 @@
 | 阶段 | 正方（建构 / 执行） | 反方（独立质疑 / 裁决） | 阶段把关重点 |
 | --- | --- | --- | --- |
 | **00 立项** | [立项官](prompts/roles/research_intake.md) | — | 访谈或导入 `problem.json`，锁定只读契约，选择最短入场节点 |
-| **01 构思** | [方案构思者](prompts/roles/idea_proposer.md) | [查新与立项裁判](prompts/roles/novelty_critic.md) | 登记主张、最强简化对照与推翻条件；独立原文查新 |
+| **01 构思** | [方案构思者](prompts/roles/idea_proposer.md) | [查新与立项裁判](prompts/roles/novelty_critic.md) | 按问题与机制分别查新，[核对已有工作、预期贡献及验证办法](orca-plugin/research-copilot/README.md#构思与查新) |
 | **02 实验** | [实验工程师](prompts/roles/experiment_coder.md) | [实验审计官](prompts/roles/experiment_critic.md) | 锁定基线与划分，重跑已知答案样例，独立复算原始日志 |
 | **03 分析** | [分析工程师](prompts/roles/analysis_coder.md) | [机制质疑官](prompts/roles/analysis_critic.md) | 单变量消融与替代解释排查，裁决保留、收窄、补证或重构 |
 | **04 写作** | [故事大纲作者](prompts/roles/story_architect.md) + [图表设计师](prompts/roles/figure_designer.md) + [正文执笔人](prompts/roles/paper_writer.md) | [独立读者编辑](prompts/roles/paper_editor.md) | 先写清科学问题和方法依据，再用首图与核心段落试读。编辑独立复述论证，通过后展开全文并复读 |

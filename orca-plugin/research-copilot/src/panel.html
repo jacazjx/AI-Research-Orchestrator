@@ -2479,6 +2479,7 @@
             (directionFacts ? '显示判断' : '只看事实') + '</button></div><div class="question">' + esc(goal) + '</div>';
           function branch(t) {
             var q = t.inquiry || {}, value = q.value, reading = q.reading, pivot = t.pivot;
+            var novelty = q.novelty;
             var findings = value && value.findings || [];
             var finding = findings.find(function (f) { return q.primary_ids ? q.primary_ids.includes(f.id) : ['keep','narrow'].includes(f.status); });
             var question = (q.questions || []).find(function (x) { return !finding || x.id === finding.id; });
@@ -2513,6 +2514,7 @@
             html += fact('对照',finding && finding.control_result || reading && reading.control_check || q.control_check || question && question.control);
             if (finding && finding.limitation) html += fact('限制',finding.limitation);
             if (!directionFacts) {
+              if (novelty) html += fact('查新时的预期增量',novelty.difference) + fact('若成立的意义',novelty.significance);
               html += fact('最强质疑',value && value.strongest_objection || q.reconsider && q.reconsider.objection || pivot && pivot.objection);
               html += fact('当前结论',finding && finding.conclusion || value && value.headline);
               if (t.explore) html += fact('探索用途',t.explore.why) + fact('何时返回',t.explore.return_when);
@@ -2521,7 +2523,9 @@
               else if (!t.done && question && !t.explore) html += fact('推翻条件',question.falsifier);
             }
             var evidence = reading || finding || pivot;
-            var detail = fact('待检验',question && question.claim) + fact('替代解释',question && question.alternative) +
+            var detail = fact('最接近的原文',novelty && [novelty.closest_work,novelty.locator].join(' · ')) +
+              (novelty && !directionFacts ? fact('已有工作覆盖',novelty.overlap) + fact('怎样区分',novelty.distinguishing_test) : '') +
+              fact('待检验',question && question.claim) + fact('替代解释',question && question.alternative) +
               fact('比较编号',finding && finding.comparison || reading && reading.comparison) +
               fact('原始依据',evidence && [evidence.evidence,evidence.locator].filter(Boolean).join(' · ')) +
               fact('先前依据',proxyRead && [proxyRead.evidence,proxyRead.locator].join(' · ')) +
