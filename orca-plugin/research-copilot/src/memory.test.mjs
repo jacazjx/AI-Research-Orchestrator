@@ -51,19 +51,21 @@ const generalComparison = () => ({
 function writeReview(root, task, file, data) {
   fs.writeFileSync(path.join(root, 'artifacts', task.id, file), JSON.stringify(data))
 }
-const firstRead = { manuscript_version: 'paper-v2', figure_skim: 'Fig. 1 shows bottleneck and contrast clearly', takeaway: 'Latency', objection: 'Simpler controller?', locator: 'Table 3' }
+const firstRead = { manuscript_version: 'paper-v2', figure_skim: 'Fig. 1 shows bottleneck and contrast clearly', argument_gap:'none',
+  takeaway:'Tied arrivals limit the saving from speeding up one client. The rule targets all clients above the deadline.', objection: 'Simpler controller?', locator: 'Table 3' }
 const questions = [{id:'C1',claim:'Lower latency',alternative:'Smaller batches',control:'Fixed batch',falsifier:'No gap'}]
 const fix = kind => ({kind, issue:'Wrong units', verify:'Compare raw seconds'})
-const pageRead = {hook:'An idle client', lost:'Notation in paragraph 2', remembered:'Spare time',
+const pageRead = {hook:'An idle client', lost:'Notation in paragraph 2', argument_gap:'none', remembered:'Several clients can bind the deadline, so the rule covers every late reply.',
   objection:'Could a fixed allocation suffice?', cut:'Solver defaults'}
 const blueprintFixture = {
   file: 'manuscript/blueprint.md',
   conflict: 'Static batching stalls tail latency even at minimum model width',
-  running_example: 'Round 7 latency trace in artifacts/paired.csv',
+  insight: 'A second slow client bounds the saving from accelerating the slowest one alone.',
+  design_rationale: 'Each reply above the deadline keeps the round open. The rule shortens all such replies and leaves the rest intact.',
   sections: [
-    { title: 'Introduction', question: 'Why does latency stay high?', next_hook: 'What caps single-client speedups?' },
-    { title: 'Method', question: 'What minimal action lowers tail latency?', next_hook: 'When does a fixed rule match it?' },
-    { title: 'Evaluation', question: 'Under which conditions does it win?', next_hook: 'What choice should practitioners make?' }
+    { title: 'Introduction', question: 'Why does latency stay high?', answer: 'A second reply still holds the round open.' },
+    { title: 'Method', question: 'Which replies need to change?', answer: 'A deadline applies to every reply.' },
+    { title: 'Evaluation', question: 'Where does this matter?', answer: 'Ties rule out gains from changing only one reply.' }
   ],
   appendix_cuts: ['Per-seed engineering diagnostics moved to Appendix B'],
   lexicon: [{ term: 'adaptive batch split', symbol: 'b_i', meaning: 'Per-round dynamic batch size' }],
@@ -100,7 +102,6 @@ function taskData(task, to) {
     feedback: 'Align section 2 hook with Fig. 1',
     visual_check: 'Checked rendered figure at column width; labels crisp and legible',
     cohesion_check: 'Checked narrative flow, appendix cuts, and unified lexicon across text and figures',
-    report_smell_check: 'Verified section-to-section pull, clean main body, and no internal IDs or defensive padding',
     figure:{derivation:'An algebraic example in paragraph 1'}, preview:'manuscript/draft.md',
     objection:'Weak contrast', missing_evidence:'Matched comparison',
     ...(task.role === 'experiment_critic' && {outcome:'supported'}),
@@ -798,8 +799,13 @@ test('a missing simplification challenge, unsupported claim or stale evidence ca
   assert.throws(() => move('peer_reviewer'),/不能送审/)
   assert.throws(() => move('story_architect',{choice:'missing'}),/已有的故事/)
   assert.equal(move('story_architect').writing.phase,'blueprint')
-  assert.throws(() => move('figure_designer',{blueprint:{...blueprintFixture,appendix_cuts:[]}}),/appendix_cuts/)
-  assert.throws(() => move('figure_designer',{blueprint:{...blueprintFixture,sections:[blueprintFixture.sections[0]]}}),/至少规划 3 节/)
+  assert.throws(() => move('figure_designer',{blueprint:{...blueprintFixture,appendix_cuts:null}}),/appendix_cuts/)
+  assert.throws(() => move('figure_designer',{blueprint:{...blueprintFixture,sections:[]}}),/sections/)
+  for (const key of ['insight','design_rationale']) {
+    assert.throws(() => move('figure_designer',{blueprint:{...blueprintFixture,running_example:'seed 352',[key]:''}}),new RegExp(key))
+  }
+  const outline = [{title:'Experiment',question:'What happens?',next_hook:'What happens next?'}]
+  assert.throws(() => move('figure_designer',{blueprint:{...blueprintFixture,sections:outline}}),/answer/)
   assert.equal(move('figure_designer').writing.phase,'opening_figure')
   assert.throws(() => move('paper_writer',{figure:{source:'manuscript/screenshot.png'}}),/pptx/)
   assert.equal(move('paper_writer').writing.phase,'opening')
@@ -828,7 +834,6 @@ test('a missing simplification challenge, unsupported claim or stale evidence ca
   move('paper_editor')
   assert.throws(() => step('first_read',{...firstRead,figure_skim:''}), /figure_skim/)
   step('first_read',firstRead)
-  assert.throws(() => move('peer_reviewer', {report_smell_check:''}), /report_smell_check/)
   assert.throws(() => move('peer_reviewer', {story_verified:false}), /主图/)
   assert.throws(() => move('release_packager', {local_only:true,verified_diff:'typo'}), /局部勘误/)
 })
@@ -984,6 +989,46 @@ test('co-author pushbacks are bounded at two rounds and editor triage routes sto
   assert.equal(edV4.revision.version,'paper-v3')
   step('first_read',{...firstRead,manuscript_version:'paper-v4'})
   assert.equal(move('peer_reviewer',{manuscript_version:'paper-v4'}).role,'peer_reviewer')
+})
+
+test('an opening that only reports scores or operations goes back to the architect before producing all figures', t => {
+  for (const gap of ['problem','design','both']) {
+    const {root,step} = create(t)
+    step('claim')
+    step('brief',{title:'Late replies',research_goal:'Choose a correction'})
+    const move = (to,data={}) => moveStudy(root,step,to,{},data)
+    for (const role of ['story_architect','paper_editor','story_architect','figure_designer','paper_writer','paper_editor']) move(role)
+    assert.throws(()=>step('page_read',{...pageRead,argument_gap:undefined}),/argument_gap/)
+    const objection = 'I see the update formula but cannot tell why an untouched branch needs correction.'
+    step('page_read',{...pageRead,argument_gap:gap,objection})
+    assert.throws(()=>move('figure_designer',{verdict:'expand'}),/独立读者/)
+    assert.throws(()=>move('paper_writer',{verdict:'revise'}),/独立读者/)
+    const revision = move('story_architect',{verdict:'revise',reason:'Explain the dependency'})
+    assert.equal(revision.writing.phase,'blueprint')
+    assert.equal(revision.reader_gap.reason,objection)
+  }
+})
+
+test('integration can replace its own outline and a missing design reason still blocks review', t => {
+  const {root,step} = create(t)
+  step('claim')
+  step('brief',{title:'Latency',research_goal:'Explain the bottleneck'})
+  const move = (to,data={},fields={})=>moveStudy(root,step,to,fields,data)
+  for (const role of ['story_architect','paper_editor','story_architect','figure_designer','paper_writer','paper_editor']) move(role)
+  step('page_read',pageRead)
+  for (const role of ['figure_designer','paper_writer','story_architect']) move(role)
+  const blueprint = {...blueprintFixture,insight:'A tie makes a single edit ineffective.',appendix_cuts:[]}
+  const writer = move('paper_writer',{verdict:'revise_blueprint',blueprint,feedback:'Lead with the bound'})
+  assert.equal(writer.fresh_session,true)
+  assert.equal(writer.blueprint.insight,blueprint.insight)
+  assert.equal(writer.writing.blueprint.insight,blueprint.insight)
+  move('story_architect')
+  move('paper_editor')
+  step('first_read',{...firstRead,argument_gap:'design',objection:'No reason for changing both replies'})
+  assert.throws(()=>move('peer_reviewer',{report_smell_check:'All figures match'}),/独立读者/)
+  const revised = move('story_architect',{verdict:'revise'},{fix:fix('story')})
+  assert.equal(revised.reader_gap.kind,'design')
+  assert.equal(revised.writing.phase,'revise_plan')
 })
 
 test('an editor can request another opening without losing the selected angle', t => {

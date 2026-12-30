@@ -973,10 +973,14 @@ test('old canvas projects adapt in settings and new studies without moving custo
     const file = custom.file
     // The old canvas has no schema marker. Surrounding notes can mention later roles.
     const original = fs.readFileSync(file,'utf8').replace(/^  %% rc-workflow 2\r?\n/m,'')
+      .replace(/^从 01 开始按主张编号登记.*$/m,'从 01 开始按主张编号登记。写作需要贯穿例子。')
+    assert.match(original,/贯穿例子/)
     fs.writeFileSync(file,original)
     fs.unlinkSync(path.join(path.dirname(file),'framework-version.json'))
     assert.doesNotMatch(original.split('```mermaid')[1].split('```')[0],/story_architect|figure_designer|blind_ranker/)
     const adapted = readWorkflow(project)
+    assert.match(fs.readFileSync(file,'utf8'),/先确立论文的核心洞见/)
+    assert.doesNotMatch(fs.readFileSync(file,'utf8'),/贯穿例子/)
     assert.deepEqual(adapted.routes.peer_reviewer,['blind_ranker'])
     assert.ok(adapted.routes.analysis_critic.includes('story_architect'))
     assert.equal(adapted.conditions['analysis_critic>story_architect'],'保留作者约定的条件')
@@ -1092,7 +1096,13 @@ test('intake uses the same readable study files for each provider and honors dis
     assert.deepEqual(taste.resources, ['ORCA.md'])
     assert.equal(taste.source, 'ResearchCopilot original skill')
     assert.match(fs.readFileSync(path.join(root, 'skills', taste.path), 'utf8'), /让简单办法有机会赢/)
-    assert.equal(taste.version, '1.3.0')
+    assert.equal(taste.version, '1.4.0')
+    assert.match(guideForRole('paper_writer'),/直接方案为何不够/)
+    assert.match(guideForRole('story_architect'),/design_rationale/)
+    assert.match(guideForRole('paper_editor'),/argument_gap/)
+    function guideForRole(id) {
+      return fs.readFileSync(path.join(root,'prompts/roles',id+'.md'),'utf8')
+    }
     const guide = fs.readFileSync(path.join(root, 'skills', taste.path), 'utf8')
     assert.match(guide, /一次复读怎样改变结论/)
     assert.equal(guide, fs.readFileSync(path.join(pool, taste.path), 'utf8'))

@@ -606,15 +606,15 @@ function projectProblemHint(projectRoot, task) {
 }
 
 const writingInstructions = {
-  pitch: '只交 2–3 个有真实冲突和不同发现的故事候选。不要起草全文。',
-  select: '盲选最有吸引力且证据成立的故事切入点，或要求重想。不要送审。',
-  blueprint: '从已有日志和结论产出完整故事蓝图（冲突、贯穿例子、逐节悬念链、正附录删减清单、唯一术语表、图表规划），交 figure_designer 审图并先做首图。不要写大段正文。',
+  pitch: '从研究问题和最接近的工作出发，提出 2–3 种解释贡献的角度。先说增加了什么认识，再给决定性的证据与边界。',
+  select: '选择能说明既有认识为何不足、本文推进了什么的论点。若只有排名或实验清单，退回重想。',
+  blueprint: '先写引言和方法的核心论证段，说明关键洞见、设计依据与替代选择。按各节能确立的结论组织蓝图，再交 figure_designer 设计首图。',
   opening_figure: '先审阅蓝图图表规划（可回商拆图），锁定全篇配色并制作可编辑首图，打开导出版在栏宽下自检后交 paper_writer。',
-  opening: '按蓝图与首图制作独立可读的开篇试读页，交编辑试读（遇逻辑或图表断点可回商大纲或画图）。不要展开全文。',
-  read: '先合上蓝图只读试读页和首图，提交 page_read 后再查蓝图与图源并决定放行补图或退修。不要送审。',
-  figures: '视觉先行补齐全部定稿主图与关键表（或按退修意见重绘），逐图在栏宽下自检后交 paper_writer 看图执笔或同步重编。',
-  draft: '看图按蓝图写完整可编译论文（遵守每段单论点、一般现在时与附录删减清单，遇断点可回商大纲或画图），编译通过后交 story_architect 总装。',
-  integrate: '对照蓝图通读编译后的全文与全套图表，检查主线、正附录裁切、术语一致与节间拉力，通过后交 paper_editor 全文盲读。',
+  opening: '试读稿包括标题、摘要、引言核心论证、首图或推导以及拟入正文的方法核心段。使读者能独立判断问题和设计理由。',
+  read: '先只读试读稿。用自己的话还原科学问题、核心发现与设计依据，提交 page_read（含 argument_gap）后再查图源与蓝图。看不出依据就退修。',
+  figures: '按试读通过的论证补齐主图与关键表，逐图在栏宽下自检后交 paper_writer 展开全文或同步重编。',
+  draft: '围绕已试读的论点展开全文。由问题推到设计，解释关键选择和适用条件，再用图表检验判断。英文只用一般现在时。编译后交 story_architect 总装。',
+  integrate: '先从成稿重建论证，再核对原蓝图。若原蓝图本身有误，直接修订蓝图并用 revise_blueprint 交回重写。通过后交编辑独立盲读。',
   revise_plan: '先合上旧稿重审原问题、反例与退修意见，更新故事蓝图决定正附录归属与改图范围，再分派 figure_designer 或 paper_writer。',
   sync_figures: '核对更新后的图表引用、图注与符号一致，递增稿件版本并重编 paper.pdf，直接交 paper_editor 复读。',
   full: '沿试读通过的故事展开全文，处理编辑反驳并删去无关细节。'
@@ -670,6 +670,7 @@ export function taskPrompt(root, task) {
     task.delivery ? '请从这一版成果包独立核对并复现：' + JSON.stringify(task.delivery) : '',
     task.figure && !blind ? '当前首图或推导及来源：' + JSON.stringify(task.figure) : '',
     task.blueprint && !blind ? '当前故事蓝图：' + JSON.stringify(task.blueprint) : '',
+    task.reader_gap && !blind ? '独立读者指出的论证断点：' + JSON.stringify(task.reader_gap) : '',
     task.writing ? '本次写作任务（优先于通用角色说明）：' + writingInstructions[task.writing.phase] : '',
     task.writing?.phase === 'read'
       ? '只读 ' + task.writing.page + '，认领后按 rules/writing.md 提交 page_read。'
@@ -677,7 +678,7 @@ export function taskPrompt(root, task) {
     task.writing?.phase === 'read' ? '' : blind
       ? (task.role === 'paper_editor'
         ? '请先独立阅读稿件 ' + (task.manuscript_version || '当前版本') + ' ' + (task.preview || 'manuscript/') +
-          '：先只看标题、摘要、全部图表与图注完成只看图表测试（figure_skim），再通读全文，认领后用 first_read 记录 figure_skim、发现、最强反例和正文位置。再用 node state.mjs show 查看蓝图、证据和待核问题。'
+          '：先看图表并记录 figure_skim，再通读全文。提交 first_read 时独立复述问题、贡献和关键设计的理由，标明 argument_gap 和原文位置。之后才查看蓝图、证据和待核问题。'
         : '请先独立阅读稿件 ' + (task.manuscript_version || '当前版本') + ' ' + (task.preview || 'manuscript/') +
           '，认领后用 first_read 记录发现、最强反例和正文位置。再用 node state.mjs show 查看证据和待核问题。')
       : '当前任务：' + plan.steps[task.id],
@@ -834,6 +835,13 @@ function problemPatchFromChange(root, change) {
   return patch
 }
 
+function readerGap(task, change) {
+  if (task.role !== 'paper_editor' || (!task.blueprint && change.argument_gap === undefined)) return {}
+  requireValue(['none','problem','design','both'].includes(change.argument_gap),
+    '请用 argument_gap 标明独立阅读时缺少的论证：problem、design、both 或 none')
+  return {argument_gap:change.argument_gap}
+}
+
 function updateMemory(root, change) {
   const s = current(root)
   requireValue(change.rev === s.rev, '版本已变化，先运行 show 再决定是否继续')
@@ -934,6 +942,7 @@ function updateMemory(root, change) {
         requireValue(task.writing?.phase === 'read' && !task.page_read, '仅首页试读任务可提交一次 page_read')
         requireValue(!fs.existsSync(path.join(root, 'artifacts', task.id, 'result.json')), '请在写编辑裁决之前提交试读')
         task.page_read = Object.fromEntries(['hook','lost','remembered','objection','cut'].map(k => [k, text(change[k], k)]))
+        Object.assign(task.page_read, readerGap(task,change))
         fs.writeFileSync(path.join(root, 'artifacts', task.id, 'page-read.json'), JSON.stringify(task.page_read, null, 2))
       } else if (action === 'first_read') {
         requireValue(readsManuscript(task) && !task.first_read, '全文编辑或评审任务只提交一次独立初读')
@@ -943,7 +952,7 @@ function updateMemory(root, change) {
           '独立初读必须早于场所比较和评分，先移走旧材料')
         const skim = task.role === 'paper_editor' ? text(change.figure_skim, 'figure_skim')
           : (typeof change.figure_skim === 'string' && change.figure_skim.trim() ? change.figure_skim.trim() : undefined)
-        task.first_read = { manuscript_version: version, ...(skim && { figure_skim: skim }),
+        task.first_read = { manuscript_version: version, ...(skim && { figure_skim: skim }), ...readerGap(task,change),
           takeaway: text(change.takeaway, 'takeaway'),
           objection: text(change.objection, 'objection'), locator: text(change.locator, 'locator') }
         fs.writeFileSync(path.join(root, 'artifacts', task.id, 'first-read.json'), JSON.stringify(task.first_read, null, 2))

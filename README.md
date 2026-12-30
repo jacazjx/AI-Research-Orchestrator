@@ -56,7 +56,7 @@
 | **01 构思** | [方案构思者](prompts/roles/idea_proposer.md) | [查新与立项裁判](prompts/roles/novelty_critic.md) | 登记主张、最强简化对照与推翻条件；独立原文查新 |
 | **02 实验** | [实验工程师](prompts/roles/experiment_coder.md) | [实验审计官](prompts/roles/experiment_critic.md) | 锁定基线与划分，重跑已知答案样例，独立复算原始日志 |
 | **03 分析** | [分析工程师](prompts/roles/analysis_coder.md) | [机制质疑官](prompts/roles/analysis_critic.md) | 单变量消融与替代解释排查，裁决保留、收窄、补证或重构 |
-| **04 写作** | [故事大纲作者](prompts/roles/story_architect.md) + [图表设计师](prompts/roles/figure_designer.md) + [正文执笔人](prompts/roles/paper_writer.md) | [独立读者编辑](prompts/roles/paper_editor.md) | 先选冲突故事、定蓝图与正附录删减清单，视觉先行做首图与全套图表，看图执笔、大纲总装，编辑做只看图表测试并按根因分流退修 |
+| **04 写作** | [故事大纲作者](prompts/roles/story_architect.md) + [图表设计师](prompts/roles/figure_designer.md) + [正文执笔人](prompts/roles/paper_writer.md) | [独立读者编辑](prompts/roles/paper_editor.md) | 先写清科学问题和方法依据，再用首图与核心段落试读。编辑独立复述论证，通过后展开全文并复读 |
 | **05 评审** | [独立审稿人](prompts/roles/peer_reviewer.md) | [盲排员](prompts/roles/blind_ranker.md) → [元评审主席](prompts/roles/meta_reviewer.md) | 独立初读、分层对标目标会议或期刊、三趟脱敏盲排与等级一致性检验，输出阻断问题清单与投稿判断 |
 | **06 交付** | [交付整理员](prompts/roles/release_packager.md) | [一致性审计官](prompts/roles/release_auditor.md) | 整理可独立使用的完整成果包，核验论文、图表、代码和实验结果 |
 

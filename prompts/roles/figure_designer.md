@@ -15,7 +15,7 @@
 **严格按当前任务 `writing.phase`（或 `fix.kind = "figure"`）执行**，遵循 `rules/writing.md` 与 `paper-architecture-diagram` / `paper-figures-tables` 技能规范。严禁让生图模型伪造实验数据或把整张位图硬塞成不可编辑的机制图。
 
 1. **`opening_figure`（审阅蓝图 + 打造首图与视觉规范）**：
-   - **先质疑蓝图，再动笔作图**：逐项检查 `blueprint.md` 里的图表规划。如果首图试图同时塞入瓶颈、算法流水线和实验结果，或者某段复杂文字其实应该用一张实测对比图来讲，把具体拆图或改型提案写入 `manuscript/writing-notes.md`，以 `verdict: "revise_blueprint"` 回商 `story_architect`（有界协商 ≤ 2 轮）。
+   - **先读引言和方法拟稿**。读者最难理解的关系是什么？再选能把它讲清的图。若只能画出模块清单、实验胜负，解释不了核心困难，或图中需要的证据不存在，在 manuscript/writing-notes.md 写明断点，以 verdict=revise_blueprint 回商大纲作者。
    - **锁定全篇视觉规范（`visual_palette`）**：固定全篇同一组方法的配色、线型、标记和图例顺序（使用克制学术配色、无衬线字体如 Arial/Helvetica、纯黑主线条与短箭头，禁止红绿配与网页风灰底粗体），写入 `manuscript/writing-notes.md` 与 `result.json`。
    - **制作真实可编辑首图**：
      - 需要证明困难存在时优先画实测数据图（`kind: "data"`）：提供 `manuscript/figures/` 下的绘图脚本（`.py`/`.R`/`.tex`）、项目内非空数据文件与矢量导出版（`.pdf`/`.svg`），绑定 `src/eval/comparisons.json` 口径。
@@ -24,7 +24,7 @@
 2. **`figures`（补齐全套主图与关键主表）**：
    - 首图与开篇过关后（或收到 `fix.kind = "figure"` 图表退修时），按定稿蓝图补齐所有规划的定量数据图、机制图与关键对比表，确保**每张图只回答一个具体问题**，且图注自明（交代对象、样本量、单位、误差条含义、分母与读者应看到的结论）。
    - 所有定量数据严格读取 `./logs/`、`artifacts/` 与 `src/eval/comparisons.json`，保留精确绘图脚本与原始数据指针；如发现某张规划图的数据根本不支持蓝图预期的结论，立即记录在 `writing-notes.md` 并回商 `story_architect`。
-   - 对每张导出图在论文实际栏宽下做视觉复查，汇总 `figures_index.csv`（含精确数据来源与读图要点）交 `paper_writer` 看图执笔或重编 `paper.pdf`。
+   - 对每张导出图在论文实际栏宽下做视觉复查，汇总 `figures_index.csv`（含精确数据来源与读图要点）交 `paper_writer` 展开论证或重编 `paper.pdf`。
 
 ## 交付
 
@@ -79,7 +79,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 判断与交接
 
-蓝图图表规划存在明显堆砌或数据不支持时，带具体提案回商 `story_architect`；首图或全套图表经看图自检无误后，交 `paper_writer` 看图执笔或同步重编 `paper.pdf`。
+蓝图图表规划存在明显堆砌或数据不支持时，带具体提案回商 `story_architect`；首图或全套图表经看图自检无误后，交 `paper_writer` 展开论证或同步重编 `paper.pdf`。
 
 {{workflow.handoffs}}
 

@@ -110,11 +110,11 @@ function checkFigure(project, figure) {
 function checkBlueprint(project, blueprint, inquiry) {
   check(blueprint && typeof blueprint === 'object' && !Array.isArray(blueprint), '请提交结构化故事蓝图 data.blueprint')
   manuscriptFile(project, blueprint.file, ['.md'])
-  fields(blueprint, ['conflict', 'running_example'])
-  check(Array.isArray(blueprint.sections) && blueprint.sections.length >= 3,
-    '故事蓝图 sections 须至少规划 3 节，且每节写清本节问题与节尾悬念')
-  for (const sec of blueprint.sections) fields(sec, ['title', 'question', 'next_hook'])
-  check(Array.isArray(blueprint.appendix_cuts) && blueprint.appendix_cuts.length &&
+  fields(blueprint, ['conflict', 'insight', 'design_rationale'])
+  check(Array.isArray(blueprint.sections) && blueprint.sections.length,
+    '请在 sections 中写出各节要解决的问题和答案')
+  for (const sec of blueprint.sections) fields(sec, ['title', 'question', 'answer'])
+  check(Array.isArray(blueprint.appendix_cuts) &&
     blueprint.appendix_cuts.every(x => typeof x === 'string' && x.trim()),
     '故事蓝图须填写 appendix_cuts，明确哪些次要内容移入附录或舍弃')
   const validLexicon = (Array.isArray(blueprint.lexicon) && blueprint.lexicon.length > 0) ||
@@ -128,7 +128,9 @@ function checkBlueprint(project, blueprint, inquiry) {
   return {
     file: blueprint.file,
     conflict: blueprint.conflict,
-    running_example: blueprint.running_example,
+    insight: blueprint.insight,
+    design_rationale: blueprint.design_rationale,
+    ...(blueprint.running_example && {running_example:blueprint.running_example}),
     sections: blueprint.sections,
     appendix_cuts: blueprint.appendix_cuts,
     lexicon: blueprint.lexicon,
@@ -276,7 +278,7 @@ function writingStep(task, to, data, project, change, item, inquiry, checkFile) 
       const coauthor_rounds = pushbackRound(w, change)
       return { writing: { ...w, phase: w.revising ? 'revise_plan' : 'blueprint', feedback: data.feedback, coauthor_rounds } }
     }
-    check(to === 'paper_writer', '定稿图表就绪后请交 paper_writer 看图执笔或同步重编，或回商 story_architect')
+    check(to === 'paper_writer', '定稿图表就绪后请交 paper_writer 展开论证或同步重编，或回商 story_architect')
     const figure = data.figure || w.figure || task.figure
     if (data.figure) checkFigure(project, data.figure)
     if (!figure?.derivation) fields(data, ['visual_check'])
@@ -324,7 +326,13 @@ function writingStep(task, to, data, project, change, item, inquiry, checkFile) 
       const feedback = data.feedback || item.fix?.issue
       check(typeof feedback === 'string' && feedback.trim(), '总装退回须写明具体修改意见 feedback 或 fix.issue')
       const coauthor_rounds = pushbackRound(w, change)
-      return { writing: { ...w, phase: to === 'figure_designer' ? 'figures' : 'draft', feedback, coauthor_rounds } }
+      const next = { ...w, phase: to === 'figure_designer' ? 'figures' : 'draft', feedback, coauthor_rounds }
+      if (data.verdict === 'revise_blueprint') {
+        const blueprint = checkBlueprint(project, data.blueprint, inquiry)
+        if (w.pick) check(blueprint.claim_ids.some(id => w.pick.claim_ids.includes(id)), '重排后仍须回答选定的核心问题')
+        return { writing:{...next,blueprint,from_blueprint_revision:true}, blueprint, fresh_session:to === 'paper_writer' }
+      }
+      return { writing: next }
     }
     check(to === 'paper_editor', '叙事总装通过后交 paper_editor 独立盲读，发现硬伤退回 figure_designer 或 paper_writer')
     fields(data, ['cohesion_check', 'manuscript_version'])
@@ -569,6 +577,16 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
     fields(result(), ['objection','missing_evidence'])
     return next
   }
+  // A failed independent read cannot be overruled by the author's notes or a
+  // successful figure check. Return the reader's actual objection to the author.
+  if (from === 'paper_editor') {
+    const read = task.writing?.phase === 'read' ? task.page_read : task.first_read
+    if (read?.argument_gap && read.argument_gap !== 'none') {
+      check(to === (task.blueprint ? 'story_architect' : 'paper_writer') && result().verdict === 'revise',
+        '独立读者未读出核心贡献或设计依据，须退回重构论证；缺证据交分析')
+      next.reader_gap = {kind:read.argument_gap, reason:read.objection, location:read.locator || read.lost}
+    }
+  }
   // Active multi-step writing workflow (pitch -> select -> blueprint -> opening_figure -> opening -> read -> figures -> draft -> integrate, or revise_plan / sync_figures).
   if (task.writing && task.writing.phase !== 'full') {
     check(task.idea_id === item.idea_id && change.next.length === 1, '写作协作须沿同一候选逐步交接')
@@ -703,7 +721,6 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
     manuscriptFile(project, task.preview, ['.pdf','.md'])
     checkFigure(project, task.figure)
     if (!task.figure.derivation) fields(data, ['edit_check'])
-    if (task.blueprint) fields(data, ['report_smell_check'])
     check(data.manuscript_version === task.manuscript_version && data.major_count === 0 &&
       data.rebuttal_verified === true && data.verdict === 'approve_review', '稿件版本、重大问题或回应仍未核清')
     fields(data, ['reader_summary', 'figure_readback', 'claim_check'])

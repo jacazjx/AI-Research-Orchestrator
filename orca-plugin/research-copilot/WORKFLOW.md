@@ -30,7 +30,7 @@ flowchart TB
     story_architect -->|故事蓝图与图表规划，先做核心图| figure_designer["图表设计师"]
     story_architect -->|按定稿蓝图执笔或结构改写| paper_writer["正文执笔人"]
     figure_designer -->|视觉反建议或拆图调整，回商蓝图| story_architect
-    figure_designer -->|首图与定稿图表就绪，看图执笔| paper_writer
+    figure_designer -->|图表就绪，按论证展开正文| paper_writer
     paper_writer -->|逻辑跳步或结构断点，回商蓝图| story_architect
     paper_writer -->|图表缺对照或标注不足，退回改图| figure_designer
     paper_writer -->|成稿或局部勘误，交编辑复读| paper_editor
@@ -77,7 +77,7 @@ flowchart TB
 
 ## 怎样决定下一步
 
-从 01 开始按主张编号登记替代解释、最强简化对照和推翻条件。02 先确认比较公平，03 核对证据后选择保留、调整中心、补证或重构，允许负结果改变原故事。04 采用**视觉先行 + 有界回退**的三作者协作：故事大纲作者（`story_architect`）先提炼 2–3 个故事候选交编辑盲选，再产出完整故事蓝图、贯穿例子、术语表与附录删减清单；图表设计师（`figure_designer`）审阅蓝图并可反建议拆图，先做出真实首图交正文执笔人（`paper_writer`）拼出开篇试读页过编辑首轮闸门；通过后先由图表设计师出齐剩余定稿图表，执笔人看图按蓝图写全文（遇到断点可退回大纲或画图），再由故事大纲作者做总装叙事把关后提交独立读者编辑（`paper_editor`）做含“只看图表测试”的盲读；退修按根因自动分流至大纲、画图或执笔。05 两位评审各自先读成稿，再看上游结论。修改完成度、科学价值与交付准备度分别判断。执行格式见 STATE.md 与 SCORING.md。
+从 01 开始按主张编号登记替代解释、最强简化对照和推翻条件。02 确认比较公平，03 选择保留、调整、补证或重构。04 先确立论文的核心洞见和方法依据，再制作首图和试读稿。独立编辑从试读稿与成稿分别复述科学问题和设计理由，论证有缺口就退回重写。05 评审先读成稿，再看上游结论。执行格式见 STATE.md 与 SCORING.md。
 
 ## 公共项目工作区与任务记录分工
 
@@ -102,7 +102,7 @@ flowchart TB
 - **01 构思**：`idea_proposer`（Antigravity）负责局限定位、种子构思与失败演化（永不与用户闲聊等待）；`novelty_critic`（Codex）独立原文查新与放行。
 - **02 实验**：`experiment_coder`（Claude）锁基线、跑子集探针与全集验证；`experiment_critic`（Codex）独立复算、查公平泄漏、放行升全集或退回演化。
 - **03 分析**：`analysis_coder`（Claude）多候选收敛、设计并执行消融与敏感性分析；`analysis_critic`（Codex）专找替代解释、检验因果归因。
-- **04 写作**：`story_architect`（Antigravity · Gemini Carbon）提炼冲突故事、贯穿例子、故事蓝图与总装把关；`figure_designer`（Antigravity · Gemini Neon）审蓝图并视觉先行完成可编辑核心图与数据图；`paper_writer`（Antigravity · Gemini Helium）看图按蓝图写学术正文、编译 LaTeX 与执行局部修订；`paper_editor`（Codex · GPT-6.3-Astra）独立盲读、执行只看图表测试、排查技术报告味并按根因分流退修。
+- **04 写作**：`story_architect` 组织科学问题与核心论证，`figure_designer` 设计图表，`paper_writer` 从问题推导设计并展开全文，`paper_editor` 独立检验发现、方法理由及成立范围。
 - **05 评审**：`peer_reviewer`（Codex）按 `SCORING.md` 分层对照盲审并准备脱敏摘要卡；`blind_ranker`（Claude）在隔离会话中只读乱序摘要卡完成三趟盲排；`meta_reviewer`（Antigravity）结合盲排结果与一致性检验校验评审公允性，并裁决重审、按根因退修、补实验或放行验收。
 - **06 交付**：`release_packager`（Claude）整理本地交付包与复现说明；`release_auditor`（Codex）执行四项一致性独立审计，通过后 `deliver`。未经用户授权不推送、发布或投稿。
 

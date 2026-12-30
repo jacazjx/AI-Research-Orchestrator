@@ -29,7 +29,17 @@ function savedGraph(content: string) {
 
 // Convert old project and run graphs before installing the current runtime.
 function upgradedWorkflow(file: string) {
-  const content = fs.readFileSync(file, 'utf8')
+  let content = fs.readFileSync(file, 'utf8')
+  // The old writing instructions also occur outside the diagram in saved canvases.
+  content = content.replace('首图与定稿图表就绪，看图执笔', '图表就绪，按论证展开正文')
+  if (content.includes('贯穿例子')) {
+    const lines = fs.readFileSync(template,'utf8').split(/\r?\n/)
+    for (const prefix of ['从 01 开始按主张编号登记', '- **04 写作**：`story_architect`']) {
+      const updated = lines.find(line => line.startsWith(prefix))
+      if (updated) content = content.split('\n').map(line =>
+        line.startsWith(prefix) && line.includes('贯穿例子') ? updated : line).join('\n')
+    }
+  }
   // A role absent from a canvas saved with this schema was removed intentionally.
   if (content.split('```mermaid')[1]?.split('```')[0].includes(CANVAS_SCHEMA)) return content
   const {routes, conditions, layout} = savedGraph(content)
