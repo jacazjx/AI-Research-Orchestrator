@@ -3,13 +3,14 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
+import { relevantHistory } from './exploration.mjs'
+import { execFile, execFileSync } from 'node:child_process'
 import { finalizeBlindRanking, checkComparison } from './review.mjs'
 import { dispatchStudy } from './dispatch.mjs'
 import { snapshotWorkflow } from './study-files.mjs'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
-import { apply, contacts, current, readPlan, readProblem, readLessons, initialize, routesFor, extractProblemPatch, taskPrompt, ROLE_RULES, WORKFLOW_ROLES as roles } from './memory.mjs'
+import { apply, contacts, current, readPlan, readProblem, readLessons, readExploration, initialize, routesFor, extractProblemPatch, taskPrompt, ROLE_RULES, WORKFLOW_ROLES as roles } from './memory.mjs'
 
 const workflow = fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8')
 
@@ -93,7 +94,10 @@ const novelty = {
   distinguishing_test:'For equal sizes, only queue-aware scheduling changes batches under load'
 }
 
+const proposalFixture = {parents:['baseline'],expected:'Reduce waiting at high load',
+  route:{problem:'Waiting',mechanism:'Batch scheduler',change:'Use queue length',retry:'Fix the queue estimate',alternatives:['Priority queue']}}
 function taskData(task, to) {
+  if (task.role === 'idea_proposer') return {...proposalFixture}
   if (task.role === 'novelty_critic') return {questions, ...novelty, verdict:to === 'idea_proposer' ? 'reject_revise' : 'approve'}
   if (task.role === 'release_packager') return {manuscript_version:task.approval.version}
   if (task.role === 'release_auditor') return {manuscript_version:task.approval.version,decision:'deliver',
@@ -111,7 +115,8 @@ function taskData(task, to) {
     cohesion_check: 'Checked narrative flow, appendix cuts, and unified lexicon across text and figures',
     figure:{derivation:'An algebraic example in paragraph 1'}, preview:'manuscript/draft.md',
     objection:'Weak contrast', missing_evidence:'Matched comparison',
-    ...(task.role === 'experiment_critic' && {outcome:'supported'}),
+    ...(task.role === 'experiment_critic' && {outcome:'supported',scope:'fullset',
+      assessment:{action:to === 'idea_proposer' ? 'redesign' : 'continue',basis:'valid', match:'aligned', actual:'1 second',reason:'Test latency'}}),
     questions, control_check:'Fixed batch on identical inputs',
     known_answer_check: { fixture:'src/checks/A.1', command:'python src/checks/A.1/run.py',
       stages:['load','decide','report'], rerun:true, passed:true, comparisons:'src/eval/comparisons.json' },
@@ -775,6 +780,93 @@ test('an exploratory branch has its own return condition and never changes the o
   assert.doesNotMatch(taskPrompt(root,main),/重放后恢复主比较/)
 })
 
+test('a failed implementation, interrupted run and corrected retry retain distinct evidence on one branch', t => {
+  const {root,step,move} = directionStudy(t)
+  move('idea_proposer')
+  assert.throws(()=>move('novelty_critic',{route:null}),/problem/)
+  const review = move('novelty_critic')
+  const file = path.join(root,review.evidence)
+  const original = JSON.parse(fs.readFileSync(file,'utf8'))
+  original.data.expected = 'post hoc'
+  fs.writeFileSync(file,JSON.stringify(original))
+  move('experiment_coder')
+  move('experiment_critic',{scope:'subset',reading:{...reading,comparison:'K30'},tuning:'same mechanism, smaller batches'})
+  const bug = {basis:'bug',action:'continue',match:'unknown',actual:'queue length stays zero',reason:'wrong index'}
+  const invalid = {assessment:bug,outcome:'invalid',scope:'subset'}
+  assert.throws(()=>move('experiment_coder',{...invalid,scope:'fullset'},{fix:fix('implementation')}),/scope/)
+  assert.throws(()=>move('experiment_coder',invalid,{fix:fix('design')}),/implementation/)
+  move('experiment_coder',invalid,{fix:fix('implementation')})
+  move('experiment_critic',{scope:'subset',reading:{...reading,comparison:'K30'}})
+  const hold = {basis:'truncated',action:'hold',match:'unknown',actual:'clock stopped early',reason:'cannot compare'}
+  const pause = (a, outcome='inconclusive') => move('idea_proposer',{assessment:a,outcome,scope:'subset'},{idea_id:'B'})
+  assert.throws(()=>pause(hold),/revisit/)
+  assert.throws(()=>pause({...hold,action:'close'}),/正式负结果/)
+  assert.throws(()=>pause({...hold,action:'close',basis:'valid',match:'opposite'},'negative'),/正式负结果/)
+  const next = pause({...hold,revisit:'resume at full duration'})
+  const prompt = taskPrompt(root,next)
+  assert.match(prompt,/resume at full duration/)
+  assert.doesNotMatch(prompt,/post hoc/)
+  for (const role of ['peer_reviewer','meta_reviewer','paper_editor','blind_ranker']) {
+    assert.doesNotMatch(taskPrompt(root,{...next,role,story:{}}),/resume at full duration|clock stopped early/)
+  }
+  const route = {...proposalFixture.route,retry:''}
+  const retry = () => move('novelty_critic',{route,candidate_id:'B'},{idea_id:'B'})
+  assert.throws(retry,/route.retry/)
+  route.retry = 'A reached the time cap, budget now covers full duration'
+  retry()
+  const {nodes,problems} = readExploration(root)
+  assert.deepEqual(nodes.map(n=>n.id),['A','B'])
+  assert.equal(nodes[1].from,'A')
+  assert.deepEqual(nodes[1].parents,[])
+  assert.equal(nodes[0].steps[0].expected,proposalFixture.expected)
+  assert.deepEqual(nodes[0].steps.map(s=>s.kind),['proposal','review','tuning','assessment','assessment'])
+  assert.deepEqual(nodes[0].steps.slice(-2).map(s=>s.basis),['bug','truncated'])
+  assert.equal(nodes[0].action,'hold')
+  assert.deepEqual(problems[0].choices.find(c=>c.mechanism==='Priority queue').ids,[])
+  const cli = JSON.parse(execFileSync(process.execPath,['state.mjs','exploration'],{cwd:root,encoding:'utf8'}))
+  assert.deepEqual(cli.nodes,nodes)
+})
+
+test('closing a candidate requires the original full comparison, leaves the goal alive and passes the counterexample', t => {
+  const {root,move,step,comparisons,save} = directionStudy(t)
+  move('idea_proposer')
+  move('novelty_critic')
+  move('experiment_coder')
+  const critic = move('experiment_critic',{scope:'fullset',reading})
+  const assessment = {basis:'valid',match:'opposite',actual:'waiting grew',reason:'the queue estimate lags',action:'close'}
+  const close = () => move('idea_proposer',{outcome:'negative',assessment},{idea_id:'C'})
+  comparisons[1].metric='different'
+  save()
+  assert.throws(close,/已改变/)
+  comparisons[1].metric=primary.metric
+  save()
+  assert.throws(()=>step('stop',{evidence:'artifacts/'+critic.id+'/result.json'}),/最后一个分支/)
+  const c = close()
+  assert.equal(c.pivot.objection,assessment.reason)
+  const first = readExploration(root).nodes[0]
+  assert.equal(first.action,'close')
+  assert.equal(first.steps.at(-1).source,reading.evidence)
+  assert.equal(first.steps.at(-1).match,'opposite')
+  assert.equal(readPlan(root).research_goal,'最小档获益吗？')
+})
+
+test('related evidence survives recent unrelated work and switched mechanisms replace untested alternatives', t => {
+  const {root,step,move} = directionStudy(t)
+  move('idea_proposer')
+  step('learn',{kind:'lesson',observation:'blocked requests',takeaway:'preserve original queue order',evidence:'artifacts/paired.csv'})
+  const review = move('novelty_critic')
+  const subject = readExploration(root)
+  const unrelated = Array.from({length:35},(_,i)=>({idea_id:'other',observation:'different',takeaway:'new'+i}))
+  const picked = relevantHistory(review,'',subject,[...readLessons(root),...unrelated])
+  assert.deepEqual(picked.lessons.map(l=>l.takeaway),['preserve original queue order'])
+  assert.match(taskPrompt(root,review),/preserve original queue order/)
+  move('idea_proposer')
+  move('novelty_critic',{candidate_id:'B',parents:['A'],route:{...proposalFixture.route,mechanism:'Priority queue',alternatives:[]}},{idea_id:'B'})
+  const after = readExploration(root)
+  assert.deepEqual(after.problems[0].choices.find(c=>c.mechanism==='Priority queue').ids,['B'])
+  assert.deepEqual(after.nodes[1].parents,['A'])
+})
+
 test('novelty approval preserves the comparison for the tested idea and drops it on redesign', t => {
   const {root,step} = create(t)
   step('claim')
@@ -1211,6 +1303,7 @@ test('only one session can claim a task, and interruption preserves the original
   fs.copyFileSync(cli, path.join(root, 'state.mjs'))
   fs.copyFileSync(new URL('./zotero.mjs', import.meta.url), path.join(root, 'zotero.mjs'))
   fs.copyFileSync(new URL('./review.mjs', import.meta.url), path.join(root, 'review.mjs'))
+  fs.copyFileSync(new URL('./exploration.mjs', import.meta.url), path.join(root, 'exploration.mjs'))
   fs.copyFileSync(new URL('./decisions.mjs', import.meta.url), path.join(root, 'decisions.mjs'))
   fs.copyFileSync(new URL('./delivery.mjs', import.meta.url), path.join(root, 'delivery.mjs'))
   fs.copyFileSync(new URL('./solution.mjs', import.meta.url), path.join(root, 'solution.mjs'))
@@ -1346,7 +1439,7 @@ test('problem.json enforces read-only contract lock, progressive protocol freeze
 
   // After fixing, advancing with compliant: true succeeds!
   const p2 = runStep('claim', { actor: 's-proposer' }).tasks[0]
-  fs.writeFileSync(path.join(runDir, 'artifacts', p2.id, 'result.json'), JSON.stringify({ task_id: p2.id, role: 'idea_proposer', idea_id: 'A.1', data: {} }))
+  fs.writeFileSync(path.join(runDir, 'artifacts', p2.id, 'result.json'), JSON.stringify({ task_id: p2.id, role: 'idea_proposer', idea_id: 'A.1', data: proposalFixture }))
   runStep('handoff', { actor: 's-proposer', evidence: 'artifacts/' + p2.id + '/result.json', next: [{ role: 'novelty_critic', idea_id: 'A.1', request: 're-audit' }] })
   const nc2 = runStep('claim', { actor: 's-critic' }).tasks[0]
   fs.writeFileSync(path.join(runDir, 'artifacts', nc2.id, 'result.json'), JSON.stringify({

@@ -12,6 +12,8 @@
 
 ## 执行
 
+先用 `node state.mjs exploration` 找原预测和同机制历史。按 rules/claims.md 填 assessment。失败先定位实现、比较条件、训练中断或统计不确定性，只有公平比较才评价假设。选择继续、暂存、重构或关闭，说明下一份证据能改变什么选择，核对剩余预算和重启条件。可靠的反转也可以交分析，不能为涨分反复调参。
+
 先从日志核对实际评估对象、条件、截止点和简单对照，特别检查对手异常低分。存在 protocol.target 时独立核对 inquiry.reading，按 rules/claims.md 处理不符项和短程复验。用能回答原问题的最便宜方式修正，不能因为方法输了就重训或淘汰。已派发修正不等于已经验证。
 
 扩大和交分析前须写 data.control_check，列出简化对照、共同条件、结果或最小补证办法。比较方向、分母、选点和精确边界沿着实际加载、计算、保存、汇总路径核实。修复按 STATE.md 的 next[].fix 区分 implementation 与 design。可靠的负结果也可进入分析，不能以排行榜替代价值判断。
@@ -57,6 +59,13 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
       "comparisons": "src/eval/comparisons.json"
     },
     "outcome": "supported",
+    "assessment": {
+      "basis": "valid",
+      "actual": "复核的实际观察与原始记录位置",
+      "match": "aligned",
+      "action": "continue",
+      "reason": "哪项判断发生变化，下一步为何值得投入"
+    },
     "portfolio_status": "single",
     "verified": "verified.csv",
     "split_check": "数据划分复核",
@@ -71,6 +80,8 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
   }
 }
 ```
+
+暂存时在 assessment 补 revisit。范围 scope 与工程师实际执行一致。具体取值和交接去向见 rules/claims.md。
 
 `outcome` 取 `supported`、`negative`、`invalid` 或 `inconclusive`；`portfolio_status` 取 `single`、`leading`、`competitive` 或 `dominated`；`verdict` 取 `repair`、`scale_to_fullset`、`evolve`、`advance_analysis` 或 `stop`。
 

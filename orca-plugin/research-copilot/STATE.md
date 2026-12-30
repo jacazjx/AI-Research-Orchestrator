@@ -29,6 +29,10 @@
 
 交接的 request 首句用通俗话写出下一项具体行动和目的，侧栏会直接显示。只在探索任务的 next 项里加 `"explore":{"why":"排除统计量造成的低分","return_when":"同权重配对评估后回到正式比较"}`。复核时按返回条件结束或改派，勿将探索当作主结果。盲排和独立初读的任务说明仍只给规定的材料。
 
+## 研究探索树
+
+构思、查新、实验与分析角色可用 `node state.mjs exploration` 查看本研究的方案继承关系、问题与备选机制、最初预测、实测和方向决定。交接时从 result.json 自动记录到 events.jsonl，格式见 [主张规则](rules/claims.md)。按相关性附给新任务的历史仅供回查，不改变用户契约。独立初读前和盲排期间不得查阅。
+
 ## 契约与合规门禁
 
 `problem.json` 含 `title`、`research_question`、`constraints`、`non_goals`、`deliverables`、可选 `review_target` 和 `protocol`（`status` 为 `draft` 或 `locked`，含 `baseline`、`benchmarks`、`immutable_paths`、`metrics`、`acceptance`）。只要存在 `constraints` 或 `immutable_paths`，六个反方裁判放行到下一阶段或 `deliver` 前必须在 `result.json` 写 `data.contract_check: {"compliant": true, "checked": "..."}`。

@@ -139,6 +139,16 @@
       .direction .scope small { display:block; font-size:11px; margin-bottom:2px; color:var(--orca-muted-foreground,#a1a1aa); }
       .direction details { margin-top:9px; }
       .direction summary { color:var(--tone-accent); cursor:pointer; font-size:12px; }
+      .routes .route-node { margin-top:9px; padding:7px 10px; border-left:2px solid var(--tone-neutral-line); background:var(--tone-neutral-soft); border-radius:0 6px 6px 0; }
+      .routes .route-node.current { border-color:var(--tone-accent); background:var(--tone-accent-soft); }
+      .routes .route-node details { margin:0; }
+      .routes .route-node details[open] + .route-preview { display:none; }
+      .routes .route-node.child { position:relative; }
+      .routes .route-node.child::before { content:""; position:absolute; left:-10px; top:-9px; width:8px; height:25px; border-left:1px solid var(--tone-neutral-line); border-bottom:1px solid var(--tone-neutral-line); border-bottom-left-radius:5px; }
+      .routes .route-node summary { color:inherit; line-height:1.9; }
+      .routes .route-node summary b { color:var(--tone-accent); }
+      .routes .route-step { margin:7px 0; padding:7px 0; border-top:1px solid var(--tone-neutral-line); }
+      .routes .route-step .fact { margin-top:3px; }
       .direction .switch { font-size:11px; color:var(--tone-accent); border:0; background:none; padding:3px 0; cursor:pointer; }
       .card[data-card="study-plan"] { --rp-line:color-mix(in srgb,var(--orca-foreground,#fff) 11%,transparent); --rp-muted:var(--orca-muted-foreground,#a1a1aa); }
       .card[data-card="study-plan"] .card-head { padding-bottom:8px; }
@@ -2457,6 +2467,66 @@
           return card('study-deliveries','研究成果','',html);
         }
 
+        function renderExploration(d) {
+          var flow = d.workflow, data = flow.exploration;
+          if (!data || !data.nodes.length) return '';
+          var labels = {pending:'待查新',continue:'继续',hold:'暂存',redesign:'重构',close:'关闭'};
+          var basis = {bug:'实现错误',mismatch:'条件不符',truncated:'验证中断',uncertain:'证据不足',valid:'有效比较'};
+          var matches = {aligned:'符合预测',opposite:'与预测相反',mixed:'部分符合',unknown:'尚不能判断'};
+          var active = new Set(flow.tasks.map(function(t){return t.idea_id;}));
+          var roots = [], children = new Map(), byId = new Map();
+          data.nodes.forEach(function(n) {
+            // Only earlier parents become tree edges. Other collaborators are listed in the details.
+            var parent = n.parents.concat(n.from || []).find(function(id){return byId.has(id);});
+            if (parent) children.get(parent).push(n); else roots.push(n);
+            children.set(n.id, []); byId.set(n.id,n);
+          });
+          function fact(k,v) { return v ? '<div class="fact"><b>' + esc(k) + '</b>' + esc(v) + '</div>' : ''; }
+          function fold(key,title,body) {
+            key = JSON.stringify([flow.directory,d.run.run_id,'exploration',key]);
+            return '<details data-plan-fold="' + esc(key) + '"' + (planOpen.has(key) ? ' open' : '') +
+              '><summary>' + title + '</summary>' + body + '</details>';
+          }
+          function step(s) {
+            var kind = {proposal:'构思',review:'查新',tuning:'工程调优',assessment:'实验复核',finding:'分析'}[s.kind];
+            var info = [kind,s.scope === 'subset' ? '子集' : s.scope === 'fullset' ? '全集' : '',s.comparison];
+            if (!directionFacts) info.push(basis[s.basis], matches[s.match], ({supported:'支持',negative:'负结果',inconclusive:'未定',invalid:'无效'})[s.outcome]);
+            return '<div class="route-step"><strong>' + esc(info.filter(Boolean).join(' · ')) + '</strong>' +
+              fact('改动',s.change) + fact('预期',s.expected) + fact('实测',s.actual) +
+              (directionFacts ? '' : fact('重试依据',s.retry && [s.previous,s.retry].filter(Boolean).join(' · ')) + fact(labels[s.action] || '判断',s.reason) + fact('重启条件',s.revisit)) +
+              (s.findings || []).map(function(f) {
+                return fact(f.id,f.observation) + (directionFacts ? '' : fact(({keep:'保留',drop:'撤回',narrow:'收窄',open:'待证'})[f.status],f.conclusion || f.status));
+              }).join('') +
+              fact('原件',[s.source,s.locator].filter(Boolean).join(' · ')) + fact('记录',s.evidence) + '</div>';
+          }
+          function branch(n,depth) {
+            var current = active.has(n.id), latest = n.steps.slice().reverse().find(function(s){return s.kind === 'assessment' || s.kind === 'proposal';});
+            var flags = current ? badge('当前','accent') : '';
+            if (flow.outputs && flow.outputs[n.id]) flags += badge('已交付','success');
+            if (!directionFacts && labels[n.action] && !(current && n.action === 'continue')) flags += badge(labels[n.action],n.action === 'hold' ? 'warning' : 'neutral');
+            var summary = '<b>' + esc(n.id) + '</b> ' + esc(n.mechanism || '直接进入研究') + ' ' + flags;
+            var detail = fact('解决什么',n.problem) + fact('继承自',n.parents.join('、')) + fact('转向自',n.from) + n.steps.map(step).join('');
+            var html = '<div class="route-node' + (current ? ' current' : '') + (depth ? ' child' : '') + '" style="margin-left:' + Math.min(depth,4)*12 + 'px">' +
+              fold(n.id, summary, detail) + '<div class="route-preview">' +
+              (latest && latest.actual ? fact('实测',latest.actual) : fact('预期',n.expected)) +
+              (directionFacts ? '' : fact(n.revisit ? '重启条件' : '依据',n.revisit || n.reason)) + '</div></div>';
+            return html + children.get(n.id).map(function(c){return branch(c,depth+1);}).join('');
+          }
+          var map = data.problems.map(function(p) {
+            return '<div class="route-step"><strong>' + esc(p.problem) + '</strong>' + p.choices.map(function(c) {
+              var state = c.ids.map(function(id) {
+                var node = byId.get(id);
+                var last = node.steps.slice().reverse().find(function(s){return s.kind === 'assessment' || s.kind === 'proposal';});
+                return id + (directionFacts ? '' : ' · ' + [labels[node.action],last && basis[last.basis]].filter(Boolean).join(' · '));
+              }).join('，');
+              return fact(c.mechanism,state || '未尝试');
+            }).join('') + '</div>';
+          }).join('');
+          var body = '<div class="direction routes">' + (map ? fold(null,'困难与解决办法 · ' + data.problems.length + ' 项',map) : '') +
+            roots.map(function(n){return branch(n,0);}).join('') + '</div>';
+          return card('study-exploration','研究探索树',data.nodes.length + ' 个候选 · 展开查看预测、结果和取舍',body);
+        }
+
         var directionFacts = false;
         function renderDirection(d) {
           var flow = d.workflow, problem = flow.problem || {}, plan = flow.plan;
@@ -3228,6 +3298,7 @@
 
           if (d && d.workflow) {
             html.push(renderDirection(d));
+            html.push(renderExploration(d));
             html.push(renderDeliveries(d));
             html.push(renderFlowCard(d));
             html.push(renderStudy(d));

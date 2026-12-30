@@ -3,7 +3,7 @@ import { isBlindRanker, readsManuscript } from './review.mjs'
 import { queryZotero } from './zotero.mjs'
 import fs from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { apply, availableSkills, contacts, current, parseChange, readPlan, readProblem, readLessons, readEvents, repairPlanEncoding, taskPrompt } from './memory.mjs'
+import { apply, availableSkills, contacts, current, parseChange, readPlan, readProblem, readLessons, readEvents, readExploration, repairPlanEncoding, taskPrompt } from './memory.mjs'
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 const [action, arg, role, rev] = process.argv.slice(2)
@@ -55,6 +55,12 @@ try {
     print(await queryZotero(task, arg, role, rev))
   } else if (action === 'skills') {
     print(availableSkills(root))
+  } else if (action === 'exploration') {
+    const own = snapshot.tasks.find(t => owner && t.owner === owner)
+    if (own && ((own.writing?.phase === 'read' && !own.page_read) || (readsManuscript(own) && !own.first_read))) {
+      throw new Error('请先完成独立初读')
+    }
+    print(readExploration(root))
   } else if (action === 'lessons') {
     print(readLessons(root, arg === 'all' ? Infinity : 30))
   } else if (action === 'events') {
@@ -75,7 +81,7 @@ try {
       terminal_handle: change.action === 'claim' ? process.env.ORCA_TERMINAL_HANDLE : change.terminal_handle
     })
     print({ rev: updated.rev, status: updated.status, next: updated.next })
-  } else throw new Error('node state.mjs problem | plan | show | skills | zotero <search|item|text|bibtex> <value> | contacts <role> | lessons [all] | events [all] | claim <task> <role> <rev> | apply <file|-> | repair-encoding <task> <rev> <handoff.json> | prompt <task>')
+  } else throw new Error('node state.mjs problem | plan | show | skills | zotero <search|item|text|bibtex> <value> | contacts <role> | exploration | lessons [all] | events [all] | claim <task> <role> <rev> | apply <file|-> | repair-encoding <task> <rev> <handoff.json> | prompt <task>')
 } catch (error) {
   console.error(error.message)
   process.exitCode = 1

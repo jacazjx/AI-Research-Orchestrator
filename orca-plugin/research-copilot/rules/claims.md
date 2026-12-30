@@ -2,6 +2,34 @@
 
 以下字段写入当前 `artifacts/<task_id>/result.json` 的 `data`。主张随任务保存在 `tasks[].inquiry`，用 show 查看，按分支传递。交付后用 `conclusions[idea_id]` 查阅。编号在同一分支保持稳定，重构回到 01 后重新登记。
 
+## 保留探索过程
+
+先用 `node state.mjs exploration` 看已经尝试的机制和待查问题。读取最相关记录的 evidence，核实原始材料。分清别人已发表的先例、本研究的实测、尚未测试的推测。候选从最影响研究目标的困难出发。识别新问题时，优先用已有记录估计能改善的范围。理论工作可用反例或假设强弱比较。
+
+构思交查新时，data 中的 parents 列直接继承的候选编号，起点用 ["baseline"]。expected 写可被推翻的预期，包括条件、变化方向和必要时的量级。route.problem 写困难，mechanism 写起作用的动作，change 写这次改变和理由，alternatives 列仍有意义的其他机制或空数组。已有相同困难和机制时沿用名称，检查不同术语是否指同一件事。修改已退回的方案或重新尝试同一办法时，route.retry 须写原编号、新证据或已改变的条件。同一编号修订原机制，改机制用新编号。同批多个候选各自写在 data.candidates[idea_id]，每项都带 candidate_id。只调参时沿用原编号，在工程师的 data.tuning 简记参数选择、资源代价和效果，没有调优留空。
+
+实验审计官把下列 assessment 与 scope、outcome 同放在 data。actual 简述实测和依据，reason 解释哪项认识改变，下一步是否值得花费剩余预算。先对照当初的 expected，不能在看到结果后改预测。
+
+```json
+{
+  "scope": "subset",
+  "outcome": "inconclusive",
+  "assessment": {
+    "basis": "truncated",
+    "actual": "只完成前两轮，见训练日志末行",
+    "match": "unknown",
+    "action": "hold",
+    "reason": "没到能区分两种解释的时点，先验证另一个低成本候选",
+    "revisit": "取得相同预算下的完整训练记录时复查"
+  }
+}
+```
+
+- 实现错误 bug、比较偏差 mismatch 对应 invalid，不能判方法无效。修复分别用 implementation、design。被迫中断 truncated、证据不足 uncertain 对应 inconclusive。上述四类 match 填 unknown。有效比较 valid 对应 supported 或 negative，match 记录 aligned、opposite、mixed 或 unknown（符合、相反、部分符合、无法判断）。
+- continue 交实验修复、复验或交分析。先说清新证据能区分哪两种解释。比较差距与实际波动，结果可能改变取舍时才在获准预算内追加复验。重复调参没有新信息时停止调参。
+- hold 暂存并填写 revisit，说明什么新证据会使它值得再试。redesign 基于有效比较把原困难和反例交回构思。close 只能针对已在相同约定条件下完成并复核的正式全集负结果，说明否定范围。优先把能改变判断的负结果交分析。轮次上限只限制反复交接，不证明假设错误。
+- 暂存或关闭时用新的 idea_id 交构思者继续原研究。已有其他活跃分支或交付结果时，也可用 stop 附本任务 result.json 结束冗余分支。暂存不等待用户，构思者在满足重启条件时主动复查。多个方向可以并行，判断只适用于当前候选。
+
 ## 实验前登记
 
 查新裁判交实验时登记 questions。立项直接交实验、分析或已有稿件时由立项官登记。每条主张指定能解释同一现象的更简单方案，给它相同的信息、预算和调参机会，写清什么观测会让你改变判断。理论工作可用更弱假设或直接证明作对照。

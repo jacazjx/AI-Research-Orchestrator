@@ -444,6 +444,12 @@ function reviewReading(project, target, reading, data, scale, file) {
     outcome:data.outcome, ...(proxy && { final_comparison:data.final_comparison }) }
 }
 
+export function checkClosedComparison(project, target, task, data, file) {
+  fields(data, ['control_check'])
+  knownAnswer(data.known_answer_check, project)
+  if (target) reviewReading(project, target, task.inquiry?.reading, data, false, file)
+}
+
 function primaryFindings(project, target, inquiry) {
   const primary = inquiry.value.findings.filter(f => ['keep','narrow'].includes(f.status) && f.comparison)
   check(primary.length, '交写作前至少有一条结论须用 comparison 绑定原问题的主比较，负结果也可以保留')
@@ -505,6 +511,9 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
   if (from === 'experiment_critic' && to === 'experiment_coder' && !change.scale_to_fullset) {
     check(['implementation', 'design'].includes(item.fix?.kind), '请用 fix 区分实现错误和实验设计问题')
   }
+  if (from === 'experiment_coder' && to === 'experiment_critic' && evidence === file) {
+    if (result().scope) next.testScope = result().scope
+  }
   if (from === 'experiment_coder' && to === 'experiment_critic' && target) {
     const reading = experimentReading(project, target, result(), checkFile, file)
     const last = inquiry?.reading
@@ -539,7 +548,10 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
     }
   }
   if (to === 'idea_proposer' || to === 'novelty_critic') {
-    if (inquiry?.value || inquiry?.reading) next.pivot = {
+    if (from === 'experiment_critic' && evidence === file && result().assessment) {
+      const a = result().assessment
+      next.pivot = {idea_id:task.idea_id, observation:a.actual, objection:a.reason, evidence:file}
+    } else if (inquiry?.value || inquiry?.reading) next.pivot = {
       idea_id:task.idea_id, observation:inquiry.reading?.observation,
       objection:inquiry.value?.strongest_objection, evidence:inquiry.assessment || inquiry.reading?.source }
     else if (task.pivot) next.pivot = task.pivot

@@ -9,6 +9,7 @@ import { studyDeliveries } from './delivery.mjs'
 import { solutionPath } from './solution.mjs'
 import { randomUUID } from 'node:crypto'
 import type { RunDetail } from './protocol'
+import { exploration } from './exploration.mjs'
 import { current, readPlan, readProblem, readLessons, readEvents, initialize, graphFor, workflowNodes, workflowLabels, roleIds, roleProfile, taskPrompt, WORKFLOW_ROLES, WORKSPACE_DIRS } from './memory.mjs'
 
 export { WORKFLOW_ROLES } from './memory.mjs'
@@ -427,6 +428,7 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
     const entry = roster[role] || {}
     return [role, { agent: entry.agent || '', model: entry.model || null, effort: entry.effort || null, label }]
   }))
+  const events = includeLessons ? readEvents(dir, Infinity) : []
   const waiting = state.tasks.find(t => t.state === 'waiting')
   const focus = waiting || state.tasks.find(t => t.state === 'active') || state.tasks[0]
   const phase = state.phase || (state.status === 'completed' ? 'completed' :
@@ -447,8 +449,9 @@ export function studyDetail(dir: string, includeLessons = true): RunDetail | nul
       ...(state.rev != null && { rev: state.rev }),
       ...(state.blocker && { blocker: state.blocker }),
       ...(state.role_sessions && { roleSessions: state.role_sessions }),
+      ...(includeLessons && { exploration: exploration(events) }),
       lessons: includeLessons ? readLessons(dir) : [],
-      history: includeLessons ? readEvents(dir, 40) : [] },
+      history: events.slice(-40).map(({exploration, ...event}) => event) },
     progress: {}, tasks: [], events: []
   }
 }

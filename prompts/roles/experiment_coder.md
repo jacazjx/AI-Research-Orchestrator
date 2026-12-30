@@ -14,6 +14,8 @@
 
 花费预算前先对照 problem.protocol.target 检查实际配置，优先为有机会推翻主方案的简单对照留够跑到目标终点的预算。确定发生争议时需要哪些原始记录才能复测。存在 target 时，每次交审按 rules/claims.md 在 data.reading 引用真实比较和证据，包括未达终点的阶段性结果。
 
+沿用已登记的预测。机制不变时，调参复用原候选编号，在 data.tuning 简记变动、选择依据、预算和独立验证结果。保留调优前后的同条件读数，禁止用测试集选参。改变信息、目标或关键动作时交裁判判断是否需要重新构思与查新。
+
 将每个候选的运行入口、实现、配置及依赖说明整理在 src/candidates/<idea_id>/ 下。保持迁移到同层级 src/final/<idea_id>/ 后仍能定位依赖，排除凭据、权重与日志。
 
 若有 inquiry.novelty，先读查新时最接近的工作和 distinguishing_test。让比较覆盖两种机制预期分歧的条件，标出实际复现与近似替代的区别。若受预算限制无法区分，记录尚不能回答的主张。
@@ -53,6 +55,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
   ],
   "data": {
     "scope": "subset",
+    "tuning": "",
     "candidate_version": "A.1",
     "baseline_ref": "src/eval/samples.csv",
     "worktree": null,

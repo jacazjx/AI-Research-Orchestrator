@@ -25,7 +25,7 @@ function mount(request, animation = {}) {
     setTimeout() {}
   }
   vm.runInNewContext(script.replace(entry,
-    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, renderDeliveries, renderStudy, renderDirection, facts: value => directionFacts = value, launchProblemAgent, renderRoleGuide, studyActivity, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
+    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, renderDeliveries, renderStudy, renderDirection, renderExploration, facts: value => directionFacts = value, launchProblemAgent, renderRoleGuide, studyActivity, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
   const panel = context.panel
   Object.assign(panel.state, { projectPath: '/project', workspaceId: 'ws', selectedRunId: 'old', detail: detail('old'), note: 'previous note' })
   return panel
@@ -213,6 +213,26 @@ test('the direction card shows facts before interpretation, separates branches a
   delete d.workflow.problem.protocol.target
   d.workflow.tasks = [{id:'a',idea_id:'A',role:'analysis_coder'}]
   assert.match(p.renderDirection(d),/尚待判断/)
+})
+
+test('the exploration tree highlights live work, groups alternatives and keeps observations separate from interpretation', () => {
+  const p = mount()
+  const flow = {directory:'root',tasks:[{idea_id:'B'}]}
+  const d = {run:{run_id:'A'},workflow:flow}
+  assert.equal(p.renderExploration(d),'')
+  flow.exploration = {nodes:[
+    {id:'A',parents:[],mechanism:'静态<队列>',action:'hold',revisit:'预算充足后复查',steps:[
+      {kind:'proposal',expected:'减少等待'}, {kind:'assessment',basis:'truncated',actual:'中断在 30 轮', match:'unknown'}]},
+    {id:'B',parents:['A'],mechanism:'动态队列',action:'continue',steps:[
+      {kind:'tuning',change:'调整阈值'}, {kind:'assessment',match:'opposite',actual:'等待增加'}]}],
+    problems:[{problem:'延迟',choices:[{mechanism:'另一种调度',ids:[]},{mechanism:'静态<队列>',ids:['A']}]}]}
+  const html = p.renderExploration(d)
+  assert.match(html,/另一种调度[\s\S]*未尝试/)
+  assert.match(html,/静态&lt;队列&gt;[\s\S]*预算充足后复查[\s\S]*route-node current[\s\S]*动态队列/)
+  assert.match(html,/继承自[\s\S]*工程调优[\s\S]*与预测相反/)
+  p.facts(true)
+  assert.doesNotMatch(p.renderExploration(d),/暂存|与预测相反|预算充足|<队列>/)
+  assert.match(p.renderExploration(d),/中断在 30 轮/)
 })
 
 test('completed plan prioritizes its source, folds lengthy material and escapes text', () => {

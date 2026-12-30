@@ -925,6 +925,7 @@ test('upgraded project includes the correction route and preserves custom condit
     assert.equal(fs.readFileSync(file,'utf8'),frozen)
     assert.equal(fs.readFileSync(path.join(versionBackup(path.dirname(file)),'WORKFLOW.md'),'utf8'),previous)
     assert.ok(fs.existsSync(path.join(root,'decisions.mjs')))
+    assert.ok(fs.existsSync(path.join(root,'exploration.mjs')))
   } finally {
     fs.rmSync(project,{recursive:true,force:true})
   }
@@ -1442,6 +1443,16 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
       evidence: 'artifacts/t4-1/result.json', next: [{ role:'idea_proposer', idea_id:'A.1', request:'重构方案' }] })
     const returned = cli('session1', ['prompt', 't8-1'])
     assert.match(returned, /# 方案构思者/)
+    cli('session3', ['claim','t8-1','idea_proposer','8'])
+    fs.writeFileSync(path.join(dir,'artifacts','t8-1','result.json'),JSON.stringify({
+      task_id:'t8-1',role:'idea_proposer',idea_id:'A.1',data:{parents:['baseline'],expected:'降低排队时间',
+        route:{problem:'高负载',mechanism:'分批',change:'根据排队长度分批',alternatives:['提前预取']}}
+    }))
+    cli('session3',['apply','-'],{action:'handoff',task:'t8-1',rev:9,evidence:'artifacts/t8-1/result.json',
+      next:[{role:'novelty_critic',idea_id:'A.1',request:'复核'}]})
+    const tree = JSON.parse(cli('session3',['exploration']))
+    assert.equal(tree.nodes[0].expected,'降低排队时间')
+    assert.deepEqual((await worker.request('run.detail',target)).workflow.exploration,tree)
     assert.match(returned, /全自主执行模式/)
     assert.doesNotMatch(returned, /grill-me|# 研究需求访谈/)
     assert.ok(!JSON.parse(cli('session2', ['skills'])).some(s => s.id === 'grill-me'))
