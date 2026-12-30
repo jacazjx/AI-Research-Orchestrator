@@ -17,10 +17,28 @@ function mount(request = async () => ({ ok: true, skills: [] })) {
     orca: { plugin: { request } },
   }
   vm.runInNewContext(script.replace(entry,
-    'globalThis.dashboard = { state, renderDashboardHome, renderSkillManager, handleSkillAction, skillRequest, renderRoleGuide, renderGlobalReassignCard, removeEmptyCard, currentAgentCards }; render = function () {}; })();'), context)
+    'globalThis.dashboard = { state, renderDashboardHome, renderSkillManager, renderLiteratureSources, zoteroRequest, handleSkillAction, skillRequest, renderRoleGuide, renderGlobalReassignCard, removeEmptyCard, currentAgentCards }; render = function () {}; })();'), context)
   context.dashboard.state.view = 'settings'
   return context.dashboard
 }
+
+test('literature source switch persists independently of the connection result', async () => {
+  const calls = []
+  const dash = mount(async (method,params) => {
+    calls.push(method)
+    if (method === 'zotero.get') return {enabled:false}
+    if (method === 'zotero.set') return {enabled:params.enabled}
+    if (method === 'zotero.check') return {ok:false,message:'<offline>'}
+  })
+  await dash.zoteroRequest('get')
+  assert.match(dash.renderLiteratureSources(),/文献来源[\s\S]*zotero-check" disabled[\s\S]*aria-checked="false"/)
+  await dash.zoteroRequest('set')
+  await dash.zoteroRequest('check')
+  assert.match(dash.renderLiteratureSources(),/aria-checked="true"[\s\S]*&lt;offline&gt;/)
+  await dash.zoteroRequest('set')
+  assert.equal(dash.state.zoteroEnabled,false)
+  assert.deepEqual(calls,['zotero.get','zotero.set','zotero.check','zotero.set'])
+})
 
 test('the skill manager shows the actual resources of each skill package', () => {
   const dash = mount()

@@ -298,6 +298,9 @@ export type SkillListResult = { ok: true; skills: SkillRow[] } | { ok: false; me
 
 declare module 'orca' {
   interface PluginRequests {
+    'zotero.get': { input: Record<string, never>; output: {enabled:boolean} }
+    'zotero.set': { input: {enabled:boolean}; output: {enabled:boolean} }
+    'zotero.check': { input: Record<string, never>; output: {ok:boolean;message:string} }
     'roles.list': { input: { projectPath?: string; workspaceId?: string }; output: RoleProfile[] }
     'skills.list': { input: Record<string, never>; output: SkillListResult }
     'skills.save': { input: SkillDefinition & { editing: boolean }; output: SkillListResult }

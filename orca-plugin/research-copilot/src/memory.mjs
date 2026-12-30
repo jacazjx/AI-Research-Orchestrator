@@ -5,6 +5,7 @@ import { isReviewer, isBlindRanker, readsManuscript, reviewTarget, checkComparis
 import { nextContext, isLocalRepair } from './decisions.mjs'
 import { readDelivery, approvedDelivery } from './delivery.mjs'
 import { publishSolution } from './solution.mjs'
+import { zoteroHint } from './zotero.mjs'
 
 // Shared public project workspace directories at the project root (./).
 export const WORKSPACE_DIRS = ['src', 'manuscript', 'literature', 'logs']
@@ -716,6 +717,7 @@ export function taskPrompt(root, task) {
       focus || '系统视角：依照本角色职责，核对当前步骤对最终目标的影响、代价和适用条件。'
     ].join('\n') : '',
     '可选技能目录：' + path.join(root, 'skills', 'index.json'),
+    zoteroHint(task),
     recommended.length ? '本角色建议优先查阅：' + recommended.join('、') : '',
     skills.length ? '全部已启用共享技能：' + skills.map(s => s.id).join('、') : '本次研究未启用共享技能。',
     '契约只由用户确认修改；计划只写仍有效的待办；状态只反映当前事实；可复用的观察与建议单独用 learn 追加到 lessons.jsonl。',

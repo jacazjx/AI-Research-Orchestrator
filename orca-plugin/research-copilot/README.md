@@ -5,7 +5,7 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 - **ResearchCopilot（项目科研工作台）**：右侧栏项目面板，展示并控制当前 Orca 项目中的研究运行。标题“科研工作台”右侧显示与 Orca 项目同名的项目名，下面以小字显示项目全局绝对地址。研究记录保存在项目 `.research/runs/<run_id>/`，面板只读取/操作同一份记录，关闭后重新打开不会丢失状态。
 - **Dashboard（全局科研工作台）**：应用本地补丁后，从 Orca 左侧导航栏打开全屏页面，显示跨项目的统计、列表和全局设置。
 
-## 0.9.0 在 Orca 中开展研究
+## 0.10.0 在 Orca 中开展研究
 
 写作阶段先试写引言和方法的核心论证。独立编辑从稿件中复述研究贡献与关键设计的依据。若只能复述排名或操作步骤，先重构论证再继续。详见[写作规则](rules/writing.md)。
 
@@ -41,6 +41,14 @@ ResearchCopilot 的 Orca 插件，包含两个原生 HTML/CSS/JS 面板 + Orca w
 每次任务的交付入口为 `artifacts/<task_id>/result.json`。在设置页选择角色，展开「查看 result.json 格式」可看到具体字段与类型。角色说明同时列出附件路径、内容格式及可以咨询的角色。正式交接仍按工作流中的箭头进行。
 
 角色的沟通对象由 WORKFLOW.md 自动生成。箭头两端可以互相咨询，正式交接只能沿箭头方向进行。非相邻角色通过共享材料了解结果。Dashboard 的流程图可切换全局默认流程与本地科研项目。每次新建研究时保存一份副本，后续修改不会改变已启动的研究。
+
+### Zotero MCP 文献来源
+
+在 **Dashboard → 全局设置 → 文献来源** 打开 Zotero MCP，点击「检查连接」。开关默认关闭，所有本机工程共用。检查只报告连接结果，文献库内容不会展示在设置页。关闭后不再发起新查询。已进入 Agent 会话的内容不会随之删除。
+
+使用本机 [zotero-mcp-server](https://github.com/54yyyu/zotero-mcp) 的标准输入输出接口。先安装 Zotero 并同步本地文献库。使用 uv 的用户可运行 `uv tool install zotero-mcp-server`。插件查找用户目录下的 `.local/bin/zotero-mcp` 或 PATH 中的命令，也可用环境变量 `RESEARCH_COPILOT_ZOTERO_BIN` 指定可执行文件。若无法读取本地数据库，请打开 Zotero 并检查本地 API 设置。插件不安装服务，不托管 API 密钥。
+
+设置保存在 `~/.researchcopilot/zotero.json`，只保存启用状态。新派发的文献相关任务会得到查询说明，已认领的任务也可按 [研究目录命令](STATE.md#可选文献来源) 使用。研究角色可以搜索、读条目和可用全文、取 BibTeX。检索结果会进入对应 Agent 的上下文，请只在允许使用该资料的环境中开启。盲排和独立初读保持隔离。
 
 ### 工程自动升级
 

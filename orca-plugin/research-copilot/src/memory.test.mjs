@@ -1178,6 +1178,7 @@ test('only one session can claim a task, and interruption preserves the original
   const { root, step, pass } = create(t)
   const cli = fileURLToPath(new URL('./state.mjs', import.meta.url))
   fs.copyFileSync(cli, path.join(root, 'state.mjs'))
+  fs.copyFileSync(new URL('./zotero.mjs', import.meta.url), path.join(root, 'zotero.mjs'))
   fs.copyFileSync(new URL('./review.mjs', import.meta.url), path.join(root, 'review.mjs'))
   fs.copyFileSync(new URL('./decisions.mjs', import.meta.url), path.join(root, 'decisions.mjs'))
   fs.copyFileSync(new URL('./delivery.mjs', import.meta.url), path.join(root, 'delivery.mjs'))

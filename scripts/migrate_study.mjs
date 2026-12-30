@@ -52,7 +52,7 @@ function migrate(stage) {
   fs.writeFileSync(path.join(stage, 'project.md'), workflow)
 
   // Back up only files replaced by this control. Install state last under the study lock.
-  const files = ['solution.mjs', 'decisions.mjs', 'review.mjs', 'memory.mjs', 'state.mjs', 'STATE.md', 'SCORING.md',
+  const files = ['solution.mjs', 'decisions.mjs', 'review.mjs', 'delivery.mjs', 'zotero.mjs', 'memory.mjs', 'state.mjs', 'STATE.md', 'SCORING.md',
     'prompts/common.md', ...Object.keys(roles).map(id => 'prompts/roles/' + id + '.md'),
     'roles.json', 'WORKFLOW.md', 'project.md', 'memory/problem.json', 'memory/plan.json', 'memory/state.json']
   const target = file => file === 'project.md' ? projectFile : path.join(root, file)

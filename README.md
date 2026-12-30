@@ -86,6 +86,7 @@
 - 规则拆分为通用必读的 [STATE.md](orca-plugin/research-copilot/STATE.md) 与按阶段按需注入的 `rules/`（`intake`、`claims`、`experiments`、`writing`、`solution`）和 [SCORING.md](orca-plugin/research-copilot/SCORING.md)，避免无关长文本稀释关键约束。
 - [GoodPaperTaste](orca-plugin/research-copilot/skills/good-paper-taste/SKILL.md) 贯穿 16 个角色，从系统约束推出可检验的预测，用对照、反例和代价组织论文。盲排员只依据匿名卡片判断。
 - 内置可自定义的共享技能库（`skills/`），支持在 Dashboard 中一键启停、编辑与新增，新建研究时自动快照隔离。
+- [Zotero MCP](orca-plugin/research-copilot/README.md#zotero-mcp-文献来源) 可作为本机补充文献来源。到 **Dashboard → 全局设置 → 文献来源** 启用并检查连接。默认关闭，仅提供检索、条目与全文读取、BibTeX 导出。
 - [PaperDraw](orca-plugin/research-copilot/skills/paperdraw/ORCA.md) 帮助故事大纲作者和图表设计师统筹首图、正文图表与附录，在成稿尺寸下比较候选并校对排版。默认沿用当前研究的角色与预算。
 
 ---

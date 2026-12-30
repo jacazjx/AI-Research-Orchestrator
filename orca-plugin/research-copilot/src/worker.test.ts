@@ -25,6 +25,7 @@ const TEST_PERSONALIZATION_FILE = path.join(TEST_GLOBAL_DIR, 'personalization.js
 process.env.RESEARCH_COPILOT_GLOBAL_AGENTS = TEST_GLOBAL_FILE
 process.env.RESEARCH_COPILOT_PERSONALIZATION = TEST_PERSONALIZATION_FILE
 process.env.RESEARCH_COPILOT_SKILL_LIBRARY = path.join(TEST_GLOBAL_DIR, "skills-library.json")
+process.env.RESEARCH_COPILOT_ZOTERO = path.join(TEST_GLOBAL_DIR, 'zotero.json')
 
 function makeProject(options = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'st-plugin-'))
@@ -759,6 +760,32 @@ test('dashboard personalization validates, persists and resets', async () => {
     fs.rmSync(TEST_PERSONALIZATION_FILE, { force: true })
   } catch {
     // ignore
+  }
+})
+
+test('Dashboard Zotero opt-in affects the next handoff and disabling it also stops existing study CLIs', async () => {
+  const project = makeProject({withRun:false})
+  const host = mockHost({capabilities:CAPS,results:baseHostResults(project)})
+  const worker = await mountWorker(main,{host})
+  try {
+    assert.deepEqual(await worker.request('zotero.get',{}),{enabled:false})
+    assert.equal((await worker.request('zotero.check',{})).ok,false)
+    const {root,prompt} = prepareStudy(project,{},fileURLToPath(new URL('../skills/',import.meta.url)),path.join(project,'empty.json'))
+    assert.doesNotMatch(prompt,/node state\.mjs zotero search/)
+    const cli = (...args) => execFileSync(process.execPath,['state.mjs',...args],{
+      cwd:root,encoding:'utf8',stdio:'pipe',env:{...process.env,ORCA_AGENT_SESSION_ID:'zotero-reader'}
+    })
+    assert.ok(fs.existsSync(path.join(root,'zotero.mjs')))
+    assert.deepEqual(await worker.request('zotero.set',{enabled:true}),{enabled:true})
+    assert.match(cli('prompt','t0'),/node state\.mjs zotero search/)
+    assert.throws(()=>cli('zotero','search','test'),/已认领/)
+    cli('claim','t0','research_intake','0')
+    await worker.request('zotero.set',{enabled:false})
+    assert.throws(()=>cli('zotero','search','test'),/已关闭/)
+    assert.equal(JSON.parse(cli('show')).rev,1)
+  } finally {
+    await worker.deactivate()
+    fs.rmSync(project,{recursive:true,force:true})
   }
 })
 

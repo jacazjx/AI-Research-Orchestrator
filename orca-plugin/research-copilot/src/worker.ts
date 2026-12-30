@@ -11,6 +11,7 @@ import { recordFirstWindow, current } from './memory.mjs'
 import { dispatchEnabled, dispatchStudy } from './dispatch.mjs'
 import { checkDashboardUpdate } from './dashboard-update.mjs'
 import { manageSkillLibrary } from './skills-library.mjs'
+import { zoteroEnabled, setZotero, checkZotero } from './zotero.mjs'
 
 const DISPATCH_INTERVAL_MS = Number(process.env.RESEARCH_COPILOT_DISPATCH_MS) || 20000
 import { describeSessions, desktopClient, openSession } from './session-links.mjs'
@@ -1554,6 +1555,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
+  orca.panels.handle('zotero.get', () => ({enabled:zoteroEnabled()}))
+  orca.panels.handle('zotero.set', ({enabled}) => setZotero(enabled))
+  orca.panels.handle('zotero.check', async () => {
+    try { return await checkZotero() }
+    catch (error) { return {ok:false,message:errorText(error)} }
+  })
   orca.panels.handle('skills.list', () => skillLibrary('list'))
   orca.panels.handle('skills.save', (input) => skillLibrary('save', input))
   orca.panels.handle('skills.setEnabled', (input) => skillLibrary('set-enabled', input))

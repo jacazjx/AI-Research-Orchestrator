@@ -132,6 +132,15 @@
       .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
       .muted { color: var(--orca-muted-foreground, #9ca3af); }
       .small { font-size: 11px; }
+      .zotero-source { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; }
+      .zotero-source strong { font-size:14px; }
+      .zotero-source .small { margin-top:5px; line-height:1.65; }
+      .zotero-source .copy { flex:1 1 300px; }
+      .zotero-source .row { gap:10px; }
+      .source-switch { padding:3px; display:inline-flex; width:38px; height:22px; border:0; border-radius:12px; background:var(--orca-muted-foreground,#737373); cursor:pointer; }
+      .source-switch::before { content:''; width:16px; height:16px; background:white; border-radius:50%; }
+      .source-switch[aria-checked="true"] { background:var(--orca-primary,#3679d6); justify-content:flex-end; }
+      .source-switch:disabled { opacity:.55; cursor:wait; }
       code.path, .path {
         font-family: var(--orca-font-mono, ui-monospace, Consolas, monospace);
         font-size: 11px;
@@ -891,6 +900,10 @@
           roleAnchor: null,
           modelCatalog: null,
           skillItems: [],
+          zoteroEnabled: null,
+          zoteroBusy: '',
+          zoteroMessage: '',
+          zoteroError: false,
           skillLoaded: false,
           skillBusy: false,
           skillError: '',
@@ -2563,6 +2576,52 @@
             void skillRequest('skills.restore', { id: row.id }, '已恢复技能');
           }
         }
+        async function zoteroRequest(action) {
+          if (state.zoteroBusy) return;
+          state.zoteroBusy = action;
+          state.zoteroMessage = '';
+          state.zoteroError = false;
+          render();
+          try {
+            const params = action === 'set' ? {enabled:!state.zoteroEnabled} : {};
+            const result = await orca.plugin.request('zotero.' + action, params);
+            if (action === 'check') {
+              state.zoteroError = !result.ok;
+              state.zoteroMessage = result.message;
+            } else {
+              state.zoteroEnabled = result.enabled;
+              if (action === 'set') state.zoteroMessage = result.enabled
+                ? '已启用。新派发的文献相关任务会收到检索说明。' : '已关闭，后续查询停止。';
+            }
+          } catch (error) {
+            state.zoteroError = true;
+            state.zoteroMessage = errText(error);
+          } finally {
+            state.zoteroBusy = '';
+            if (state.view === 'settings') render();
+          }
+        }
+
+        function renderLiteratureSources() {
+          const on = state.zoteroEnabled === true, loaded = state.zoteroEnabled !== null;
+          const disabled = state.zoteroBusy ? ' disabled' : '';
+          const body = '<div class="zotero-source"><div class="copy"><strong>Zotero MCP</strong> ' +
+            badge(loaded ? (on ? '已启用' : '未启用') : '未读取', on ? 'accent' : 'neutral') +
+            '<div class="small muted">作为公开检索的补充，允许研究角色读取本机文献条目、摘要和可用全文。查询结果会进入当前 Agent 的上下文，不修改文献库。</div>' +
+            '<div class="small muted">需要本机安装 <code>zotero-mcp</code>。无法连接时继续使用其他文献来源。</div>' +
+            '<details class="small"><summary style="cursor:pointer">如何连接</summary>先安装 Zotero 并同步文献库。已有 uv 时可在终端运行 ' +
+            '<code>uv tool install zotero-mcp-server</code>，然后启用开关，点击「检查连接」。无需在此填写密钥。</details></div>' +
+            '<div class="row">' +
+            (loaded ? '<button type="button" class="btn" data-action="zotero-check"' + (!on ? ' disabled' : disabled) + '>' +
+              (state.zoteroBusy === 'check' ? '检查中…' : '检查连接') + '</button>' +
+              '<button type="button" role="switch" class="source-switch" aria-label="启用 Zotero MCP" aria-checked="' + on +
+              '" data-action="zotero-set"' + disabled + '></button>'
+              : '<button type="button" class="btn" data-action="zotero-get"' + disabled + '>重新读取</button>') +
+            '</div></div>' + (state.zoteroMessage ? '<div role="status" class="small" style="margin-top:10px;color:var(--tone-' +
+            (state.zoteroError ? 'warning' : 'success') + ')">' + esc(state.zoteroMessage) + '</div>' : '');
+          return card('literature-sources','文献来源','本机所有研究工程共用，默认关闭。',body);
+        }
+
         function renderSkillManager() {
           var busy = state.skillBusy;
           var active = state.skillItems.filter(function (row) { return !row.deleted; });
@@ -3041,6 +3100,7 @@
           }
 
           if (state.view === 'settings') {
+            html.push(renderLiteratureSources());
             html.push(renderWorkflow());
             html.push('<div class="settings-grid-row">');
             html.push(renderGlobalReassignCard());
@@ -3221,7 +3281,8 @@
           var actionBtn = target.closest('[data-action]');
           if (actionBtn && !actionBtn.disabled) {
             var action = actionBtn.getAttribute('data-action');
-            if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; state.newProjectOpen = false; state.animateNext = true; state.error = null; state.notice = null; if (state.view === 'settings') { void loadWorkflow(''); void loadRoleProfiles(); void ensureModelCatalog(false); void ensureInstalledAgents(false); void skillRequest('skills.list', {}); } render(); window.scrollTo(0, 0); return; }
+            if (action === 'settings') { state.view = state.view === 'settings' ? 'dashboard' : 'settings'; state.newProjectOpen = false; state.animateNext = true; state.error = null; state.notice = null; if (state.view === 'settings') { void zoteroRequest('get'); void loadWorkflow(''); void loadRoleProfiles(); void ensureModelCatalog(false); void ensureInstalledAgents(false); void skillRequest('skills.list', {}); } render(); window.scrollTo(0, 0); return; }
+            if (action && action.startsWith('zotero-') && state.view === 'settings') { void zoteroRequest(action.slice(7)); return; }
             if (action && action.indexOf('skill-pool-') === 0 && state.view === 'settings') { handleSkillAction(action, actionBtn.getAttribute('data-skill-id')); return; }
             if (action === 'edit-flow') { openWorkflowEditor(); return; }
             if (action === 'reload-flow') { void loadWorkflow(workflowKey); return; }
