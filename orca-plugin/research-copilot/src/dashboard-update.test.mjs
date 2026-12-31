@@ -19,7 +19,7 @@ function fixture(t) {
     if (name === 'notifications.show') notices.push(params)
     else assert.equal(name,'statusBar.update')
   }}}
-  const check = async (output,version = '1.4.320', pending = []) => {
+  const check = async (output,version = '1.4.320', pending = [], restarted = true) => {
     await checkDashboardUpdate(orca,file,async (cmd,args) => {
       calls.push([cmd,...args])
       if (cmd === 'python') {
@@ -35,7 +35,7 @@ function fixture(t) {
         return {stdout:JSON.stringify({result:reply})}
       }
       return {stdout:JSON.stringify({result:{app:{pid:321,running:true},runtime:{appVersion:version,state:'ready'}}})}
-    }, (exe,pid) => restarts.push([exe,pid]), ms => waits.push(ms))
+    }, (exe,pid) => { restarts.push([exe,pid]); return restarted }, ms => waits.push(ms))
   }
   return {save:version=>fs.writeFileSync(file,JSON.stringify({...config,version})),folder,calls,restarts,notices,waits,check}
 }
@@ -62,6 +62,14 @@ test('only a confirmed repair requests a restart of the matching desktop', async
   assert.deepEqual(f.restarts,[])
   await f.check('Patched\r\nRESTART_REQUIRED\r\n')
   assert.deepEqual(f.restarts,[[path.join(f.folder,'Orca.exe'),321]])
+})
+
+test('a late repair tells the user when the restored entry becomes visible', async t => {
+  const f = fixture(t)
+  f.save('1.4.314')
+  await f.check('RESTART_REQUIRED','1.4.320',[],false)
+  assert.equal(f.notices.length,1)
+  assert.match(f.notices[0].body,/已修复.*重启 Orca.*右侧/)
 })
 
 test('slow desktop startup retries only status, then patches and restarts the ready instance once', async t => {

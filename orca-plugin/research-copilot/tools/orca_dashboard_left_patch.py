@@ -215,6 +215,31 @@ def dashboard_layout(text: str) -> tuple[str, str]:
     return original, updated
 
 
+def rail_page(text: str) -> tuple[str, str]:
+    """Find the full-page selector by how the layout computes sidebar visibility."""
+    layout = list(re.finditer(
+        r'\(`activeView`\),([\w$]+)=[\w$]+\(`sidebarOpen`\),[\w$]+=[\w$]+\(`sidebarWidth`\),'
+        r'([\w$]+)=[\w$]+\(([\w$]+)\),[\w$]+=\1&&!\2,', text))
+    if len(layout) != 1:
+        raise SystemExit(f"Expected one rail page selector in sidebar layout, found {len(layout)}")
+    name = layout[0][3]
+    # Orca 1.4.328 moves this selector into a shared module. Wrap the binding
+    # in App only, without modifying the shared module or its destination list.
+    binding = re.escape(name)
+    inline = r'function (' + binding + r')\(e\)\{return [\w$]+\(e\)&&[\w$]+\.some\(t=>t===e\.activeView\)\}'
+    imported = r'import\{[^{}]*?\bas (' + binding + r')(?=[,}])[^{}]*\}from"[^"]+";'
+    hits = [hit for pattern in (inline, imported) for hit in re.finditer(pattern, text)]
+    if len(hits) != 1:
+        raise SystemExit(f"Expected one local or imported rail selector, found {len(hits)}")
+    match = hits[0]
+    offset = match.start(1) - match.start()
+    renamed = match[0][:offset] + 'rcBaseRailPage' + match[0][offset + len(name):]
+    # Preserve Orca's visibility settings, using Plugins as the layout model.
+    wrapper = ('function ' + name + '(e){return rcBaseRailPage('
+               'e.activeView===`research-dashboard`?{...e,activeView:`plugins`}:e)}')
+    return match[0], renamed + wrapper
+
+
 def modern_patches(text: str, panel: str) -> list[tuple[str, str, str]]:
     """Locate the navigation components by their UI roles, not minifier names."""
     def anchor(pattern: str) -> re.Match:
@@ -227,9 +252,7 @@ def modern_patches(text: str, panel: str) -> list[tuple[str, str, str]]:
     def replace(label, old, new):
         changes.append((label, old, new))
 
-    pages = anchor(r'\[`tasks`,`automations`,`artifacts`,`skills`,`plugins`,`mobile`\];function [\w$]+\(e\)\{return [\w$]+\(e\)&&[\w$]+\.some\(t=>t===e\.activeView\)\}')
-    old = pages[0]
-    replace('rail page', old, old.replace('&&', '&&(')[:-1] + '||e.activeView===`research-dashboard`)}')
+    replace('rail page', *rail_page(text))
     views = 'e===`terminal`||e===`tasks`||e===`automations`||e===`artifacts`||e===`skills`'
     replace('view type', views, views + '||e===`research-dashboard`')
 
@@ -259,7 +282,7 @@ def modern_patches(text: str, panel: str) -> list[tuple[str, str, str]]:
         store + '.setState({previousViewBeforeResearchDashboard:e.activeView,activeView:`research-dashboard`})}')
     selector = anchor(r'activityInbox:[\w$]+\}=[\w$]+,[\w$]+=[\w$]+\(`activeView`,[\w$]+\),')
     replace('rail active state', selector[0], selector[0] + 'rcShown=' + store + '(e=>e.activeView===`research-dashboard`),')
-    rail = '[`workspaces`,`activity`,`tasks`,`automations`,`artifacts`,`skills`,`plugins`,`mobile`'
+    rail = '[`workspaces`,`activity`'
     replace('rail ids', rail, rail.replace('`activity`', '`researchDashboard`,`activity`'))
     order = anchor(r'\[`workspaces`,\.\.\.[\w$]+\?\[`activity`\].{1,210}?\[`workspaceBoard`\]:\[\],`account`\],.{1,90}?([\w$]+)=([\w$]+)\?`workspaces`:[\w$]+\?`activity`')
     replace('keyboard navigation', order[0], order[0].replace('[`workspaces`,','[`workspaces`,`researchDashboard`,')

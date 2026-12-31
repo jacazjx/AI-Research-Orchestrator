@@ -29,11 +29,14 @@ async function restartDesktop(exe, pid) {
     windowsHide:true, detached:true, stdio:'ignore',
     env:{ ...process.env, RC_DESKTOP_EXE:exe, RC_DESKTOP_PID:String(pid) }
   })
-  await new Promise((resolve, reject) => {
+  // A late plugin reload must leave the current desktop running. Wait for
+  // the helper's decision so the user knows when a normal restart is needed.
+  const result = new Promise((resolve, reject) => {
     child.once('error', reject)
-    child.once('spawn', resolve)
+    child.once('exit', code => resolve(code === 0))
   })
   child.unref()
+  return result
 }
 
 // The plugin can activate while the desktop's local status service is starting.
@@ -75,7 +78,11 @@ export async function checkDashboardUpdate(orca, configFile, execute = run, rest
       {windowsHide:true, timeout:45000, encoding:'utf8'})
     if (result.stdout.split(/\r?\n/).includes('RESTART_REQUIRED')) {
       orca.log('Dashboard restored for Orca ' + current.version + '. Requesting a single startup restart.')
-      await restart(path.resolve(resources,'..','Orca.exe'), pid)
+      if (!await restart(path.resolve(resources,'..','Orca.exe'), pid)) {
+        await orca.host.call('notifications.show', {
+          title:'ResearchCopilot',body:'左侧「科研总览」已修复。请保存工作后重启 Orca 使入口生效。当前可从右侧打开 Dashboard。'
+        })
+      }
     }
   } catch (error) {
     orca.log('Dashboard update: ' + error.message)

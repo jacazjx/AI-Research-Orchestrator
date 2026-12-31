@@ -118,6 +118,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--publish", action="store_true")
     args = parser.parse_args()
+    run(sys.executable, "scripts/test_orca_dashboard_left_patch.py")
     run(sys.executable, "scripts/gen_prompts.py")
     manifest = json.loads((PLUGIN / "orca-plugin.json").read_text(encoding="utf-8"))
     package(manifest)
