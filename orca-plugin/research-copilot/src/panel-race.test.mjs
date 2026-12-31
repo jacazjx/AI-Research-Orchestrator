@@ -25,7 +25,7 @@ function mount(request, animation = {}) {
     setTimeout() {}
   }
   vm.runInNewContext(script.replace(entry,
-    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderUnclaimed, assignTask, renderResearchConversation, renderDeliveries, renderStudy, renderDirection, renderExploration, facts: value => directionFacts = value, launchProblemAgent, renderRoleGuide, studyActivity, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
+    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderUnclaimed, updateClaimChoice, assignTask, renderResearchConversation, renderDeliveries, renderStudy, renderDirection, renderExploration, facts: value => directionFacts = value, launchProblemAgent, renderRoleGuide, studyActivity, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
   const panel = context.panel
   Object.assign(panel.state, { projectPath: '/project', workspaceId: 'ws', selectedRunId: 'old', detail: detail('old'), note: 'previous note' })
   return panel
@@ -77,12 +77,27 @@ test('sidebar assigns only the selected ready task and clears intervention on cl
   p.state.installedAgentsLoaded=true
   p.state.installedAgents=[{id:'claude',name:'Claude'}]
   assert.match(p.renderUnclaimed(d),/查新裁判 · 超时未认领[\s\S]*Claude[\s\S]*disabled>指定认领/)
-  p.state.claimChoices[task.id]={agent:'claude',at:123}
+  const select = (field,value) => p.updateClaimChoice({value,getAttribute:k=>k==='data-task' ? task.id : '123'},field)
+  p.state.modelCatalog={agents:[{agent:'claude',models:[
+    {id:'opus',label:'Opus',efforts:[{value:'high',label:'高'}]}, {id:'other',label:'Other',efforts:[]}]}]}
+  select('claim-agent','claude')
+  assert.match(p.renderUnclaimed(d),/Opus[\s\S]*请先选择具体模型/)
+  select('claim-model','opus')
+  select('claim-effort','high')
+  assert.match(p.renderUnclaimed(d),/value="high" selected>高/)
+  select('claim-model','other')
+  assert.equal(p.state.claimChoices[task.id].effort,'')
+  assert.match(p.renderUnclaimed(d),/该模型不支持调整/)
+  select('claim-agent','codex')
+  assert.equal(p.state.claimChoices[task.id].model,'')
+  select('claim-agent','claude')
+  select('claim-model','opus')
+  select('claim-effort','high')
   const click=run=>p.assignTask({getAttribute:k=>({'data-run-id':run,'data-task':task.id,'data-at':'123'})[k]})
   await click('new')
   await click('old')
   assert.deepEqual(JSON.parse(JSON.stringify(requests)),[{runId:'old',action:'assign-task',taskId:'t4-1',agent:'claude',
-    dispatchAt:123,projectPath:'/project',workspaceId:'ws'}])
+    dispatchAt:123,model:'opus',effort:'high',projectPath:'/project',workspaceId:'ws'}])
   d.run.status='paused'
   assert.equal(p.renderUnclaimed(d),'')
   d.run.status='running'

@@ -8,7 +8,7 @@
 //   cross-agent settings shared by every project.
 import { execFile } from 'node:child_process'
 import { recordFirstWindow, current } from './memory.mjs'
-import { dispatchEnabled, dispatchStudy } from './dispatch.mjs'
+import { cliPrompt, dispatchEnabled, dispatchStudy } from './dispatch.mjs'
 import { checkDashboardUpdate } from './dashboard-update.mjs'
 import { manageSkillLibrary } from './skills-library.mjs'
 import { zoteroEnabled, setZotero, checkZotero } from './zotero.mjs'
@@ -1284,19 +1284,20 @@ async function launchProblemAgentViaCli(
     if (!result || typeof result !== 'object') {
       return { ok: false, unsupported: false, message: 'Orca CLI 返回了无法解析的输出' }
     }
-    const outcome = result.outcome && typeof result.outcome === 'object' ? result.outcome : null
+    const launch = result.launch || result
+    const outcome = launch.outcome && typeof launch.outcome === 'object' ? launch.outcome : null
     const kind = outcome && outcome.kind === 'structured'
       ? 'chat'
       : outcome && outcome.kind === 'terminal'
         ? 'terminal'
-        : result.agentTerminalHandle || result.terminalId
+        : launch.agentTerminalHandle || launch.terminalId
           ? 'terminal'
           : null
     if (!kind) {
       return { ok: false, unsupported: false, message: 'Orca CLI 未返回 Agent 启动结果' }
     }
-    const promptOutcome = result.prompt && typeof result.prompt === 'object' && result.prompt.outcome
-      ? String(result.prompt.outcome)
+    const promptOutcome = launch.prompt && typeof launch.prompt === 'object' && launch.prompt.outcome
+      ? String(launch.prompt.outcome)
       : undefined
     if (kind === 'chat') {
       return {
@@ -1309,7 +1310,7 @@ async function launchProblemAgentViaCli(
     return {
       ok: true,
       surface: 'terminal',
-      terminalId: String(outcome?.handle || result.agentTerminalHandle || result.terminalId || ''),
+      terminalId: String(outcome?.handle || launch.agentTerminalHandle || launch.terminalId || ''),
       promptOutcome
     }
   } catch (error: any) {
@@ -1422,10 +1423,11 @@ async function beginStudy(orca: OrcaWorkerApi, input: any) {
     const { defaults: roles } = await projectDefaults(orca, project)
     roles.research_intake = { agent, ...(model && { model }), ...(effort && { effort }) }
     const study = prepareStudy(project, roles, pool, library)
-    const launched = await launchProblemAgentViaCli(agent, project, study.prompt, model, effort)
+    const prompt = cliPrompt(study.root, 't0', study.prompt)
+    const launched = await launchProblemAgentViaCli(agent, project, prompt, model, effort)
     if (!launched.ok && !launched.unsupported) return { started: false, runId: study.id, message: launched.message }
     if (!launched.ok) {
-      const args = { workspaceId, agent, prompt: study.prompt }
+      const args = { workspaceId, agent, prompt }
       if (model) args.model = model
       if (effort) args.effort = effort
       const terminal = await orca.host.call('agent.launch', args)
@@ -1627,7 +1629,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         if (!list.ok || !list.agents.some(item => item.id === agent)) {
           return { ok:false, message:list.message || '请选择本工作区已安装并启用的 Agent。' }
         }
-        const [sent] = await dispatchStudy(dir,dispatchIO(orca),Date.now(),{taskId,agent,dispatchAt})
+        const [sent] = await dispatchStudy(dir,dispatchIO(orca),Date.now(),{taskId,agent,dispatchAt,model,effort})
         if (!sent) return { ok:false, message:'研究已暂停、已结束或不支持派发。' }
         orca.panels.post('runs.changed', { runId, reason:'control.assign-task' })
         return { ok:sent.via === 'launch', message:sent.message }

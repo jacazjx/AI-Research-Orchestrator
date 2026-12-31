@@ -2,6 +2,8 @@
 // this module only guarantees that a handed-off task reaches a live session.
 import { isBlindRanker, readsManuscript } from './review.mjs'
 import fs from 'node:fs'
+import os from 'node:os'
+import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import * as installedRuntime from './memory.mjs'
@@ -10,6 +12,20 @@ import { frameworkVersion, installedVersion } from './upgrade.mjs'
 export const CLAIM_TIMEOUT_MS = 10 * 60 * 1000
 export const MAX_ATTEMPTS = 2
 const ACTIVE = new Set(['initialized', 'running', 'waiting_approval'])
+
+// Both launch and send take the prompt as a single argument. Leave headroom
+// for quoting, the executable and workspace paths on Windows.
+export function cliPrompt(root, taskId, prompt) {
+  if (JSON.stringify(prompt).length <= 20000) return prompt
+  // The intake interview is for the initial session only, outside shared files.
+  const dir = taskId === 't0' ? os.tmpdir() : path.join(root,'memory','dispatch-prompts')
+  if (taskId !== 't0') fs.mkdirSync(dir,{recursive:true})
+  const file = path.join(dir, 'rc-' + taskId + '-' + randomUUID() + '.md')
+  fs.writeFileSync(file, prompt, {encoding:'utf8',mode:0o600})
+  if (taskId === 't0') setTimeout(() => fs.rm(file,{force:true},() => {}), 3600000).unref?.()
+  return 'ResearchCopilot 任务 ' + taskId + '。先用文件读取工具完整阅读以下 UTF-8 任务说明，过长时分段读完。' +
+    '按文件中的角色、阅读范围和认领要求执行，未认领成功不得开始。仅阅读指定文件，不扫描相邻文件。\n' + file
+}
 
 function ledgerFile(root) {
   return path.join(root, 'memory', 'dispatch.json')
@@ -72,6 +88,7 @@ export function pendingDispatches(root, state) {
     const r = ledger.tasks[t.id]
     if (!r || r.claimed || r.at <= (t.recoveredAt || 0)) return {task:t.id, at:0, attempts:0}
     return {task:t.id, at:r.at, attempts:r.attempts, agent:r.agent, manual:!!r.manual,
+      ...(r.model && {model:r.model}), ...(r.effort && {effort:r.effort}),
       failed:!r.via, stalled:!!r.stalled}
   })
 }
@@ -96,15 +113,17 @@ async function dispatch(root, io, now, assignment) {
   }
   const done = []
   if (assignment) {
-    const { taskId, agent, dispatchAt } = assignment
+    const { taskId, agent, dispatchAt, model, effort } = assignment
+    if (effort && !model) throw new Error('指定思考深度前请先选择模型')
+    const selection = {agent, ...(model && {model}), ...(effort && {effort})}
     if (!agent) throw new Error('请选择 Agent')
     const task = state.tasks.find(t => t.id === taskId)
     if (!task || task.id === 't0' || task.state !== 'ready' || task.owner) throw new Error('任务已被认领或已交接，请刷新。')
     const previous = ledger.tasks[taskId]
     const last = previous && !previous.claimed && previous.at > (task.recoveredAt || 0) ? previous : null
     if ((last?.at || 0) !== dispatchAt) throw new Error('该任务已有新的派发，请刷新后查看。')
-    const prompt = memory.taskPrompt(root,task) + '\n本次由用户指定新会话。若认领提示正在启动，稍后重新读取版本并认领。任务已被认领或另行指定时退出，不执行后续操作。'
-    const record = {at:Math.max(now,dispatchAt+1,(task.recoveredAt || 0)+1), attempts:(last?.attempts || 0) + 1, agent, manual:true, via:'starting'}
+    const prompt = cliPrompt(root,taskId,memory.taskPrompt(root,task)) + '\n本次由用户指定新会话。若认领提示正在启动，稍后重新读取版本并认领。任务已被认领或另行指定时退出，不执行后续操作。'
+    const record = {at:Math.max(now,dispatchAt+1,(task.recoveredAt || 0)+1), attempts:(last?.attempts || 0) + 1, ...selection, manual:true, via:'starting'}
     // Reserve under the same short lock as claim. Do not hold it during Orca I/O.
     memory.writeMemory(root, () => {
       const latest = memory.current(root)
@@ -115,7 +134,7 @@ async function dispatch(root, io, now, assignment) {
     })
     let result
     try {
-      result = await io.launch({project,agent,prompt})
+      result = await io.launch({project,...selection,prompt})
     } catch (error) {
       result = {ok:false, message:error.message}
     }
@@ -123,9 +142,9 @@ async function dispatch(root, io, now, assignment) {
     record.via = session ? 'launch' : null
     record.session = session || null
     writeLedger(root,ledger)
-    const message = session ? '已指定 ' + agent + '，等待新会话认领。' : (result.message || 'Orca 未返回可认领的会话，请重新指定。')
+    const message = session ? '已指定 ' + [agent,model,effort].filter(Boolean).join(' · ') + '，等待新会话认领。' : (result.message || 'Orca 未返回可认领的会话，请重新指定。')
     memory.appendEvent(root, { rev:memory.current(root).rev, action:'assign', task:taskId, role:task.role,
-      idea_id:task.idea_id, agent, via:record.via || 'failed', ...(session && {session}), message })
+      idea_id:task.idea_id, ...selection, via:record.via || 'failed', ...(session && {session}), message })
     return [{task:taskId,role:task.role,via:record.via || 'failed',message}]
   }
   for (const task of state.tasks) {
@@ -157,7 +176,7 @@ async function dispatch(root, io, now, assignment) {
       notifyOnce('agent:' + task.id, task.role + ' 没有分配 Agent，请在设置中指定后自动派发。')
       continue
     }
-    const prompt = memory.taskPrompt(root, task)
+    const prompt = cliPrompt(root,task.id,memory.taskPrompt(root, task))
     let via = null, session = null, message
     const reuse = !record && reusableSession(state, task)
     if (reuse && await io.send(reuse, prompt)) {

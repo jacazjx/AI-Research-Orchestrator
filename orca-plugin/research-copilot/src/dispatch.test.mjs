@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { apply, current, graphFor, initialize, readEvents } from './memory.mjs'
+import { execFileSync } from 'node:child_process'
+import { apply, current, graphFor, initialize, readEvents, taskPrompt } from './memory.mjs'
 import { snapshotWorkflow } from './study-files.mjs'
 import { dispatchStudy, pendingDispatches, CLAIM_TIMEOUT_MS } from './dispatch.mjs'
 
@@ -30,10 +31,58 @@ function study(t) {
 function fakeIo() {
   const io = { launches: [], sends: [], notes: [] }
   io.launch = async (args) => { io.launches.push(args); return { ok: true, sessionId: 'orca_session_id:s' + io.launches.length } }
-  io.send = async (id, prompt) => { io.sends.push(id); return true }
+  io.send = async (id, prompt) => { io.sends.push({id,prompt}); return true }
   io.notify = (title, body) => io.notes.push(body)
   return io
 }
+
+test('long handoffs keep all instructions outside launch arguments, including a manual reassignment', async t => {
+  const root = study(t), io = fakeIo()
+  const task = current(root).tasks[0]
+  const marker = '末尾的研究约束'
+  fs.appendFileSync(path.join(root,'prompts/roles/idea_proposer.md'), '\n' + '中文 "x" '.repeat(7000) + marker)
+  const full = taskPrompt(root, task)
+  assert.ok(full.length > 40000)
+  const verify = prompt => {
+    assert.ok(prompt.length < 1000)
+    const file = prompt.split('\n')[1]
+    assert.equal(path.dirname(file),path.join(root,'memory','dispatch-prompts'))
+    const result = execFileSync(process.execPath, ['-e',
+      'process.stdout.write(require("node:fs").readFileSync(process.argv[1].split("\\n")[1]))','--',prompt],{encoding:'utf8'})
+    assert.equal(result,full)
+    assert.match(result,/末尾的研究约束/)
+  }
+  const now = Date.now()
+  await dispatchStudy(root,io,now)
+  verify(io.launches[0].prompt)
+  await dispatchStudy(root,io,now+1,{agent:'codex',taskId:task.id,model:'model-1',effort:'high',dispatchAt:now})
+  verify(io.launches[1].prompt)
+  assert.equal(io.launches[1].effort,'high')
+  assert.equal(readEvents(root).at(-1).model,'model-1')
+})
+
+test('an idle chat receives the short pointer on a long handoff', async t => {
+  const root = study(t), io = fakeIo()
+  const run = (actor,action,fields={}) => {
+    const s=current(root), task=s.tasks[0]
+    return apply(root,{actor,action,task:task.id,role:task.role,rev:s.rev,...fields})
+  }
+  const first=run('proposer','claim').tasks[0]
+  const handoff = (task,actor,role,data) => {
+    const evidence='artifacts/'+task.id+'/result.json'
+    fs.writeFileSync(path.join(root,evidence),JSON.stringify({task_id:task.id,role:task.role,idea_id:task.idea_id,data}))
+    run(actor,'handoff',{evidence,next:[{role,idea_id:task.idea_id,request:'review'}]})
+  }
+  handoff(first,'proposer','novelty_critic',{route:{problem:'latency',mechanism:'batch',change:'size'},parents:['baseline'],expected:'less waiting'})
+  handoff(run('critic','claim').tasks[0],'critic','idea_proposer',{verdict:'reject_revise'})
+  fs.appendFileSync(path.join(root,'prompts/roles/idea_proposer.md'),'A'.repeat(50000))
+  const task=current(root).tasks[0]
+  await dispatchStudy(root,io)
+  assert.equal(io.launches.length,0)
+  assert.equal(io.sends[0].id,'orca_session_id:proposer')
+  assert.ok(io.sends[0].prompt.length<1000)
+  assert.equal(fs.readFileSync(io.sends[0].prompt.split('\n')[1],'utf8'),taskPrompt(root,task))
+})
 
 test('the handoff ledger records who decided what and which tasks each handoff created', (t) => {
   const root = study(t)

@@ -252,9 +252,11 @@
       }
       .run-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 10px; }
       .run-picker select { min-width: 0; text-overflow: ellipsis; }
-      .claim-controls { display:flex; gap:8px; margin-top:9px; flex-wrap:wrap; }
-      .claim-controls select { min-width:0; flex:1 1 116px; text-overflow:ellipsis; }
-      .claim-controls .btn { flex:0 0 auto; }
+      .claim-controls { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-top:9px; align-items:end; }
+      .claim-controls label { display:grid; gap:4px; min-width:0; font-size:11px; }
+      .claim-controls select { min-width:0; width:100%; text-overflow:ellipsis; }
+      .claim-controls .wide { grid-column:1 / -1; }
+      .claim-controls .btn { min-height:30px; }
       .stack { display: flex; flex-direction: column; gap: 8px; }
       .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
       .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -2472,6 +2474,39 @@
           return card('study-deliveries','研究成果','',html);
         }
 
+        function updateClaimChoice(target, field) {
+          var id = target.getAttribute('data-task'), at = Number(target.getAttribute('data-at'));
+          if (field === 'claim-agent') {
+            state.claimChoices[id] = {at:at,agent:target.value,model:'',effort:''};
+          } else {
+            var choice = state.claimChoices[id];
+            if (!choice || choice.at !== at) return;
+            if (field === 'claim-model') { choice.model = target.value; choice.effort = ''; }
+            if (field === 'claim-effort') choice.effort = target.value;
+          }
+          render();
+        }
+
+        function claimModelControls(choice, attrs) {
+          var model = catalogModelEntry(choice.agent, choice.model);
+          var efforts = model?.efforts || [];
+          var loading = state.modelCatalog?.loading;
+          var hint = !choice.model ? '请先选择具体模型' : efforts.length ? '跟随模型默认值' : '该模型不支持调整';
+          var options = efforts.map(function(e) {
+            return '<option value="' + esc(e.value) + '"' + (choice.effort === e.value ? ' selected' : '') + '>' +
+              esc(e.label || e.value) + '</option>';
+          }).join('');
+          var html = '<label class="wide">模型<select data-field="claim-model"' + attrs +
+            (loading || state.busy ? ' disabled' : '') + '>' +
+            (loading ? '<option>正在读取模型…</option>' : buildCardModelOptions(choice.agent,choice.model)) +
+            '</select></label>';
+          if (state.modelCatalog?.error || catalogEntry(choice.agent)?.message) {
+            html += '<div class="wide small">模型列表读取失败，可使用默认设置。 <button class="btn" data-action="reload-claim-models">重试</button></div>';
+          }
+          return html + '<label>思考深度<select data-field="claim-effort"' + attrs +
+            (!efforts.length || state.busy ? ' disabled' : '') + '><option value="">' + hint + '</option>' + options + '</select></label>';
+        }
+
         function renderUnclaimed(d) {
           var flow = d.workflow, agents = installedAgentList();
           if (!['running','waiting_approval','initialized'].includes(d.run.status)) return '';
@@ -2482,11 +2517,12 @@
             var chosen = state.claimChoices[task.id];
             var selected = chosen && chosen.at === p.at && agents.some(function(a){return a.id === chosen.agent;}) ? chosen.agent : '';
             var outcome = p.failed ? '启动失败' : p.stalled ? '超时未认领' : p.manual ? '已指定，等待认领' : p.at ? '已派发，等待认领' : '等待派发';
-            var last = [p.agent, p.at && fmtTime(new Date(p.at)), p.attempts && '第 ' + p.attempts + ' 次'].filter(Boolean).join(' · ');
+            var last = [p.agent, p.model && catalogModelLabel(p.agent,p.model), p.effort && catalogEffortLabel(p.agent,p.model,p.effort), p.at && fmtTime(new Date(p.at)), p.attempts && '第 ' + p.attempts + ' 次'].filter(Boolean).join(' · ');
             var attrs = ' data-task="' + esc(task.id) + '" data-at="' + p.at + '"';
-            var pick = agents.length ? '<div class="claim-controls"><select data-field="claim-agent"' + attrs +
+            var pick = agents.length ? '<div class="claim-controls"><label' + (selected ? ' class="wide"' : '') + '>Agent<select data-field="claim-agent"' + attrs +
               ' aria-label="' + esc('为 ' + role + ' ' + task.id + ' 选择 Agent') + '"' + (state.busy ? ' disabled' : '') + '>' +
-              '<option value="">选择 Agent</option>' + buildAgentPickerOptions(selected) + '</select>' +
+              '<option value="">选择 Agent</option>' + buildAgentPickerOptions(selected) + '</select></label>' +
+              (selected ? claimModelControls(chosen,attrs) : '') +
               '<button type="button" class="btn primary" data-action="assign-task"' + attrs +
               ' data-run-id="' + esc(d.run.run_id) + '"' + (!selected || state.busy ? ' disabled' : '') + '>指定认领</button></div>' :
               '<div class="small">' + esc(state.installedAgentsError || (installedAgentsLoad ? '正在读取 Agent…' : '暂无可用 Agent')) +
@@ -2503,7 +2539,8 @@
           if (!d || button.getAttribute('data-run-id') !== d.run.run_id) return;
           var choice = state.claimChoices[taskId];
           if (!choice || !choice.agent || choice.at !== at) return;
-          return doControl('assign-task', {taskId:taskId, dispatchAt:at, agent:choice.agent});
+          return doControl('assign-task', {taskId:taskId, dispatchAt:at, agent:choice.agent,
+            model:choice.model, effort:choice.model && choice.effort});
         }
 
         function renderExploration(d) {
@@ -3644,6 +3681,7 @@
           if (!actionBtn || actionBtn.disabled) return;
           var action = actionBtn.getAttribute('data-action');
           if (action === 'assign-task') { void assignTask(actionBtn); return; }
+          if (action === 'reload-claim-models') { void ensureModelCatalog(true); return; }
           if (action === 'reload-claim-agents') { void ensureInstalledAgents(true); return; }
           if (action === 'direction-facts') { directionFacts = !directionFacts; render(); return; }
           if (action === 'open-delivery') {
@@ -3731,9 +3769,8 @@
             return;
           }
           var field = target.getAttribute('data-field');
-          if (field === 'claim-agent') {
-            state.claimChoices[target.getAttribute('data-task')] = {at:Number(target.getAttribute('data-at')), agent:target.value};
-            render();
+          if (['claim-agent','claim-model','claim-effort'].includes(field)) {
+            updateClaimChoice(target,field);
             return;
           }
           if (field === 'profileId') {

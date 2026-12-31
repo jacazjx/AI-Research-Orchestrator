@@ -173,10 +173,10 @@ export type RunDetail = {
         action?:string; reason?:string; revisit?:string; rev:number; steps:Array<Record<string, unknown>>}>
       problems: Array<{problem:string; choices:Array<{mechanism:string; ids:string[]}>}>
     }
-    pendingDispatches?: Array<{task:string; at:number; attempts:number; agent?:string; manual?:boolean; failed?:boolean; stalled?:boolean}>
+    pendingDispatches?: Array<{task:string; at:number; attempts:number; agent?:string; model?:string; effort?:string; manual?:boolean; failed?:boolean; stalled?:boolean}>
     lessons: Lesson[]
     history?: Array<{ ts: string; rev: number; action: string; task?: string; role?: string; idea_id?: string
-      actor?: string; session?: string; agent?: string; via?: string; evidence?: string; message?: string
+      actor?: string; session?: string; agent?: string; model?: string; effort?: string; via?: string; evidence?: string; message?: string
       decision?: Record<string, string>; next?: Array<{ id: string; role: string; idea_id: string; round?: number; fix?: string }> }>
     directory: string
   }

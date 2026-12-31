@@ -1168,7 +1168,11 @@ test('the first role hands off via shared memory with no Python runner', async (
   fs.writeFileSync(fake, `import fs from 'node:fs';
 fs.appendFileSync(${JSON.stringify(argsLog)},JSON.stringify(process.argv.slice(2))+'\\n');
 if (process.argv[3] === 'installed') console.log(JSON.stringify({ok:true,result:{agents:['codex','claude']}}));
-else console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId:process.argv[5]==='claude'?'manual-chat':'fixture-chat'},prompt:{outcome:"journaled"}}}));`)
+else {
+  const manual = process.argv[5] === 'claude'
+  const launch = {outcome:{kind:"structured",sessionId:manual?'manual-chat':'fixture-chat'},prompt:{outcome:"journaled"}}
+  console.log(JSON.stringify({ok:true,result:manual?{launch}:launch}))
+}`)
   process.env.ORCA_CLI_COMMAND = fake
   const host = mockHost({
     capabilities: CAPS,
@@ -1316,7 +1320,8 @@ else console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sess
     assert.ok(fs.existsSync(path.join(dir, 'skills', 'literature-comparison', 'SKILL.md')))
     const args = JSON.parse(fs.readFileSync(argsLog, 'utf8'))
     assert.deepEqual(args.slice(0, 8), ['agent','launch','--agent','codex','--model','gpt-test','--effort','high'])
-    const prompt = args[args.indexOf('--prompt') + 1]
+    const arg = args[args.indexOf('--prompt') + 1]
+    const prompt = arg.startsWith('ResearchCopilot 任务 t0。') ? fs.readFileSync(arg.split('\n')[1],'utf8') : arg
     for (const token of [dir, project, 'src/', 'manuscript/', 'literature/', 'logs/', 'WORKFLOW.md', 'STATE.md', 'rules/intake.md', 'state.mjs', 'research_intake']) {
       assert.ok(prompt.includes(token), token)
     }
@@ -1466,13 +1471,21 @@ else console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sess
     const assign = {...target,action:'assign-task',agent:'claude',taskId:pending.task,dispatchAt:pending.at}
     assert.equal((await worker.request('run.control',{...assign,workspaceId:'elsewhere'})).ok,false)
     assert.equal((await worker.request('run.control',{...assign,agent:'not-installed'})).ok,false)
-    const sent = await worker.request('run.control',assign)
+    const invalidEffort = await worker.request('run.control',{...assign,effort:'high'})
+    assert.equal(invalidEffort.ok,false)
+    fs.appendFileSync(path.join(dir,'prompts','roles','novelty_critic.md'),'长任务 '.repeat(12000) + '保留最后一条要求')
+    const sent = await worker.request('run.control',{...assign,model:'opus',effort:'high'})
     assert.equal(sent.ok,true,sent.message)
     const invocation = JSON.parse(fs.readFileSync(argsLog,'utf8').trim().split('\n').at(-1))
-    assert.deepEqual(invocation.slice(0,4),['agent','launch','--agent','claude'])
-    assert.match(invocation[invocation.indexOf('--prompt')+1],/t10-1/)
+    assert.deepEqual(invocation.slice(0,8),['agent','launch','--agent','claude','--model','opus','--effort','high'])
+    const launchText = invocation[invocation.indexOf('--prompt')+1]
+    assert.ok(launchText.length < 1000)
+    assert.match(launchText,/t10-1/)
+    assert.match(fs.readFileSync(launchText.split('\n')[1],'utf8'), /保留最后一条要求/)
     const after = JSON.parse(await worker.request('run.snapshot',target)).workflow
     assert.equal(after.pendingDispatches[0].agent,'claude')
+    assert.equal(after.pendingDispatches[0].model,'opus')
+    assert.equal(after.pendingDispatches[0].effort,'high')
     assert.equal(after.tasks[0].state,'ready')
     cli('manual-chat',['claim','t10-1','novelty_critic',String(after.rev)])
     const claimed = (await worker.request('run.detail',target)).workflow
