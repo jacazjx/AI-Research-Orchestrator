@@ -1362,6 +1362,14 @@ async function updateLocalProjects(orca: OrcaWorkerApi) {
   for (const project of paths) await updateWorkspace(orca,project)
 }
 
+function dispatchIO(orca: OrcaWorkerApi) {
+  return {
+    launch: ({ project, agent, model, effort, prompt }: any) => launchProblemAgentViaCli(agent, project, prompt, model, effort, false),
+    send: sendToSession,
+    notify: (title: string, body: string) => { void safeHostCall(orca, 'notifications.show', { title, body }) }
+  }
+}
+
 // Scan every open workspace for studies whose handed-off tasks still need a session.
 let dispatching = false
 async function dispatchTick(orca: OrcaWorkerApi): Promise<void> {
@@ -1371,11 +1379,7 @@ async function dispatchTick(orca: OrcaWorkerApi): Promise<void> {
     const { workspaces } = await fetchProjectsAndWorkspaces(orca)
     const projects = new Set(workspaces.filter(ws => !ws.hostId || ws.hostId === 'local')
       .map(ws => typeof ws.path === 'string' ? path.resolve(ws.path) : '').filter(Boolean))
-    const io = {
-      launch: ({ project, agent, model, effort, prompt }: any) => launchProblemAgentViaCli(agent, project, prompt, model, effort, false),
-      send: sendToSession,
-      notify: (title: string, body: string) => { void safeHostCall(orca, 'notifications.show', { title, body }) }
-    }
+    const io = dispatchIO(orca)
     for (const project of projects) {
       const runs = path.join(project, '.research', 'runs')
       if (!existingDir(runs)) continue
@@ -1611,12 +1615,26 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   })
 
-  orca.panels.handle('run.control', async ({ runId, action, projectPath: expectedPath, workspaceId, role, roles, agent, model, effort, clearModel }) => {
+  orca.panels.handle('run.control', async ({ runId, action, taskId, dispatchAt, projectPath: expectedPath, workspaceId, role, roles, agent, model, effort, clearModel }) => {
     if (!validRunId(runId)) return { ok: false, message: '运行 ID 无效' }
     const projectPath = await resolveRunWorkspace(orca, expectedPath, workspaceId, true)
     if (!projectPath) return { ok: false, message: 'Orca 工作区已切换，请刷新后重试' }
     const dir = path.join(projectPath, '.research', 'runs', runId)
     if (!isStudy(dir)) return { ok: false, message: '未找到共享记忆研究记录。' }
+    if (action === 'assign-task') {
+      try {
+        const list = await listInstalledAgentsViaCli(projectPath)
+        if (!list.ok || !list.agents.some(item => item.id === agent)) {
+          return { ok:false, message:list.message || '请选择本工作区已安装并启用的 Agent。' }
+        }
+        const [sent] = await dispatchStudy(dir,dispatchIO(orca),Date.now(),{taskId,agent,dispatchAt})
+        if (!sent) return { ok:false, message:'研究已暂停、已结束或不支持派发。' }
+        orca.panels.post('runs.changed', { runId, reason:'control.assign-task' })
+        return { ok:sent.via === 'launch', message:sent.message }
+      } catch (error) {
+        return { ok:false, message:errorText(error) }
+      }
+    }
     if (action !== 'reassign') return { ok: false, message: '请在当前角色的对话中更新共享状态。' }
     try {
       reassignStudy(dir, role ? [role] : roles || [], agent, clearModel ? undefined : model, effort)

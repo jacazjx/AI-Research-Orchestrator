@@ -1167,7 +1167,8 @@ test('the first role hands off via shared memory with no Python runner', async (
   const prevCli = process.env.ORCA_CLI_COMMAND
   fs.writeFileSync(fake, `import fs from 'node:fs';
 fs.appendFileSync(${JSON.stringify(argsLog)},JSON.stringify(process.argv.slice(2))+'\\n');
-console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId:"fixture-chat"},prompt:{outcome:"journaled"}}}));`)
+if (process.argv[3] === 'installed') console.log(JSON.stringify({ok:true,result:{agents:['codex','claude']}}));
+else console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId:process.argv[5]==='claude'?'manual-chat':'fixture-chat'},prompt:{outcome:"journaled"}}}));`)
   process.env.ORCA_CLI_COMMAND = fake
   const host = mockHost({
     capabilities: CAPS,
@@ -1460,6 +1461,24 @@ console.log(JSON.stringify({ok:true,result:{outcome:{kind:"structured",sessionId
     assert.equal((await worker.request('run.control', { ...target, action: 'resume' })).ok, false)
     assert.equal(host.calls.filter(c => c.method === 'terminal.create').length, 0)
     assert.equal(fs.readFileSync(argsLog, 'utf8').trim().split('\n').length, 1)
+    const pending = (await worker.request('run.detail',target)).workflow.pendingDispatches[0]
+    assert.equal(pending.task,'t10-1')
+    const assign = {...target,action:'assign-task',agent:'claude',taskId:pending.task,dispatchAt:pending.at}
+    assert.equal((await worker.request('run.control',{...assign,workspaceId:'elsewhere'})).ok,false)
+    assert.equal((await worker.request('run.control',{...assign,agent:'not-installed'})).ok,false)
+    const sent = await worker.request('run.control',assign)
+    assert.equal(sent.ok,true,sent.message)
+    const invocation = JSON.parse(fs.readFileSync(argsLog,'utf8').trim().split('\n').at(-1))
+    assert.deepEqual(invocation.slice(0,4),['agent','launch','--agent','claude'])
+    assert.match(invocation[invocation.indexOf('--prompt')+1],/t10-1/)
+    const after = JSON.parse(await worker.request('run.snapshot',target)).workflow
+    assert.equal(after.pendingDispatches[0].agent,'claude')
+    assert.equal(after.tasks[0].state,'ready')
+    cli('manual-chat',['claim','t10-1','novelty_critic',String(after.rev)])
+    const claimed = (await worker.request('run.detail',target)).workflow
+    assert.deepEqual(claimed.pendingDispatches,[])
+    assert.equal(claimed.tasks[0].assignedAgent,'claude')
+    assert.equal(claimed.tasks[0].owner,'manual-chat')
     assert.deepEqual(worker.refusals, [])
   } finally {
     await worker.deactivate()

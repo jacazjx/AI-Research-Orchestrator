@@ -150,7 +150,7 @@ export type RunDetail = {
     frameworkVersion?: string | null
     problem?: { research_question?:string; protocol?: { target?:Scope; [key:string]:unknown }; [key:string]:unknown }
     plan: { title: string; research_goal: string; review_target?: { venue: string; edition: string; direction: string; type?: 'conference' | 'journal' }; steps: Record<string, string> }
-    tasks: Array<{ id: string; role: string; idea_id: string; owner?: string; state: string; question?: string; evidence?: string; compared_version?: string; inquiry?: Inquiry
+    tasks: Array<{ id: string; role: string; idea_id: string; owner?: string; state: string; assignedAgent?: string; question?: string; evidence?: string; compared_version?: string; inquiry?: Inquiry
       testScope?: string; explore?: { why:string; return_when:string }; fix?: {kind:string; issue:string; verify:string}
       pivot?: {idea_id:string; observation?:string; objection?:string; evidence:string} }>
     conclusions?: Record<string, Inquiry>
@@ -173,6 +173,7 @@ export type RunDetail = {
         action?:string; reason?:string; revisit?:string; rev:number; steps:Array<Record<string, unknown>>}>
       problems: Array<{problem:string; choices:Array<{mechanism:string; ids:string[]}>}>
     }
+    pendingDispatches?: Array<{task:string; at:number; attempts:number; agent?:string; manual?:boolean; failed?:boolean; stalled?:boolean}>
     lessons: Lesson[]
     history?: Array<{ ts: string; rev: number; action: string; task?: string; role?: string; idea_id?: string
       actor?: string; session?: string; agent?: string; via?: string; evidence?: string; message?: string
@@ -214,7 +215,7 @@ export type RunDetail = {
   events: EventRow[]
 }
 
-export type ControlAction = 'pause' | 'resume' | 'approve' | 'reject' | 'cancel' | 'reassign' | 'set-budget'
+export type ControlAction = 'pause' | 'resume' | 'approve' | 'reject' | 'cancel' | 'reassign' | 'assign-task' | 'set-budget'
 
 export type ControlOutcome = {
   ok: boolean
@@ -365,6 +366,8 @@ declare module 'orca' {
         action: ControlAction
         projectPath: string
         workspaceId: string
+        taskId?: string
+        dispatchAt?: number
         expectedGate?: { id: string; createdAt: string }
         role?: string
         roles?: string[]

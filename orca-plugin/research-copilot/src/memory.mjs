@@ -478,6 +478,7 @@ function setContact(s, task, sessionId, terminalHandle) {
   const session_id = sessionId ? sessionId.replace(/^orca_session_id:/, '') : null
   const rows = s.role_sessions[task.role] || []
   const contact = { idea_id: task.idea_id, task_id: task.id, session_id }
+  if (task.assignedAgent) contact.manual = true
   if (terminalHandle) contact.terminal_handle = terminalHandle
   s.role_sessions[task.role] = rows.filter(row =>
     row.task_id !== task.id && (row.task_id || row.idea_id !== task.idea_id)
@@ -897,6 +898,14 @@ function updateMemory(root, change) {
     if (action === 'claim') {
       requireValue(task.state === 'ready' && change.role === task.role, '角色不匹配或已被认领')
       const terminal = change.terminal_handle || (actor.startsWith('term_') ? actor : null)
+      const ledger = memoryFile(root, 'dispatch.json')
+      const dispatch = fs.existsSync(ledger) && JSON.parse(fs.readFileSync(ledger,'utf8')).tasks[task.id]
+      if (dispatch?.manual && !dispatch.claimed && dispatch.at > (task.recoveredAt || 0)) {
+        requireValue(dispatch.via !== 'starting', '指定的 Agent 正在启动，请稍后重试认领')
+        const session = dispatch.session?.replace(/^orca_session_id:/,'')
+        requireValue(session && (session === actor || session === terminal), '任务已另行指定，请停止认领并退出本任务')
+        task.assignedAgent = dispatch.agent
+      }
       checkIndependence(s, task, actor, terminal)
       setContact(s, task, terminal === actor ? null : actor, terminal)
       fs.mkdirSync(path.join(root, 'artifacts', task.id), { recursive: true })
@@ -905,6 +914,8 @@ function updateMemory(root, change) {
     } else if (action === 'recover') {
       requireValue(task.owner && change.evidence, '先确认原会话停止，记录依据')
       releaseContact(s, task, true)
+      task.recoveredAt = Date.now()
+      delete task.assignedAgent
       delete task.owner
       delete task.compared_version
       delete task.first_read

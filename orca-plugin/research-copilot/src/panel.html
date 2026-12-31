@@ -252,6 +252,9 @@
       }
       .run-picker { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 10px; }
       .run-picker select { min-width: 0; text-overflow: ellipsis; }
+      .claim-controls { display:flex; gap:8px; margin-top:9px; flex-wrap:wrap; }
+      .claim-controls select { min-width:0; flex:1 1 116px; text-overflow:ellipsis; }
+      .claim-controls .btn { flex:0 0 auto; }
       .stack { display: flex; flex-direction: column; gap: 8px; }
       .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
       .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -941,6 +944,7 @@
           problemModels: { agent: null, loading: false, loaded: false, models: [], defaultModel: '', defaultEffort: '', error: null },
           modelCatalog: null,
           installedAgents: [],
+          claimChoices: {},
           agentCards: [],
           addingAgent: false,
           newAgentChoice: '',
@@ -964,6 +968,7 @@
           detailRevision++;
           state.detail = null;
           state.detailLoading = false;
+          state.claimChoices = {};
           state.detailWarning = null;
           state.lastUpdated = null;
           state.note = '';
@@ -1377,7 +1382,7 @@
               state.error = res.message || '操作失败';
               await refreshList(undefined, true);
             } else {
-              state.notice = successMessage || res.message || '操作成功';
+              state.notice = action === 'assign-task' ? null : successMessage || res.message || '操作成功';
               if (res.detail && res.detail.run && res.detail.run.run_id === runId) state.detail = res.detail;
               if (action === 'approve' || action === 'resume') {
                 // A gate/pause stops the CLI process; relaunch the engine so the
@@ -1394,7 +1399,7 @@
               await refreshList(state.selectedRunId, true);
             }
           } catch (e) {
-            state.error = errText(e);
+            if (isCurrent()) state.error = errText(e);
           } finally {
             state.busy = null;
             render();
@@ -2467,6 +2472,40 @@
           return card('study-deliveries','研究成果','',html);
         }
 
+        function renderUnclaimed(d) {
+          var flow = d.workflow, agents = installedAgentList();
+          if (!['running','waiting_approval','initialized'].includes(d.run.status)) return '';
+          var rows = (flow.pendingDispatches || []).map(function(p) {
+            var task = flow.tasks.find(function(t){return t.id === p.task && t.id !== 't0' && t.state === 'ready' && !t.owner;});
+            if (!task) return '';
+            var role = flow.roleLabels[task.role] || task.role;
+            var chosen = state.claimChoices[task.id];
+            var selected = chosen && chosen.at === p.at && agents.some(function(a){return a.id === chosen.agent;}) ? chosen.agent : '';
+            var outcome = p.failed ? '启动失败' : p.stalled ? '超时未认领' : p.manual ? '已指定，等待认领' : p.at ? '已派发，等待认领' : '等待派发';
+            var last = [p.agent, p.at && fmtTime(new Date(p.at)), p.attempts && '第 ' + p.attempts + ' 次'].filter(Boolean).join(' · ');
+            var attrs = ' data-task="' + esc(task.id) + '" data-at="' + p.at + '"';
+            var pick = agents.length ? '<div class="claim-controls"><select data-field="claim-agent"' + attrs +
+              ' aria-label="' + esc('为 ' + role + ' ' + task.id + ' 选择 Agent') + '"' + (state.busy ? ' disabled' : '') + '>' +
+              '<option value="">选择 Agent</option>' + buildAgentPickerOptions(selected) + '</select>' +
+              '<button type="button" class="btn primary" data-action="assign-task"' + attrs +
+              ' data-run-id="' + esc(d.run.run_id) + '"' + (!selected || state.busy ? ' disabled' : '') + '>指定认领</button></div>' :
+              '<div class="small">' + esc(state.installedAgentsError || (installedAgentsLoad ? '正在读取 Agent…' : '暂无可用 Agent')) +
+              ' <button class="btn" data-action="reload-claim-agents">刷新列表</button></div>';
+            return callout(p.failed || p.stalled ? 'warning' : 'accent', role + ' · ' + outcome,
+              '<div class="event-msg">' + esc(task.idea_id + ' · ' + task.id) + '</div>' +
+              (last ? '<div class="small">' + esc(last) + '</div>' : '') + pick);
+          }).join('');
+          return rows ? card('unclaimed','待认领任务','立即启动新会话，仅本任务生效。','<div class="stack">' + rows + '</div>') : '';
+        }
+
+        function assignTask(button) {
+          var d = currentDetail(), taskId = button.getAttribute('data-task'), at = Number(button.getAttribute('data-at'));
+          if (!d || button.getAttribute('data-run-id') !== d.run.run_id) return;
+          var choice = state.claimChoices[taskId];
+          if (!choice || !choice.agent || choice.at !== at) return;
+          return doControl('assign-task', {taskId:taskId, dispatchAt:at, agent:choice.agent});
+        }
+
         function renderExploration(d) {
           var flow = d.workflow, data = flow.exploration;
           if (!data || !data.nodes.length) return '';
@@ -2731,7 +2770,7 @@
           flow.tasks.forEach(function (task) {
             var phase = run.status === 'paused' ? 'paused' : taskPhase(flow,task);
             live += callout(phase === 'waiting' || taskHints[phase] ? 'warning' : 'accent',
-              label(task.role) + ' · ' + (phase === 'active' ? '已认领' : taskNames[phase]),
+              label(task.role) + ' · ' + (phase === 'active' ? '已认领' : taskNames[phase]) + (task.assignedAgent ? ' · ' + task.assignedAgent : ''),
               '<div class="event-msg">' + esc(task.id + ' · ' + task.idea_id + (task.round > 1 ? ' · 第 ' + task.round + ' 轮' : '')) + '</div>' +
               (task.question ? '<div class="small">' + esc(task.question) + '</div>' : '') +
               (task.evidence ? '<div class="event-msg">输入依据 · ' + esc(task.evidence) + '</div>' : '') +
@@ -2766,7 +2805,7 @@
               '<div class="event-msg">' + esc(item.observation) + '</div>' +
               '<div class="event-msg">依据 · ' + esc(item.evidence) + '</div></div>';
           }).join('');
-          var actionNames = { start: '创建', launch: '启动', dispatch: '自动派发', stalled: '派发未认领', claim: '认领', handoff: '交接',
+          var actionNames = { start: '创建', launch: '启动', dispatch: '自动派发', assign: '指定认领', stalled: '派发未认领', claim: '认领', handoff: '交接',
             deliver: '交付', stop: '结束', wait: '等待回复', answer: '回复', recover: '回收', learn: '记录经验', pause: '暂停', resume: '恢复', cancel: '取消' };
           var history = (flow.history || []).slice().reverse().map(function (item) {
             var decision = item.decision ? Object.keys(item.decision).map(function (k) { return k + '=' + item.decision[k]; }).join(' · ') : '';
@@ -3297,6 +3336,7 @@
           }
 
           if (d && d.workflow) {
+            html.push(renderUnclaimed(d));
             html.push(renderDirection(d));
             html.push(renderExploration(d));
             html.push(renderDeliveries(d));
@@ -3603,6 +3643,8 @@
           var actionBtn = target.closest('[data-action]');
           if (!actionBtn || actionBtn.disabled) return;
           var action = actionBtn.getAttribute('data-action');
+          if (action === 'assign-task') { void assignTask(actionBtn); return; }
+          if (action === 'reload-claim-agents') { void ensureInstalledAgents(true); return; }
           if (action === 'direction-facts') { directionFacts = !directionFacts; render(); return; }
           if (action === 'open-delivery') {
             if (actionBtn.getAttribute('data-run-id') !== state.selectedRunId) return;
@@ -3689,6 +3731,11 @@
             return;
           }
           var field = target.getAttribute('data-field');
+          if (field === 'claim-agent') {
+            state.claimChoices[target.getAttribute('data-task')] = {at:Number(target.getAttribute('data-at')), agent:target.value};
+            render();
+            return;
+          }
           if (field === 'profileId') {
             state.profileId = target.value;
             render();

@@ -25,7 +25,7 @@ function mount(request, animation = {}) {
     setTimeout() {}
   }
   vm.runInNewContext(script.replace(entry,
-    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderResearchConversation, renderDeliveries, renderStudy, renderDirection, renderExploration, facts: value => directionFacts = value, launchProblemAgent, renderRoleGuide, studyActivity, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
+    'globalThis.panel = { state, selectRun, refreshList, refreshDetail, doControl, renderUnclaimed, assignTask, renderResearchConversation, renderDeliveries, renderStudy, renderDirection, renderExploration, facts: value => directionFacts = value, launchProblemAgent, renderRoleGuide, studyActivity, flowSelection, flowDiagram, renderFlowCard, mapPose, renderReassignCard, removeEmptyCard, currentAgentCards, mapNodes, breathe, openStudySession }; render = function () {}; })();'), context)
   const panel = context.panel
   Object.assign(panel.state, { projectPath: '/project', workspaceId: 'ws', selectedRunId: 'old', detail: detail('old'), note: 'previous note' })
   return panel
@@ -60,6 +60,37 @@ for (const rejectOld of [false, true]) {
     assert.deepEqual(sent, ['new'])
   })
 }
+
+test('sidebar assigns only the selected ready task and clears intervention on claim',async () => {
+  const requests = []
+  const task = {id:'t4-1',state:'ready',role:'novelty_critic',idea_id:'A'}
+  const d = {run:{run_id:'old',status:'running'},workflow:{roleLabels:{novelty_critic:'查新裁判'},tasks:[task],
+    pendingDispatches:[{task:task.id,at:123,attempts:2,stalled:true,agent:'codex'}]}}
+  const p = mount((kind,input) => {
+    if (kind==='run.control') {requests.push(input);return {ok:true}}
+    if (kind==='runs.list') return {projectPath:'/project',workspaceId:'ws',runs}
+    if (kind==='run.detail') return d
+    throw new Error(kind)
+  })
+  p.state.detail=d
+  assert.match(p.renderUnclaimed(d),/刷新列表/)
+  p.state.installedAgentsLoaded=true
+  p.state.installedAgents=[{id:'claude',name:'Claude'}]
+  assert.match(p.renderUnclaimed(d),/查新裁判 · 超时未认领[\s\S]*Claude[\s\S]*disabled>指定认领/)
+  p.state.claimChoices[task.id]={agent:'claude',at:123}
+  const click=run=>p.assignTask({getAttribute:k=>({'data-run-id':run,'data-task':task.id,'data-at':'123'})[k]})
+  await click('new')
+  await click('old')
+  assert.deepEqual(JSON.parse(JSON.stringify(requests)),[{runId:'old',action:'assign-task',taskId:'t4-1',agent:'claude',
+    dispatchAt:123,projectPath:'/project',workspaceId:'ws'}])
+  d.run.status='paused'
+  assert.equal(p.renderUnclaimed(d),'')
+  d.run.status='running'
+  d.workflow.pendingDispatches[0].failed=true
+  assert.match(p.renderUnclaimed(d),/启动失败/)
+  task.state='active'
+  assert.equal(p.renderUnclaimed(d),'')
+})
 
 test('a rejected detail falls back to fresh JSON text and automatically returns to the full view', async () => {
   const calls = []

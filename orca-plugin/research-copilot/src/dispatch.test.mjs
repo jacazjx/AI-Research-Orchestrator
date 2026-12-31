@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { apply, current, graphFor, initialize, readEvents } from './memory.mjs'
 import { snapshotWorkflow } from './study-files.mjs'
-import { dispatchStudy, CLAIM_TIMEOUT_MS } from './dispatch.mjs'
+import { dispatchStudy, pendingDispatches, CLAIM_TIMEOUT_MS } from './dispatch.mjs'
 
 const workflow = fs.readFileSync(new URL('../WORKFLOW.md', import.meta.url), 'utf8')
 
@@ -62,6 +62,90 @@ test('the plugin launches a handed-off task once, retries after the claim timeou
   assert.equal(io.notes.length, 1)
   assert.match(io.notes[0], /无人认领/)
   assert.deepEqual(readEvents(root).slice(-3).map(e => e.action), ['dispatch', 'dispatch', 'stalled'])
+})
+
+test('a user can replace a stalled dispatch without granting ownership or changing the roster', async t => {
+  const root = study(t), io = fakeIo()
+  const roster = fs.readFileSync(path.join(root,'roles.json'),'utf8')
+  const at = Date.now()
+  const pending = () => pendingDispatches(root,current(root))
+  const task = current(root).tasks[0]
+  const claim = actor => apply(root,{action:'claim',actor,rev:current(root).rev,role:task.role,task:task.id})
+  await dispatchStudy(root,io,at)
+  await dispatchStudy(root,io,at+CLAIM_TIMEOUT_MS)
+  await dispatchStudy(root,io,at+2*CLAIM_TIMEOUT_MS)
+  assert.equal(pending()[0].stalled,true)
+  const assignment = {taskId:task.id,agent:'codex',dispatchAt:pending()[0].at}
+  const now = at+2*CLAIM_TIMEOUT_MS+10
+  const [sent] = await dispatchStudy(root,io,now,assignment)
+  assert.equal(sent.via,'launch')
+  assert.equal(io.launches[2].agent,'codex')
+  assert.equal(io.launches[2].model,undefined)
+  assert.match(io.launches[2].prompt,/方案构思者/)
+  assert.equal(pending()[0].manual,true)
+  assert.equal(current(root).tasks[0].state,'ready')
+  assert.throws(()=>claim('s2'),/另行指定/)
+  await assert.rejects(dispatchStudy(root,io,now+1,assignment),/新的派发/)
+  assert.deepEqual(await dispatchStudy(root,io,now+CLAIM_TIMEOUT_MS),[])
+  assert.equal(io.launches.length,3)
+  assert.equal(pending()[0].stalled,true)
+  const active = claim('orca_session_id:s3').tasks[0]
+  assert.equal(active.owner,'s3')
+  assert.equal(active.assignedAgent,'codex')
+  assert.deepEqual(pending(),[])
+  await assert.rejects(dispatchStudy(root,io,now+2,assignment),/已被认领/)
+  assert.equal(fs.readFileSync(path.join(root,'roles.json'),'utf8'),roster)
+  assert.equal(readEvents(root).find(e=>e.action==='assign').agent,'codex')
+})
+
+test('a pending manual launch excludes auto retries, duplicate clicks and claims by superseded windows', async t => {
+  const root = study(t), io = fakeIo()
+  const task = current(root).tasks[0]
+  const assign = {taskId:task.id,agent:'terminal',dispatchAt:0}
+  const claim = (actor,terminal_handle) => apply(root,{action:'claim',actor,terminal_handle,
+    rev:current(root).rev,task:task.id,role:task.role})
+  const now = Date.now()-5000
+  let finish, started
+  const launching = new Promise(resolve=>{started=resolve})
+  io.launch = () => new Promise(resolve=>{finish=resolve;started()})
+  const send = dispatchStudy(root,io,now,assign)
+  await Promise.race([send,launching])
+  assert.throws(()=>claim('old'),/正在启动/)
+  assert.deepEqual(await dispatchStudy(root,io),[])
+  await assert.rejects(dispatchStudy(root,io,now,assign),/正在派发/)
+  finish({ok:false,message:'quota'})
+  assert.equal((await send)[0].message,'quota')
+  assert.equal(pendingDispatches(root,current(root))[0].failed,true)
+  io.launch = async () => ({ok:true,terminalId:'term_new'})
+  await dispatchStudy(root,io,now+1,{...assign,dispatchAt:now})
+  assert.throws(()=>claim('wrong','term_old'),/另行指定/)
+  assert.equal(claim('session','term_new').tasks[0].owner,'session')
+  apply(root,{action:'recover',actor:'session',task:task.id,rev:current(root).rev,evidence:'closed'})
+  assert.equal(pendingDispatches(root,current(root))[0].at,0)
+  const fresh = fakeIo()
+  await dispatchStudy(root,fresh)
+  assert.equal(fresh.launches[0].agent,'claude')
+})
+
+test('manual dispatch does not touch a paused run or sibling candidate', async t => {
+  const root = study(t), io = fakeIo()
+  const first = current(root).tasks[0]
+  const run = fields => apply(root,{actor:'proposer',task:first.id,rev:current(root).rev,...fields})
+  run({action:'claim',role:first.role})
+  const candidates = Object.fromEntries(['A','B'].map(id=>[id,{candidate_id:id,parents:['baseline'],expected:'speed',
+    route:{problem:'time',mechanism:id,change:id}}]))
+  const evidence = 'artifacts/'+first.id+'/result.json'
+  fs.writeFileSync(path.join(root,evidence),JSON.stringify({task_id:first.id,role:first.role,idea_id:first.idea_id,data:{candidates}}))
+  const [a,b] = run({action:'handoff',evidence,next:['A','B'].map(idea_id=>({idea_id,role:'novelty_critic',request:'review'}))}).next
+  const assignment = {taskId:b.id,agent:'codex',dispatchAt:0}
+  run({action:'pause',message:'pause'})
+  assert.deepEqual(await dispatchStudy(root,io,Date.now(),assignment),[])
+  assert.deepEqual(pendingDispatches(root,current(root)),[])
+  run({action:'resume'})
+  await dispatchStudy(root,io,Date.now(),assignment)
+  assert.equal(io.launches.length,1)
+  assert.ok(io.launches[0].prompt.includes(b.id))
+  assert.equal(pendingDispatches(root,current(root)).find(p=>p.task===a.id).attempts,0)
 })
 
 test('a claimed task is left alone and a paused or pre-dispatcher study is never dispatched', async (t) => {

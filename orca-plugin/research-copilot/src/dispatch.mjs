@@ -32,7 +32,7 @@ function writeLedger(root, ledger) {
 function reusableSession(state, task) {
   if (task.fresh_session || readsManuscript(task) || isBlindRanker(task.role) ||
       ['select', 'read'].includes(task.writing?.phase)) return null
-  const row = (state.role_sessions?.[task.role] || []).find(r => r.idea_id === task.idea_id && !r.task_id && r.session_id)
+  const row = (state.role_sessions?.[task.role] || []).find(r => r.idea_id === task.idea_id && !r.task_id && !r.manual && r.session_id)
   return row ? 'orca_session_id:' + row.session_id : null
 }
 
@@ -46,7 +46,37 @@ export function dispatchEnabled(root) {
 
 // io: { launch({project, agent, model, effort, prompt}) -> {ok, sessionId?, terminalId?, message?},
 //       send(sessionId, prompt) -> boolean, notify(title, body) }
-export async function dispatchStudy(root, io, now = Date.now()) {
+// Automatic dispatch and the sidebar share a ledger. Never overwrite another
+// launch in flight, including one for a different branch of the same study.
+const dispatching = new Set()
+export async function dispatchStudy(root, io, now = Date.now(), assignment = null) {
+  const key = process.platform === 'win32' ? path.resolve(root).toLowerCase() : path.resolve(root)
+  if (dispatching.has(key)) {
+    if (assignment) throw new Error('本研究正在派发任务，请刷新后重试。')
+    return []
+  }
+  dispatching.add(key)
+  try {
+    return await dispatch(root, io, now, assignment)
+  } finally {
+    dispatching.delete(key)
+  }
+}
+
+export function pendingDispatches(root, state) {
+  if (!ACTIVE.has(state.status)) return []
+  const pending = state.tasks.filter(t => t.id !== 't0' && t.state === 'ready' && !t.owner)
+  if (!pending.length) return []
+  const ledger = readLedger(root)
+  return pending.map(t => {
+    const r = ledger.tasks[t.id]
+    if (!r || r.claimed || r.at <= (t.recoveredAt || 0)) return {task:t.id, at:0, attempts:0}
+    return {task:t.id, at:r.at, attempts:r.attempts, agent:r.agent, manual:!!r.manual,
+      failed:!r.via, stalled:!!r.stalled}
+  })
+}
+
+async function dispatch(root, io, now, assignment) {
   if (!dispatchEnabled(root)) return []
   // Do not reuse an ESM module cached before an on-disk upgrade.
   const memory = installedVersion(root) === frameworkVersion
@@ -65,6 +95,39 @@ export async function dispatchStudy(root, io, now = Date.now()) {
     io.notify('ResearchCopilot · ' + title, body)
   }
   const done = []
+  if (assignment) {
+    const { taskId, agent, dispatchAt } = assignment
+    if (!agent) throw new Error('请选择 Agent')
+    const task = state.tasks.find(t => t.id === taskId)
+    if (!task || task.id === 't0' || task.state !== 'ready' || task.owner) throw new Error('任务已被认领或已交接，请刷新。')
+    const previous = ledger.tasks[taskId]
+    const last = previous && !previous.claimed && previous.at > (task.recoveredAt || 0) ? previous : null
+    if ((last?.at || 0) !== dispatchAt) throw new Error('该任务已有新的派发，请刷新后查看。')
+    const prompt = memory.taskPrompt(root,task) + '\n本次由用户指定新会话。若认领提示正在启动，稍后重新读取版本并认领。任务已被认领或另行指定时退出，不执行后续操作。'
+    const record = {at:Math.max(now,dispatchAt+1,(task.recoveredAt || 0)+1), attempts:(last?.attempts || 0) + 1, agent, manual:true, via:'starting'}
+    // Reserve under the same short lock as claim. Do not hold it during Orca I/O.
+    memory.writeMemory(root, () => {
+      const latest = memory.current(root)
+      if (latest.rev !== state.rev || !ACTIVE.has(latest.status)) throw new Error('研究进度已变化，请刷新后重试。')
+      delete ledger.notices['stalled:' + taskId]
+      ledger.tasks[taskId] = record
+      writeLedger(root,ledger)
+    })
+    let result
+    try {
+      result = await io.launch({project,agent,prompt})
+    } catch (error) {
+      result = {ok:false, message:error.message}
+    }
+    const session = result.ok && (result.sessionId || result.terminalId)
+    record.via = session ? 'launch' : null
+    record.session = session || null
+    writeLedger(root,ledger)
+    const message = session ? '已指定 ' + agent + '，等待新会话认领。' : (result.message || 'Orca 未返回可认领的会话，请重新指定。')
+    memory.appendEvent(root, { rev:memory.current(root).rev, action:'assign', task:taskId, role:task.role,
+      idea_id:task.idea_id, agent, via:record.via || 'failed', ...(session && {session}), message })
+    return [{task:taskId,role:task.role,via:record.via || 'failed',message}]
+  }
   for (const task of state.tasks) {
     let record = ledger.tasks[task.id]
     if (task.state === 'waiting') {
@@ -78,14 +141,14 @@ export async function dispatchStudy(root, io, now = Date.now()) {
     // t0 is the intake conversation, opened by the person who started the study.
     if (task.state !== 'ready' || task.id === 't0') continue
     // A recovered task was claimed once and released; start it again.
-    if (record?.claimed) record = undefined
+    if (record?.claimed || record?.at <= (task.recoveredAt || 0)) record = undefined
     if (record && now - record.at < CLAIM_TIMEOUT_MS) continue
-    if (record && record.attempts >= MAX_ATTEMPTS) {
+    if (record && (record.manual || record.attempts >= MAX_ATTEMPTS)) {
       if (!record.stalled) {
         record.stalled = true
         memory.appendEvent(root, { rev: state.rev, action: 'stalled', task: task.id, role: task.role, idea_id: task.idea_id,
           message: '已派发 ' + record.attempts + ' 次仍无人认领' })
-        notifyOnce('stalled:' + task.id, task.id + '（' + task.role + '）派发 ' + record.attempts + ' 次仍无人认领，请检查 Agent 额度或手动启动。')
+        notifyOnce('stalled:' + task.id, task.id + '（' + task.role + '）派发 ' + record.attempts + ' 次仍无人认领，请在科研工作台选择「指定认领」。')
       }
       continue
     }
@@ -107,7 +170,7 @@ export async function dispatchStudy(root, io, now = Date.now()) {
         session = result.sessionId || result.terminalId || null
       } else message = result.message
     }
-    ledger.tasks[task.id] = { at: now, attempts: (record?.attempts || 0) + 1, agent: entry.agent, via, session }
+    ledger.tasks[task.id] = { at: Math.max(now,(task.recoveredAt || 0)+1), attempts: (record?.attempts || 0) + 1, agent: entry.agent, via, session }
     memory.appendEvent(root, { rev: state.rev, action: 'dispatch', task: task.id, role: task.role, idea_id: task.idea_id,
       agent: entry.agent, via: via || 'failed', ...(session && { session }), ...(message && { message }) })
     done.push({ task: task.id, role: task.role, via: via || 'failed' })
