@@ -48,7 +48,7 @@
 
 盲排员仅按任务提示依次运行 `node state.mjs blind <task_id>`、`node state.mjs claim <task_id> blind_ranker <rev>`、`node state.mjs rank <task_id> <rev>`。只读盲排包并写 ranking.json。系统生成 result.json、恢复交接上下文并发送给元评审。以下通用读取步骤不适用于盲排员。
 
-进入研究目录（需 Node.js 18+）。独立初读任务先执行 show 和 claim，仅阅读指定页面或稿件。首页编辑提交 page_read，全文编辑、同行和元评审提交 first_read（全文编辑同时填写只看图表测试 `figure_skim`），之后再查 problem、plan、show 和上游证据。具体格式见写作规则与评审规范。
+进入研究目录（需 Node.js 18+）。独立初读任务先执行 show 和 claim，仅阅读指定页面或稿件。首页编辑提交 page_read，全文编辑、同行和元评审提交 first_read（全文编辑同时填写只看图表测试 `figure_skim`，常规全文初读还需填写 `reverse_outline` 与 `comparison`），之后再查 problem、plan、show 和上游证据。具体格式见写作规则与评审规范。
 
 1. `node state.mjs problem` 读契约，`node state.mjs plan` 读待办，`node state.mjs show` 读 `rev`、任务和会话；
 2. 按需 `node state.mjs lessons`、`node state.mjs events`、`node state.mjs skills`、`node state.mjs contacts <role>`；

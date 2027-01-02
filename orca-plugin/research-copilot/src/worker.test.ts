@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 
 const paperSkills = [
-  'writing-quality-check', 'latex-citation-curator', 'paper-writing', 'paper-review', 'paper-policy'
+  'writing-quality-check', 'latex-citation-curator', 'paper-writing', 'paper-review', 'paper-policy', 'reference-guided-writing'
 ]
 const portableSkills = [
   'clarify-research-idea', 'research-novelty-positioning', 'anti-defensive-writing', ...paperSkills
@@ -1086,6 +1086,10 @@ test('intake uses the same readable study files for each provider and honors dis
       const catalog = JSON.parse(fs.readFileSync(path.join(root, 'skills/index.json'), 'utf8'))
       const manifest = JSON.parse(fs.readFileSync(path.join(pool, 'index.json'), 'utf8'))
       assert.ok(!catalog.skills.some(s => s.id === 'grill-me'))
+      for (const role of ['story_architect','figure_designer','paper_writer','paper_editor']) {
+        assert.match(fs.readFileSync(path.join(root,'prompts/roles',role+'.md'),'utf8'),/- `reference-guided-writing`/)
+      }
+      assert.doesNotMatch(fs.readFileSync(path.join(root,'prompts/roles/novelty_critic.md'),'utf8'),/reference-guided-writing/)
       for (const author of ['story_architect','figure_designer']) {
         assert.match(fs.readFileSync(path.join(root,'prompts/roles',author+'.md'),'utf8'), /- `paperdraw`/)
       }
@@ -1114,7 +1118,7 @@ test('intake uses the same readable study files for each provider and honors dis
     assert.ok(!fs.existsSync(path.join(edited.root, 'skills/grill-me')))
     assert.doesNotMatch(fs.readFileSync(path.join(edited.root, 'skills/index.json'), 'utf8'), /grill-me|Custom intake only/)
     fs.writeFileSync(library, JSON.stringify({ overrides: { 'grill-me': { enabled: false }, 'paper-policy': { enabled: false },
-      paperdraw: { enabled: false },
+      paperdraw: { enabled: false }, 'reference-guided-writing': { enabled:false },
       'paper-review': { definition: { title: 'My review', body: 'My instructions' } } } }))
     const { root, prompt } = create('claude')
     assert.doesNotMatch(prompt, /grill-me|paper-policy/)
@@ -1124,7 +1128,9 @@ test('intake uses the same readable study files for each provider and honors dis
     assert.deepEqual(taste.resources, ['ORCA.md'])
     assert.match(taste.source, /^ResearchCopilot original skill.*InsightPro/)
     assert.match(fs.readFileSync(path.join(root, 'skills', taste.path), 'utf8'), /让简单办法有机会赢/)
-    assert.equal(taste.version, '1.5.0')
+    assert.equal(taste.version, '1.6.0')
+    assert.ok(!fs.existsSync(path.join(root,'skills/reference-guided-writing')))
+    assert.doesNotMatch(guideForRole('paper_writer'),/reference-guided-writing/)
     assert.match(guideForRole('idea_proposer'), /先查困难今天是否还在/)
     assert.match(guideForRole('novelty_critic'), /按相同机制、旧称和相邻领域术语/)
     assert.match(guideForRole('experiment_coder'), /inquiry.novelty/)

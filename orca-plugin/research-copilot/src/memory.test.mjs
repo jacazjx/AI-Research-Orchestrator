@@ -52,7 +52,11 @@ const generalComparison = () => ({
 function writeReview(root, task, file, data) {
   fs.writeFileSync(path.join(root, 'artifacts', task.id, file), JSON.stringify(data))
 }
-const firstRead = { manuscript_version: 'paper-v2', figure_skim: 'Fig. 1 shows bottleneck and contrast clearly', argument_gap:'none',
+const firstRead = {
+  reverse_outline:'A tie limits one-client speedups. The deadline rule covers all late replies. Table 3 tests ties.',
+  comparison:{contrast:'One reply versus all late replies',conditions:'Two simultaneous final replies',endpoint:'Round duration',
+    observation:'One edit saves no time',inference:'Both bottlenecks need attention'},
+  manuscript_version: 'paper-v2', figure_skim: 'Fig. 1 shows bottleneck and contrast clearly', argument_gap:'none',
   takeaway:'Tied arrivals limit the saving from speeding up one client. The rule targets all clients above the deadline.', objection: 'Simpler controller?', locator: 'Table 3' }
 const questions = [{id:'C1',claim:'Lower latency',alternative:'Smaller batches',control:'Fixed batch',falsifier:'No gap'}]
 const fix = kind => ({kind, issue:'Wrong units', verify:'Compare raw seconds'})
@@ -63,6 +67,7 @@ const blueprintFixture = {
   conflict: 'Static batching stalls tail latency even at minimum model width',
   insight: 'A second slow client bounds the saving from accelerating the slowest one alone.',
   design_rationale: 'Each reply above the deadline keeps the round open. The rule shortens all such replies and leaves the rest intact.',
+  evidence_plan:[{section:'Evaluation',claim_id:'C1',purpose:'main'}],
   sections: [
     { title: 'Introduction', question: 'Why does latency stay high?', answer: 'A second reply still holds the round open.' },
     { title: 'Method', question: 'Which replies need to change?', answer: 'A deadline applies to every reply.' },
@@ -126,6 +131,8 @@ function taskData(task, to) {
       mechanism:'Batch size', main_comparison:'Fixed', boundary:'CPU', mechanism_figure:'Figure 1',
       difficulty:'Static batching', implication:'Lower latency on CPU only', emphasis:'method: Section 3', discussion:'Section 6'},
     verdict: task.writing?.phase === 'read' ? 'expand' : task.story && ['story_architect','figure_designer','paper_writer'].includes(to) ? 'revise' : 'approve_review',
+    science:to === 'analysis_coder' ? 'missing' : 'supported',
+    expression:['story_architect','figure_designer','paper_writer'].includes(to) ? 'revise' : 'clear',
     reader_summary:'Lower latency', figure_readback:'Figure 1', claim_check:'Table 3',
     major_count:0, rebuttal_verified:true, story_verified:true
   }
@@ -135,7 +142,7 @@ function score(task, overrides = {}) {
     ['novelty','soundness','experiments','significance','readability','reproducibility']
       .map(id => [id, { score: 3, basis: 'Table 4 compared to Reference 2' }]))
   const base = {
-    manuscript_version: 'paper-v2', confidence: 'Partial coverage', blocking_ids: [],
+    readability:{verdict:'clear'}, manuscript_version: 'paper-v2', confidence: 'Partial coverage', blocking_ids: [],
     issues: [],
     response_assessment: 'The revision clarifies the scope and resolves R1.',
     recommendation: task.role === 'peer_reviewer' ? 'revise' : 'release',
@@ -995,6 +1002,63 @@ test('a measured bottleneck or TikZ diagram can open a paper without PowerPoint'
   }
 })
 
+test('example papers guide a paragraph, only registered findings support the claim and the first reader stays independent', t => {
+  const {root,step,routes} = create(t)
+  fs.mkdirSync(path.join(root,'skills'))
+  fs.writeFileSync(path.join(root,'skills/index.json'),JSON.stringify({skills:[]}))
+  snapshotWorkflow(root,{},workflow,{routes,conditions:{}})
+  step('claim')
+  step('brief',{title:'Latency',research_goal:'Check under load'})
+  const move = (role,data={}) => moveStudy(root,step,role,{},data)
+  for (const r of ['story_architect','paper_editor','story_architect']) move(r)
+  const example = {paper:'Example A, edition 2',locator:'Fig. 2, p. 5',move:'Hold load fixed',use:'Evaluation paragraph 1'}
+  const main = {section:'Evaluation',claim_id:'C1',purpose:'main'}
+  const submit = (plan,examples=[example]) => move('figure_designer',{
+    blueprint:{...blueprintFixture,exemplars:examples,evidence_plan:plan}})
+  assert.throws(()=>submit([{...main,claim_id:example.paper}]),/范文/)
+  assert.throws(()=>submit([{...main,section:'Old heading'}]),/section/)
+  assert.throws(()=>submit([{...main,purpose:'boundary'}]),/main/)
+  assert.throws(()=>submit([main],[{...example,locator:''}]),/locator/)
+  const designer = submit([{...main,evidence:'example.pdf'}, {...main,purpose:'boundary'}])
+  assert.equal(designer.blueprint.evidence_plan[0].evidence,'artifacts/paired.csv')
+  assert.deepEqual(designer.blueprint.exemplars,[example])
+  assert.equal(move('paper_writer').writing.blueprint.exemplars[0].move,example.move)
+  const opening = move('paper_editor')
+  assert.doesNotMatch(taskPrompt(root,opening),/Example A, edition 2/)
+  step('page_read',pageRead)
+  for (const role of ['figure_designer','paper_writer','story_architect']) move(role)
+  const editor = move('paper_editor')
+  assert.doesNotMatch(taskPrompt(root,editor),/Example A, edition 2/)
+  assert.throws(()=>step('first_read',{...firstRead,reverse_outline:''}),/reverse_outline/)
+  assert.throws(()=>step('first_read',{...firstRead,comparison:{contrast:'two methods'}}),/conditions/)
+  const missing = 'The reader cannot tell which batch sizes are held fixed'
+  step('first_read',{...firstRead,comparison:{missing}})
+  const read = JSON.parse(fs.readFileSync(path.join(root,'artifacts',editor.id,'first-read.json'),'utf8'))
+  assert.equal(read.reverse_outline,firstRead.reverse_outline)
+  assert.equal(read.comparison.missing,missing)
+  assert.throws(()=>move('peer_reviewer'),/还原主要比较/)
+  const retry = moveStudy(root,step,'paper_writer',{fix:fix('writing')},{verdict:'revise',science:'supported',expression:'revise'})
+  assert.equal(retry.reader_gap.reason,missing)
+  assert.equal(retry.inquiry.value.headline,'Latency')
+})
+
+test('writing gaps stay in editing while a missing decisive comparison goes back to analysis', t => {
+  const {root,step} = create(t)
+  step('claim')
+  step('brief',{title:'Latency',research_goal:'Check under load'})
+  const move = (role,data) => moveStudy(root,step,role,{},data)
+  for (const r of ['story_architect',...storySteps.split(' '),'paper_editor']) {
+    if (current(root).tasks[0].writing?.phase === 'read') step('page_read',pageRead)
+    move(r)
+  }
+  step('first_read',firstRead)
+  assert.throws(()=>move('peer_reviewer',{science:'narrow',expression:'clear'}),/收窄/)
+  assert.throws(()=>move('peer_reviewer',{science:'supported',expression:'revise'}),/表达/)
+  assert.throws(()=>move('analysis_coder',{science:'supported',expression:'revise'}),/直接修订/)
+  assert.throws(()=>move('peer_reviewer',{science:'missing',expression:'clear'}),/缺证据/)
+  assert.equal(move('analysis_coder',{science:'missing',expression:'clear',missing_evidence:'No paired run'}).role,'analysis_coder')
+})
+
 test('full drafts get a fresh read before the editor sees the author, blueprint or previous objection', async t => {
   const {root,step} = create(t)
   fs.mkdirSync(path.join(root,'skills'))
@@ -1722,6 +1786,8 @@ test('a major issue raised by the peer reviewer needs an explicit outcome from t
   assert.throws(() => send('paper_writer'), /M1 须列入 blocking_ids/)
   save({ resolved_issues: [{ id: 'R1', evidence: '' }] })
   assert.throws(() => send('release_packager'), /resolved_issues/)
+  save({ readability:{verdict:'needs_revision'}, resolved_issues:[{id:'R1',evidence:'Table 2'}] })
+  assert.throws(()=>send('release_packager'),/可读性/)
   save({ resolved_issues: [{ id: 'R1', evidence: 'Table 2 now reports the matched baseline' }] })
   send('release_packager')
   assert.equal(current(root).tasks[0].open_majors, undefined)

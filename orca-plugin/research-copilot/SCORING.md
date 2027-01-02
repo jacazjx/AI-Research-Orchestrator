@@ -113,7 +113,8 @@
 | --- | --- |
 | `issues` | 问题清单。每条 `id`、`category`（technical / readability）、`severity`（major 为阻断，minor 为建议，档位见第四节）、`location`、`concern`、`resolution_test`（复读或核查时如何判断已解决）。复审沿用原编号 |
 | `resolved_issues` | 本轮确认已解决的旧重大问题，每项 `id` 与 `evidence`，见第五节 |
-| `scientific_value` | 相对最强简单对照仍成立的贡献及其意义 |
+| `scientific_value` | 相对最强简单对照仍成立的贡献及其意义。文笔不能提高科学证据强度 |
+| `readability` | 独立评价表达。verdict 取 clear 或 needs_revision。同行 accept、元评审 release 前必须为 clear。写明成稿位置与判断理由，区分写作缺口与研究缺口 |
 | `objection_resolution` | 初读反例的核查结果和证据位置 |
 | `readiness` | `ready`、`revise`、`more_evidence`、`rethink` |
 | `recommendation` | 同行：`accept`、`revise`、`reject`；元评审：`release`、`rereview`、`revise`、`supplement_analysis`、`supplement_experiment`、`stop` |
@@ -154,10 +155,10 @@
 
 | 角色 | `recommendation` | 允许的 `readiness` |
 | --- | --- | --- |
-| 同行 | `accept` | `ready`，且 `readability.verdict` 不是 `needs_revision` |
+| 同行 | `accept` | `ready`，且 `readability.verdict` 为 `clear` |
 | 同行 | `revise` | `revise`、`more_evidence` |
 | 同行 | `reject` | `more_evidence`、`rethink` |
-| 元评审 | `release` | `ready` |
+| 元评审 | `release` | `ready`，且 `readability.verdict` 为 `clear` |
 | 元评审 | `revise` | `revise` |
 | 元评审 | `supplement_analysis`、`supplement_experiment` | `more_evidence` |
 | 元评审 | `stop` | `rethink` |

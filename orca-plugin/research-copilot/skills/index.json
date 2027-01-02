@@ -562,12 +562,22 @@
       ]
     },
     {
+      "id": "reference-guided-writing",
+      "title": "范文引导写作",
+      "description": "从论文的段落、图和图注学习如何组织论证，用本研究证据改写关键段落或图表。单纯查新、校对或排版时跳过。",
+      "version": "1.0.0",
+      "path": "reference-guided-writing/SKILL.md",
+      "source": "ResearchCopilot original skill. Workflow inspiration only: PaperSpine contributors, PaperSpine V6 Followwriting (MIT), https://github.com/WUBING2023/PaperSpine/tree/main/paperspine5/core/01_PaperSpine4/src/skill-editions/paper-spine-followwriting",
+      "license": "MIT",
+      "resources": ["ORCA.md"]
+    },
+    {
       "id": "good-paper-taste",
       "title": "GoodPaperTaste",
       "description": "从立项到交付，沿系统目标找瓶颈，从机制推出可检验的预测，用对照、反例和代价解释收益，围绕读者的判断组织论文与复核证据。",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "path": "good-paper-taste/SKILL.md",
-      "source": "ResearchCopilot original skill. Ideation workflow inspired by Einsia/InsightPro (https://arxiv.org/abs/2611.40962).",
+      "source": "ResearchCopilot original skill. Ideation workflow inspired by Einsia/InsightPro (https://arxiv.org/abs/2611.40962). Writing workflow inspiration: PaperSpine contributors (MIT), https://github.com/WUBING2023/PaperSpine",
       "license": "MIT",
       "resources": [
         "ORCA.md"

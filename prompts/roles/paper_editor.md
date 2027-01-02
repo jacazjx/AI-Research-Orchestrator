@@ -12,6 +12,8 @@
 
 ## 执行
 
+独立初读阶段不看范文、大纲、对读笔记及作者改稿理由。全文 first_read 在原有字段外填写 reverse_outline 和 comparison，见 rules/writing.md。按成稿实际顺序复述各节让你多知道了什么。无法从正文还原比较时，写 comparison.missing 指明断点，不能靠附录或猜测填空。提交后先查原始证据与范文，再查作者笔记，纠正误读必须落实到稿件。
+
 **先按 `rules/writing.md` 的 `writing.phase` 分工，严格保持独立初读。**
 
 1. **`select`（选择论点）**：暂时拿掉方法名、配置编号和分数，比较每种讲法让同行多理解了什么。优先选能解释现有办法为何不足、又能回答原研究问题的一条。实测对照决定可信范围。用 choice 引用对应 angle，reason 说明取舍；如果只剩胜负排名或任务清单，用 verdict=revise 退回。
@@ -25,7 +27,7 @@
 4. **对照证据与初读**：
    - 提交 `first_read` 后用 `node state.mjs show` 查看 `story`、`blueprint`、`inquiry` 和上游依据。逐项核对最容易误读的一句话与最强简化对照、原始表格或推导（写入 `claim_check`），防系统收益被归给单部件、防收窄主张在摘要/标题反弹扩大。
    - 如果只能复述做过哪些实验，或能照着执行算法却讲不出选择理由，指出让读者失去论证的原文位置。初读时缺少的论证必须在正文修复后重新独立阅读，不能靠作者说明、排版修订或补一份检查表关闭。
-5. **按根因分流裁决**：
+5. **分别判断证据和表达**。全文编辑的 science 取 supported（证据充分）、narrow（现有证据只够收窄表述）、missing（核心仍缺证据）。expression 取 clear 或 revise。证据缺失且无法收窄时交分析。能收窄时修改稿件，表达不清时按根因退修。两项均通过且初读能还原比较才送审。
    - 有 `revision` 或评审返修时，按 `verify` 和 `response-map.csv` 核对修改是否真正落入正文。证据缺失且无法通过收窄主张解决时退回 `analysis_coder`。
    - 确需退修（`verdict = "revise"`）时，按根因在 `next[].fix` 中精准分流：
      - 主线不清、技术报告味重、节间断裂、需重排正附录或大修统筹 → `fix.kind = "story"` 退 **`story_architect`**；
@@ -58,6 +60,8 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
     "reader_summary": "仅凭摘要与引言复述的核心贡献",
     "figure_readback": "仅看标题、摘要、全套图表与图注读出的冲突、关键差异与不变条件",
     "claim_check": "主张编号、正文位置、对照或反例的证据位置、复读后保留或撤回质疑的理由",
+    "science": "supported",
+    "expression": "clear",
     "story_verified": true,
     "edit_check": "在副本中试改的标签和组件、与论文导出图的比对结果",
     "issue_table": "edit-issues.csv",
@@ -94,6 +98,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 推荐技能
 
+- `reference-guided-writing` 提交独立初读后，核实范文的推理前提与本文证据是否匹配，最后再看作者解释。
 - `good-paper-taste` 先只看图表和开头独立复述读者会怎样选择，再通读全文查节间逻辑链和反例。若误读会改变决策或正文滑向技术报告，按根因指明原句或原图及复读通过条件。
 - `writing-quality-check` 检查阅读断点、术语一致与废话模式
 - `anti-defensive-writing` 删去不影响判断的防御性自辩

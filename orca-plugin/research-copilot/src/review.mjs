@@ -714,6 +714,10 @@ export function checkReviewHandoff(root, task, target, change) {
     '技术或可读性重大问题未解决，不能建议接受或交付')
   check(!major || data.readiness !== 'ready', '仍有重大问题时 readiness 不能为 ready')
 
+  if (['accept','release'].includes(recommendation)) {
+    check(data.readability?.verdict === 'clear', '可读性仍需修改或尚未独立判断，不能建议接受或交付')
+  }
+
   // Journal-specific gates and shared eLife-style value/evidence vocabulary.
   const journal = isJournal(target)
   const assessment = validateAssessment(data.assessment, journal)
@@ -771,8 +775,6 @@ export function checkReviewHandoff(root, task, target, change) {
     check(['accept', 'revise', 'reject'].includes(recommendation), '请给出同行评审建议')
     check(readinessFor.peer[recommendation].includes(data.readiness),
       'recommendation=' + recommendation + ' 时 readiness 只能是 ' + readinessFor.peer[recommendation].join(' / '))
-    check(recommendation !== 'accept' || data.readability?.verdict !== 'needs_revision',
-      '可读性仍需修改时不能建议接受')
   } else {
     check(['release', 'rereview', 'revise', 'supplement_analysis', 'supplement_experiment', 'stop', 'supplement'].includes(recommendation) &&
       filled(data.response_assessment) && Array.isArray(data.blocking_ids),

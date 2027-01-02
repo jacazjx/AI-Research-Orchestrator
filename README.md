@@ -86,6 +86,7 @@
 
 - 同一投稿目标的 10 篇正式论文对照池（`venue_full`）每项研究只建立一次，后续复审与元评审强制使用 `venue_delta` 增量复核；评审以**阻断性问题清单**与 **投稿准备度（`readiness`）** 为核心，分数降为可选。
 - 规则拆分为通用必读的 [STATE.md](orca-plugin/research-copilot/STATE.md) 与按阶段按需注入的 `rules/`（`intake`、`claims`、`experiments`、`writing`、`solution`）和 [SCORING.md](orca-plugin/research-copilot/SCORING.md)，避免无关长文本稀释关键约束。
+- [范文引导写作](orca-plugin/research-copilot/skills/reference-guided-writing/SKILL.md) 帮助作者从真实论文学习论证和图表组织方式，主结论单独关联本研究证据。编辑只读成稿，先还原主要比较，再对照原件。
 - [GoodPaperTaste](orca-plugin/research-copilot/skills/good-paper-taste/SKILL.md) 贯穿 16 个角色，从系统约束推出可检验的预测，用对照、反例和代价组织论文。盲排员只依据匿名卡片判断。
 - 内置可自定义的共享技能库（`skills/`），支持在 Dashboard 中一键启停、编辑与新增，新建研究时自动快照隔离。
 - [Zotero MCP](orca-plugin/research-copilot/README.md#zotero-mcp-文献来源) 可作为本机补充文献来源。到 **Dashboard → 全局设置 → 文献来源** 启用并检查连接。默认关闭，仅提供检索、条目与全文读取、BibTeX 导出。

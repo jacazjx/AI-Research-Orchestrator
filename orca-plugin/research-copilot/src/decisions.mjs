@@ -107,6 +107,30 @@ function checkFigure(project, figure) {
   else fields(figure, ['fallback'])
 }
 
+// Exemplars can explain a writing decision. Only findings from this branch
+// can supply evidence for a result, including a negative result.
+function evidencePlan(blueprint, inquiry) {
+  const rows = blueprint.evidence_plan
+  check(Array.isArray(rows) && rows.length, '请在 evidence_plan 标明主证据所在章节与主张编号')
+  const sections = new Set(blueprint.sections.map(s => s.title))
+  const main = new Set()
+  const plan = rows.map(row => {
+    fields(row, ['section','claim_id','purpose'])
+    const {section, claim_id, purpose} = row
+    check(sections.has(section), 'evidence_plan 中的 section 应对应本版章节标题')
+    check(['main','explanation','boundary'].includes(purpose), '证据用途须为 main、explanation 或 boundary')
+    const finding = inquiry.value.findings.find(f => f.id === claim_id)
+    check(finding, '请引用本研究已登记的发现，范文不能充当研究证据')
+    if (purpose === 'main') {
+      check(blueprint.claim_ids.includes(claim_id), '主证据必须对应本版已保留的 claim_ids')
+      main.add(claim_id)
+    }
+    return {section, claim_id, purpose, evidence:finding.evidence, locator:finding.locator, status:finding.status}
+  })
+  check(blueprint.claim_ids.every(id => main.has(id)), '每条核心主张须在 evidence_plan 中指定 main 证据')
+  return plan
+}
+
 function checkBlueprint(project, blueprint, inquiry) {
   check(blueprint && typeof blueprint === 'object' && !Array.isArray(blueprint), '请提交结构化故事蓝图 data.blueprint')
   manuscriptFile(project, blueprint.file, ['.md'])
@@ -125,7 +149,12 @@ function checkBlueprint(project, blueprint, inquiry) {
     '故事蓝图须填写每张图只答一问的图表规划 figures（纯理论无图可写 derivation 项）')
   for (const fig of blueprint.figures) fields(fig, ['id', 'question'])
   checkClaims(blueprint.claim_ids, inquiry)
+  const exemplars = blueprint.exemplars ?? []
+  check(Array.isArray(exemplars), 'exemplars 应为数组，没有合适范文可留空')
+  for (const example of exemplars) fields(example, ['paper','locator','move','use'])
   return {
+    evidence_plan: evidencePlan(blueprint, inquiry),
+    exemplars,
     file: blueprint.file,
     conflict: blueprint.conflict,
     insight: blueprint.insight,
@@ -139,10 +168,14 @@ function checkBlueprint(project, blueprint, inquiry) {
   }
 }
 
-function checkStoryFields(story, inquiry, pick) {
+function checkStoryFields(story, inquiry, pick, blueprint) {
   fields(story, ['title', 'question', 'mechanism', 'main_comparison', 'boundary', 'mechanism_figure',
     'difficulty', 'implication', 'emphasis', 'discussion'])
   checkClaims(story.claim_ids, inquiry)
+  if (blueprint?.evidence_plan) {
+    check(story.claim_ids.every(id => blueprint.evidence_plan.some(r => r.purpose === 'main' && r.claim_id === id)),
+      '成稿新增核心主张须先更新蓝图的 main 证据')
+  }
   if (pick) check(story.claim_ids.some(id => pick.claim_ids.includes(id)), '全文须承接选定故事的核心主张')
 }
 
@@ -338,7 +371,7 @@ function writingStep(task, to, data, project, change, item, inquiry, checkFile) 
     fields(data, ['cohesion_check', 'manuscript_version'])
     const priorVersion = w.revision_origin?.version
     if (priorVersion) check(data.manuscript_version !== priorVersion, '修稿后请更新稿件版本号')
-    checkStoryFields(data.story, inquiry, w.pick)
+    checkStoryFields(data.story, inquiry, w.pick, w.blueprint)
     const preview = data.preview || w.preview
     if (w.page) check(preview !== w.page, '请提供扩写后的成稿，不能复用试读页')
     manuscriptFile(project, preview, ['.pdf', '.md'])
@@ -368,7 +401,7 @@ function writingStep(task, to, data, project, change, item, inquiry, checkFile) 
     const figure = data.figure || w.figure || task.figure
     checkFigure(project, figure)
     const story = data.story || task.story
-    checkStoryFields(story, inquiry)
+    checkStoryFields(story, inquiry, w.pick, w.blueprint)
     return {
       complete: true,
       preview, figure, manuscript_version: data.manuscript_version, story,
@@ -596,6 +629,20 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
     if (task.manuscript_version) next.fresh_session = true
     return next
   }
+  if (from === 'paper_editor' && task.story && task.first_read?.comparison) {
+    const data = result()
+    check(['supported','narrow','missing'].includes(data.science), '请用 science 区分证据充分、可收窄与仍缺证据')
+    check(['clear','revise'].includes(data.expression), '请用 expression 单独判断表达是否清楚')
+    check((data.science === 'missing') === (to === 'analysis_coder'),
+      '核心结论缺证据交分析，现有材料足够时请直接修订稿件')
+    if (task.first_read.comparison.missing && WRITING_AUTHORS.includes(to)) {
+      next.reader_gap = {kind:'comparison',reason:task.first_read.comparison.missing,location:task.first_read.locator}
+    }
+    if (['peer_reviewer','release_packager'].includes(to)) {
+      check(!task.first_read.comparison.missing, '读者无法还原主要比较，请在正文或图表补齐后重新初读')
+      check(data.science === 'supported' && data.expression === 'clear', '证据需收窄或表达仍需修改，不能送审或交付')
+    }
+  }
   if (from === 'paper_editor' && to === 'analysis_coder') {
     if (task.writing?.phase === 'read') check(task.page_read, '先提交 page_read')
     fields(result(), ['objection','missing_evidence'])
@@ -707,7 +754,7 @@ export function nextContext(root, task, item, evidence, change, checkFile, proje
       inquiry = next.inquiry = {source:file, questions:registered, value:data.value, assessment:file}
       if (target) inquiry.primary_ids = primaryFindings(project, target, inquiry)
     }
-    checkStoryFields(data.story, inquiry, task.writing?.pick)
+    checkStoryFields(data.story, inquiry, task.writing?.pick, task.blueprint)
     if (task.writing?.page) check(data.preview !== task.writing.page, '请提供扩写后的成稿，不能复用试读页')
     manuscriptFile(project, data.preview, ['.pdf','.md'])
     next.preview = data.preview

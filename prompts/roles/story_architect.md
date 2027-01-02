@@ -12,6 +12,8 @@
 
 ## 执行
 
+拟定蓝图前，先从本研究已保留的发现独立推导主线，再选最能解决表达困难的原文。分别核读最接近的先例、同领域好论文和目标场所同类论文。前者核实贡献边界，后两者可分别帮助解释设计、组织结果或展开讨论。已有合适材料可以复用。先还原原文论证顺序，说明哪些前提在本文不成立。不要按范文顺序硬排本研究。
+
 **严格按当前任务 `writing.phase` 执行并只交本步产物**，遵循 `rules/writing.md` 的三作者视觉先行协作流。严禁由本角色直接起草大段 LaTeX 正文，也不替画图师绘制图表。
 
 1. **`pitch`（提炼故事候选）**：
@@ -22,6 +24,7 @@
    - 在 `./manuscript/blueprint.md` 写出完整故事蓝图，并在 `result.json` 填写结构化 `data.blueprint`：
      - `conflict`：核心学术冲突（为什么现有办法卡住、为什么不能轻易绕过去）；
      - `insight` 和 `design_rationale` 分别保留这两段拟稿，供图表设计师和执笔人使用。只有能解释困难时才引入案例。
+     - 按 rules/claims.md 与 rules/writing.md，在 evidence_plan 为每个核心编号指定 main，解释与边界按需补充。exemplars 只记实际借鉴的版本、位置、写法和落点，无合适原文用空数组。重排时同步更新节名及依据。
      - `sections` 逐节给出 title、question、answer。标明每节确立什么，哪些后续推论依赖它。合并重复小节，避免照搬实验时间线。
      - `appendix_cuts`：**显式删减与附录分流清单**——把次要消融、长参数表、内部调试与勘误记录、冗长常规做法果断踢出正文，写明移入附录还是舍弃；
      - `lexicon`：**全篇唯一术语、方法名与符号对照表**（尽量只引入一个核心新词），三作者强制共用；
@@ -76,6 +79,8 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
         {"title": "Method", "question": "核心选择为何必要？", "answer": "从约束推出所需性质，再说明设计取舍"},
         {"title": "Experiments & Discussion", "question": "哪种解释仍成立？", "answer": "说明关键证据排除了什么，在哪些条件下结论改变"}
       ],
+      "evidence_plan": [{"section":"Experiments & Discussion","claim_id":"C1","purpose":"main"}],
+      "exemplars": [],
       "appendix_cuts": ["次要消融与实现细节移入附录"],
       "lexicon": [{"term": "核心术语", "symbol": "x", "meaning": "精确定义"}],
       "figures": [{"id": "Fig. 1", "role": "opening", "kind": "data", "question": "核心瓶颈是否成立？"}],
@@ -121,6 +126,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
 
 ## 推荐技能
 
+- `reference-guided-writing` 从真实范文选择能服务本研究的推理步骤，注明原文定位和本文落点。
 - `good-paper-taste` 从已有工作的局限推到核心洞见，以最有辨别力的证据确定论证顺序和篇幅。
 - `paperdraw` 规划全篇图表时参考 roles/planner.md，在蓝图里确定每张图表的结论、证据、栏宽和去向，总装时复查整页。
 - `paper-writing` 组织论证骨架、跨章节叙事结构与主线校准

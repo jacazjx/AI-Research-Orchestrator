@@ -611,7 +611,7 @@ function projectProblemHint(projectRoot, task) {
 const writingInstructions = {
   pitch: '从研究问题和最接近的工作出发，提出 2–3 种解释贡献的角度。先说增加了什么认识，再给决定性的证据与边界。',
   select: '选择能说明既有认识为何不足、本文推进了什么的论点。若只有排名或实验清单，退回重想。',
-  blueprint: '先写引言和方法的核心论证段，说明关键洞见、设计依据与替代选择。按各节能确立的结论组织蓝图，再交 figure_designer 设计首图。',
+  blueprint: '先写引言和方法的核心论证段，说明关键洞见、设计依据与替代选择。按各节能确立的结论组织蓝图，为主张填写 evidence_plan，范文启发单列 exemplars，再交 figure_designer 设计首图。',
   opening_figure: '先审阅蓝图图表规划（可回商拆图），锁定全篇配色并制作可编辑首图，打开导出版在栏宽下自检后交 paper_writer。',
   opening: '试读稿包括标题、摘要、引言核心论证、首图或推导以及拟入正文的方法核心段。使读者能独立判断问题和设计理由。',
   read: '先只读试读稿。用自己的话还原科学问题、核心发现与设计依据，提交 page_read（含 argument_gap）后再查图源与蓝图。看不出依据就退修。',
@@ -693,7 +693,7 @@ export function taskPrompt(root, task) {
     task.writing?.phase === 'read' ? '' : blind
       ? (task.role === 'paper_editor'
         ? '请先独立阅读稿件 ' + (task.manuscript_version || '当前版本') + ' ' + (task.preview || 'manuscript/') +
-          '：先看图表并记录 figure_skim，再通读全文。提交 first_read 时独立复述问题、贡献和关键设计的理由，标明 argument_gap 和原文位置。之后才查看蓝图、证据和待核问题。'
+          '：先看图表并记录 figure_skim，再通读全文。提交 first_read 时独立复述问题、贡献和关键设计的理由，标明 argument_gap 和原文位置。全文初读同时提交 reverse_outline 和 comparison，读不出的内容写入 comparison.missing。提交后先回查原始证据和范文，最后看作者笔记。'
         : '请先独立阅读稿件 ' + (task.manuscript_version || '当前版本') + ' ' + (task.preview || 'manuscript/') +
           '，认领后用 first_read 记录发现、最强反例和正文位置。再用 node state.mjs show 查看证据和待核问题。')
       : '当前任务：' + plan.steps[task.id],
@@ -852,6 +852,18 @@ function problemPatchFromChange(root, change) {
   return patch
 }
 
+function readerArgument(task, change) {
+  if (task.role !== 'paper_editor' || task.correction) return {}
+  const reverse_outline = text(change.reverse_outline, 'reverse_outline')
+  const c = change.comparison
+  if (c?.missing) return {reverse_outline,comparison:{missing:text(c.missing,'comparison.missing')}}
+  const comparison = {}
+  for (const k of ['contrast','conditions','endpoint','observation','inference']) {
+    comparison[k] = text(c?.[k], 'comparison.' + k + '（无法还原时写 comparison.missing）')
+  }
+  return {reverse_outline,comparison}
+}
+
 function readerGap(task, change) {
   if (task.role !== 'paper_editor' || (!task.blueprint && change.argument_gap === undefined)) return {}
   requireValue(['none','problem','design','both'].includes(change.argument_gap),
@@ -982,7 +994,7 @@ function updateMemory(root, change) {
           '独立初读必须早于场所比较和评分，先移走旧材料')
         const skim = task.role === 'paper_editor' ? text(change.figure_skim, 'figure_skim')
           : (typeof change.figure_skim === 'string' && change.figure_skim.trim() ? change.figure_skim.trim() : undefined)
-        task.first_read = { manuscript_version: version, ...(skim && { figure_skim: skim }), ...readerGap(task,change),
+        task.first_read = { manuscript_version: version, ...(skim && { figure_skim: skim }), ...readerGap(task,change), ...readerArgument(task,change),
           takeaway: text(change.takeaway, 'takeaway'),
           objection: text(change.objection, 'objection'), locator: text(change.locator, 'locator') }
         fs.writeFileSync(path.join(root, 'artifacts', task.id, 'first-read.json'), JSON.stringify(task.first_read, null, 2))

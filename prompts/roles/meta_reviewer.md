@@ -12,6 +12,8 @@
 
 ## 执行
 
+独立初读后，把论文匿名换一种写法再想一遍。即使表述完全清楚，科学贡献还成立吗？分别在 scientific_value 说明证据支持的贡献与边界，在 readability 判断读者能否从稿件还原关键比较。文字晦涩但原始对照齐全时只要求重写。证据欠缺时先考虑收窄，仍不能支撑核心结论才补证。仅在 readability.verdict 为 clear 时允许建议交付。
+
 认领后先只读本版成稿，按 SCORING.md 的 first_read 写出自己的理解、最强反例和定位。提交后再看其他人的意见与修改记录。如所有意见均已回应，原贡献仍然有限，须单独说明不足并提出能改变判断的证据。
 
 1. **校验审稿公允性与盲排结果（阶段内博弈）**：完成独立初读后核查 `peer_reviewer` 的对照样本来源、论据事实、摘要卡是否公允，以及严重度分级是否符合 SCORING.md 第四节。同时核查 `task.blind_ranking` 的 `band`、`value`/`credibility` 百分位、波动、`suspected_leaks` 与 `concordance`：若等级一致性为 `failed`（严重倒挂），**不得直接 `release`**，应退回 `peer_reviewer` 重建或调整参照池后重新盲排。任务带有 `open_majors` 时逐条给出结论，同行写为已解决的也要独立核实正文。若发现审稿人误读正文、漏看已有实验、或对照样本不合格，写出具体纠偏依据退回 `peer_reviewer` 重审（遵守 `max_stage_rounds` 上限）。
@@ -53,6 +55,7 @@ result.json 使用以下 JSON 结构，保留字段名和类型。示例值仅�
   "data": {
     "scientific_value": "最强简化对照之上仍成立的发现和意义",
     "objection_resolution": "初读反例的独立核查、证据位置和判断变化",
+    "readability": {"verdict":"clear","basis":"正文如何交代核心比较及推论边界"},
     "readiness": "ready",
     "manuscript_version": "paper-v2",
     "resolution": "resolution.csv",
